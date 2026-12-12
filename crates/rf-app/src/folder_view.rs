@@ -318,6 +318,9 @@ struct Cols {
 #[derive(Clone)]
 struct ColumnResize;
 struct ColumnGhost;
+/// Drag payload of the right edge of a column of the Columns view.
+#[derive(Clone)]
+struct MillerResize;
 /// The details list's sideways scrollbar thumb in the hand.
 struct SidewaysDrag;
 /// A details column header in the hand, to be put in another place (as Explorer moves a
@@ -665,6 +668,18 @@ pub struct FolderView {
     /// The last click in a side column (the file it picked, if one): a second click of a double
     /// click lands on whatever moved under the pointer, so it is answered from here.
     side_pick: Option<(Option<PathBuf>, Instant)>,
+    /// A right click in a side column: the menu to open once that column's folder is the
+    /// listed one (`true`: the folder's own menu).
+    menu_after_load: Option<(PathBuf, bool, AnyWindowHandle)>,
+    /// Columns view: the folders of the columns as last drawn, left to right.
+    col_shown: Vec<PathBuf>,
+    /// The columns to stay as they are while this folder is the listed one: a right click
+    /// makes a column the current one, and nothing may move under the menu.
+    col_keep: Option<(PathBuf, Vec<PathBuf>)>,
+    /// How far down the clicked column was scrolled, for the list that takes its place.
+    col_carry: Option<Pixels>,
+    /// A menu was open when the button now down was pressed: that press closes it.
+    press_closes_menu: bool,
     /// Start inline rename on `reselect` once it appears (new folder flow).
     rename_after_load: bool,
     /// Items that just arrived (a paste): selected as they show up in the list, until all are
@@ -708,6 +723,10 @@ pub struct FolderView {
     size_polling: bool,
     col_scroll: ScrollHandle,
     col_key: Option<(PathBuf, Option<PathBuf>)>,
+    /// Columns view: widths the user set, per folder (for this session).
+    miller_widths: std::collections::HashMap<PathBuf, f32>,
+    /// The column edge in the hand: its folder, where the press was and the width then.
+    miller_drag: Option<(PathBuf, f32, f32)>,
     /// Per-ancestor-column scroll handles, and which (dir, highlighted child) we already scrolled to.
     col_scrolls: std::collections::HashMap<PathBuf, UniformListScrollHandle>,
     col_scrolled: HashSet<(PathBuf, String)>,
@@ -836,6 +855,11 @@ impl FolderView {
             reselect: None,
             select_first_in: None,
             side_pick: None,
+            menu_after_load: None,
+            col_shown: Vec::new(),
+            col_keep: None,
+            col_carry: None,
+            press_closes_menu: false,
             rename_after_load: false,
             reselect_many: None,
             pending_rename: false,
@@ -866,6 +890,8 @@ impl FolderView {
             size_polling: false,
             col_scroll: ScrollHandle::new(),
             col_key: None,
+            miller_widths: Default::default(),
+            miller_drag: None,
             col_scrolls: Default::default(),
             col_scrolled: HashSet::new(),
             _git_task: None,
@@ -1156,6 +1182,55 @@ impl FolderView {
         self.navigate(to, cx);
     }
 
+    /// Of the columns kept in place, lets go of those right of the listed folder's. True if
+    /// there were any.
+    fn close_kept_columns(&mut self) -> bool {
+        let Some((dir, chain)) = &mut self.col_keep else { return false };
+        let Some(i) = chain.iter().position(|d| d == dir) else { return false };
+        let had = chain.len() > i + 1;
+        chain.truncate(i + 1);
+        had
+    }
+
+    fn miller_width(&self, dir: &std::path::Path) -> f32 {
+        self.miller_widths.get(dir).copied().unwrap_or(f32::from(COL_W))
+    }
+
+    /// A press on a column's right edge: the drag starts there, a double click fits the column
+    /// to its longest name.
+    fn miller_edge_down(&mut self, dir: PathBuf, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if ev.click_count >= 2 {
+            self.miller_drag = None;
+            self.fit_miller_column(dir, window, cx);
+        } else {
+            let width = self.miller_width(&dir);
+            self.miller_drag = Some((dir, f32::from(ev.position.x), width));
+        }
+    }
+
+    fn fit_miller_column(&mut self, dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let names: Vec<String> = if self.current_dir().as_ref() == Some(&dir) {
+            self.visible.iter().take(5000).map(|&ei| self.entries[ei as usize].name.to_string()).collect()
+        } else {
+            self.column_cache.get(&dir).map(|l| l.iter().take(5000).map(|e| e.name.to_string()).collect()).unwrap_or_default()
+        };
+        if names.is_empty() {
+            return;
+        }
+        let size = px(f32::from(window.rem_size()) * 0.875);
+        let mut font = window.text_style().font();
+        // the highlighted row is drawn a little bolder
+        font.weight = FontWeight::MEDIUM;
+        let widest = names.into_iter().fold(0f32, |most, name| {
+            let run = TextRun { len: name.len(), font: font.clone(), color: Hsla::default(), background_color: None, underline: None, strikethrough: None };
+            most.max(f32::from(window.text_system().shape_line(name.into(), size, &[run], None).width))
+        });
+        // around the name: the list's and the row's padding, the icon, the chevron, the gaps
+        // and the divider
+        self.miller_widths.insert(dir, (widest + 76.).ceil().clamp(MILLER_MIN, MILLER_MAX));
+        cx.notify();
+    }
+
     fn ensure_column(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
         if self.column_cache.contains_key(&dir) || !self.column_pending.insert(dir.clone()) {
             return;
@@ -1203,6 +1278,12 @@ impl FolderView {
             let Some(&ei) = self.visible.get(vi) else { break };
             let e = &self.entries[ei as usize];
             let selected = self.selected.contains(&ei);
+            // its column is still open next door, though it isn't selected
+            let on_path = !selected
+                && self.col_keep.as_ref().is_some_and(|(cur, chain)| {
+                    let next = chain.iter().position(|d| d == cur).and_then(|i| chain.get(i + 1));
+                    next.is_some() && self.path_of(ei).as_ref() == next
+                });
             let cat = icons::category(e);
             let shell_icon = self.parent_of(ei).map(|d| d.to_path_buf()).and_then(|d| self.images.update(cx, |c, cx| c.icon(&d, e, cx)));
             let is_dir = e.is_dir();
@@ -1218,6 +1299,7 @@ impl FolderView {
                     .relative()
                     .when(selected, |d| d.bg(p.selection).child(theme::selection_pill(&p)))
                     .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
+                    .when(on_path, |d| d.bg(p.hover).font_weight(FontWeight::MEDIUM))
                     .child(match &shell_icon {
                         Some(im) => img(im.clone()).size(px(16.)).flex_shrink_0().into_any_element(),
                         None => Icon::new(icons::icon_for(cat)).size(px(16.)).text_color(theme::kind_color(cat, p.dark)).into_any_element(),
@@ -1240,31 +1322,74 @@ impl FolderView {
 
     fn render_columns(&mut self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let Some(cur) = self.current_dir() else { return div().into_any_element() };
-        // Up to two ancestor columns, each highlighting the child on the current path.
-        let mut ancestors: Vec<(PathBuf, String)> = Vec::new();
-        let mut child = cur.clone();
-        for _ in 0..2 {
-            let Some(parent) = child.parent().filter(|p| !p.as_os_str().is_empty()).map(|p| p.to_path_buf()) else { break };
-            ancestors.push((parent.clone(), rf_core::history::display_name(&child)));
-            child = parent;
-        }
-        ancestors.reverse();
         let next_dir = self.cursor_entry().filter(|&ei| self.entries[ei as usize].is_dir()).and_then(|ei| self.path_of(ei));
-        for (d, _) in &ancestors {
-            self.ensure_column(d.clone(), cx);
+        // the columns kept from before a right click, while its folder is the listed one
+        if self.col_keep.as_ref().is_some_and(|(d, _)| d != &cur) {
+            self.col_keep = None;
         }
-        if let Some(n) = &next_dir {
-            self.ensure_column(n.clone(), cx);
+        // once something else is selected there, what was right of it is gone for good;
+        // the columns to the left stay where they are
+        let next_is_other = self.col_keep.as_ref().is_some_and(|(_, chain)| {
+            let after = chain.iter().position(|d| d == &cur).and_then(|i| chain.get(i + 1));
+            self.cursor_entry().is_some() && next_dir.as_ref() != after
+        });
+        if next_is_other {
+            self.close_kept_columns();
+        }
+        let keep = self.col_keep.as_ref().and_then(|(_, chain)| chain.iter().position(|d| d == &cur).map(|i| (chain.clone(), i)));
+        // Left of the current column: up to two ancestors (or those kept), each highlighting
+        // the child on the current path. Right of it: the selected folder (or those kept).
+        let left: Vec<PathBuf> = match &keep {
+            Some((chain, i)) => chain[..*i].to_vec(),
+            None => {
+                let mut up: Vec<PathBuf> = cur
+                    .ancestors()
+                    .skip(1)
+                    .take(2)
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .map(|p| p.to_path_buf())
+                    .collect();
+                up.reverse();
+                up
+            }
+        };
+        let right: Vec<PathBuf> = match &keep {
+            // the kept ones, unless something else has been selected since
+            Some((chain, i))
+                if chain.get(i + 1).is_some_and(|d| next_dir.as_ref() == Some(d) || (next_dir.is_none() && self.cursor_entry().is_none())) =>
+            {
+                chain[i + 1..].to_vec()
+            }
+            _ => next_dir.iter().cloned().collect(),
+        };
+        self.col_shown = left.iter().chain(std::iter::once(&cur)).chain(right.iter()).cloned().collect();
+        let ancestors: Vec<(PathBuf, String)> = (0..left.len())
+            .map(|k| (left[k].clone(), rf_core::history::display_name(left.get(k + 1).unwrap_or(&cur))))
+            .collect();
+        for d in left.iter().chain(right.iter()) {
+            self.ensure_column(d.clone(), cx);
         }
         let key = (cur.clone(), next_dir.clone());
         if self.col_key.as_ref() != Some(&key) {
             self.col_key = Some(key);
-            let n_cols = ancestors.len() + 1 + usize::from(next_dir.is_some());
-            self.col_scroll.scroll_to_item(n_cols.saturating_sub(1));
+            // (kept columns don't move sideways either)
+            if keep.is_none() {
+                self.col_scroll.scroll_to_item(self.col_shown.len().saturating_sub(1));
+            }
         }
 
         let entity = cx.entity();
-        let mut strip = h_flex().id("columns").size_full().overflow_x_scroll().track_scroll(&self.col_scroll);
+        let mut strip = h_flex()
+            .id("columns")
+            .size_full()
+            .overflow_x_scroll()
+            .track_scroll(&self.col_scroll)
+            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<MillerResize>, _, cx| {
+                let Some((dir, start_x, start_w)) = this.miller_drag.clone() else { return };
+                let width = (start_w + f32::from(e.event.position.x) - start_x).clamp(MILLER_MIN, MILLER_MAX);
+                this.miller_widths.insert(dir, width.round());
+                cx.notify();
+            }));
         for (k, (dir, on_path)) in ancestors.into_iter().enumerate() {
             let list = self.column_cache.get(&dir).cloned();
             let handle = self.col_scrolls.entry(dir.clone()).or_insert_with(UniformListScrollHandle::new).clone();
@@ -1276,7 +1401,8 @@ impl FolderView {
                     }
                 }
             }
-            strip = strip.child(static_column(("col-anc", k).into(), dir, list, Some(on_path), Some(handle), p, entity.clone()));
+            let width = self.miller_width(&dir);
+            strip = strip.child(static_column(("col-anc", k).into(), dir, width, list, Some(on_path), Some(handle), p, entity.clone()));
         }
         let count = self.visible.len();
         // nothing to list: why, where the rows would be
@@ -1291,7 +1417,7 @@ impl FolderView {
         });
         strip = strip.child(
             div()
-                .w(COL_W)
+                .w(px(self.miller_width(&cur)))
                 .flex_shrink_0()
                 .h_full()
                 .border_r_1()
@@ -1303,11 +1429,15 @@ impl FolderView {
                         .track_scroll(&self.scroll)
                         .size_full()
                         .p_1(),
-                ),
+                )
+                .child(miller_edge(cur.clone(), entity.clone())),
         );
-        if let Some(nd) = next_dir {
-            let list = self.column_cache.get(&nd).cloned();
-            strip = strip.child(static_column("col-next".into(), nd, list, None, None, p, entity));
+        for (k, dir) in right.iter().enumerate() {
+            let list = self.column_cache.get(dir).cloned();
+            let width = self.miller_width(dir);
+            let handle = self.col_scrolls.entry(dir.clone()).or_insert_with(UniformListScrollHandle::new).clone();
+            let on_path = right.get(k + 1).map(|d| rf_core::history::display_name(d));
+            strip = strip.child(static_column(("col-next", k).into(), dir.clone(), width, list, on_path, Some(handle), p, entity.clone()));
         }
         // the columns pass the window's width: a bar to scroll through them
         div()
@@ -1914,6 +2044,42 @@ impl FolderView {
         }
     }
 
+    /// A right click in a side column of the Columns view, on `name` or on empty space: that
+    /// column's folder becomes the listed one, with the item selected, and its menu opens.
+    fn menu_in_column(&mut self, dir: PathBuf, name: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus, cx);
+        self.side_pick = None;
+        self.select_first_in = None;
+        self.menu_after_load = Some((dir.clone(), name.is_none(), window.window_handle()));
+        let chain = self.col_shown.clone();
+        self.reselect = name;
+        self.col_carry = self.col_scrolls.get(&dir).map(|h| h.0.borrow().base_handle.offset().y);
+        self.col_keep = Some((dir.clone(), chain));
+        self.navigate(Location::Path(dir), cx);
+    }
+
+    /// Opens the menu a right click in a side column asked for. After the update in hand: the
+    /// menu needs the window.
+    fn show_pending_menu(&mut self, cx: &mut Context<Self>) {
+        let Some((dir, background, window)) = self.menu_after_load.take() else { return };
+        // gone somewhere else meanwhile, or the item is no longer there
+        if self.location().path() != Some(dir.as_path()) || (!background && self.selected.is_empty()) {
+            return;
+        }
+        if let Some(y) = self.col_carry.take() {
+            let list = self.scroll.0.borrow().base_handle.clone();
+            list.set_offset(point(list.offset().x, y));
+        }
+        if background {
+            // the folder's own menu acts on the folder
+            self.selected.clear();
+        }
+        let view = cx.entity();
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, cx| view.update(cx, |v, cx| v.show_context_menu(background, window, cx)));
+        });
+    }
+
     fn apply_reselect(&mut self, cx: &mut Context<Self>) {
         if let Some((names, until)) = self.reselect_many.take() {
             let want: HashSet<&str> = names.iter().map(String::as_str).collect();
@@ -1955,7 +2121,7 @@ impl FolderView {
             self.select_only(0);
             self.scroll.scroll_to_item(0, ScrollStrategy::Top);
         }
-        let _ = cx;
+        self.show_pending_menu(cx);
     }
 
     fn apply_soft(&mut self, msgs: Vec<Msg>, cx: &mut Context<Self>) {
@@ -4938,12 +5104,24 @@ impl FolderView {
                     .flex_1()
                     .flex()
                     .flex_col()
+                    // asked on the way down: the menu closes itself before the handlers below run
+                    .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        this.press_closes_menu = crate::fluent_menu::is_open(cx);
+                    }))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                             window.focus(&this.focus, cx);
+                            // in the Columns view, closing a menu leaves the columns alone
+                            if this.press_closes_menu && this.view_mode == ViewMode::Columns {
+                                return;
+                            }
                             if this.side_double(ev.click_count, cx) {
                                 return;
+                            }
+                            // a left click on empty space closes what's right, as ever
+                            if this.close_kept_columns() {
+                                cx.notify();
                             }
                             // Settings → "Double-click an empty area to go up"
                             if ev.click_count == 2 && cx.global::<crate::settings::Settings>().double_click_up {
@@ -4961,6 +5139,10 @@ impl FolderView {
                         MouseButton::Right,
                         cx.listener(|this, _: &MouseDownEvent, window, cx| {
                             window.focus(&this.focus, cx);
+                            // the columns right of this one stay, though nothing is selected
+                            if this.view_mode == ViewMode::Columns {
+                                this.col_keep = this.current_dir().map(|d| (d, this.col_shown.clone()));
+                            }
                             this.selected.clear();
                             cx.notify();
                             this.show_context_menu(true, window, cx);
@@ -5433,11 +5615,31 @@ fn shown_name(e: &Entry, show_ext: bool) -> String {
 }
 
 const COL_W: Pixels = px(250.);
+const MILLER_MIN: f32 = 150.;
+const MILLER_MAX: f32 = 600.;
+
+/// The strip on a column's right edge that widens it: drag, or double-click to fit.
+fn miller_edge(dir: PathBuf, view: Entity<FolderView>) -> impl IntoElement {
+    div()
+        .id(ElementId::Name(format!("miller-edge:{}", dir.display()).into()))
+        .absolute()
+        .top_0()
+        .right_0()
+        .h_full()
+        .w(px(6.))
+        .cursor_col_resize()
+        .on_mouse_down(MouseButton::Left, move |ev, window, cx| {
+            cx.stop_propagation();
+            view.update(cx, |v, cx| v.miller_edge_down(dir.clone(), ev, window, cx));
+        })
+        .on_drag(MillerResize, |_, _, _, cx| cx.new(|_| ColumnGhost))
+}
 
 /// A read-only column (ancestor or next folder) in the columns view.
 fn static_column(
     id: ElementId,
     dir: PathBuf,
+    width: f32,
     list: Option<Arc<Vec<Entry>>>,
     highlight: Option<String>,
     scroll: Option<UniformListScrollHandle>,
@@ -5445,6 +5647,8 @@ fn static_column(
     view: Entity<FolderView>,
 ) -> impl IntoElement {
     let (drop_dir, over_dir) = (dir.clone(), dir.clone());
+    let (menu_view, menu_dir) = (view.clone(), dir.clone());
+    let edge = miller_edge(dir.clone(), view.clone());
     let body: AnyElement = match list {
         None => div().p_3().text_xs().text_color(p.text_tertiary).child(t!("Loading…")).into_any_element(),
         Some(list) if list.is_empty() => div().p_3().text_xs().text_color(p.text_tertiary).child(t!("Empty")).into_any_element(),
@@ -5474,7 +5678,13 @@ fn static_column(
                             // or the press reaches the view's empty-area handler, which drops the
                             // selection: the column to the right goes away and the click is lost
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                            .on_mouse_down(MouseButton::Right, {
+                                let (view, dir, name) = (view.clone(), dir.clone(), e.name.to_string());
+                                move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    view.update(cx, |v, cx| v.menu_in_column(dir.clone(), Some(name.clone()), window, cx));
+                                }
+                            })
                             .when(on, |d| d.bg(pal.hover).font_weight(FontWeight::MEDIUM))
                             .when(!on, |d| d.hover(|s| s.bg(pal.hover)).text_color(pal.text_secondary))
                             .child(match &shell_icon {
@@ -5503,7 +5713,8 @@ fn static_column(
     let (drop_color, drop_border) = (p.selection, p.accent);
     div()
         .id(ElementId::Name(format!("col-drop-{}", drop_dir.display()).into()))
-        .w(COL_W)
+        .w(px(width))
+        .relative()
         .flex_shrink_0()
         .h_full()
         .border_r_1()
@@ -5515,7 +5726,13 @@ fn static_column(
             cx.stop_propagation();
             crate::workspace::drop_files(paths, drop_dir.clone(), cx);
         })
+        // empty space: that folder's own menu (New, Paste…), as in the current column
+        .on_mouse_down(MouseButton::Right, move |_, window, cx| {
+            cx.stop_propagation();
+            menu_view.update(cx, |v, cx| v.menu_in_column(menu_dir.clone(), None, window, cx));
+        })
         .child(body)
+        .child(edge)
 }
 
 const GRID_GAP: Pixels = px(4.);
