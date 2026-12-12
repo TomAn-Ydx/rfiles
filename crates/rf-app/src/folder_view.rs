@@ -5164,7 +5164,7 @@ fn static_column(
         Some(list) => {
             let n = list.len();
             let pal = *p;
-            uniform_list(id.clone(), n, move |range: std::ops::Range<usize>, _, _| {
+            uniform_list(id.clone(), n, move |range: std::ops::Range<usize>, _, cx| {
                 range
                     .map(|i| {
                         let e = &list[i];
@@ -5172,6 +5172,8 @@ fn static_column(
                         let cat = icons::category(e);
                         let target = dir.join(&*e.name);
                         let is_dir = e.is_dir();
+                        // the same icons as the current column: the system theme's, when there is one
+                        let shell_icon = view.update(cx, |v, cx| v.images.update(cx, |c, cx| c.icon(&dir, e, cx)));
                         let view = view.clone();
                         h_flex()
                             .id(("scol", i))
@@ -5182,9 +5184,16 @@ fn static_column(
                             .items_center()
                             .rounded(theme::RADIUS_SM)
                             .text_sm()
+                            // or the press reaches the view's empty-area handler, which drops the
+                            // selection: the column to the right goes away and the click is lost
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                             .when(on, |d| d.bg(pal.hover).font_weight(FontWeight::MEDIUM))
                             .when(!on, |d| d.hover(|s| s.bg(pal.hover)).text_color(pal.text_secondary))
-                            .child(Icon::new(icons::icon_for(cat)).size(px(16.)).text_color(theme::kind_color(cat, pal.dark)))
+                            .child(match &shell_icon {
+                                Some(im) => img(im.clone()).size(px(16.)).flex_shrink_0().into_any_element(),
+                                None => Icon::new(icons::icon_for(cat)).size(px(16.)).text_color(theme::kind_color(cat, pal.dark)).into_any_element(),
+                            })
                             .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(SharedString::from(e.name.to_string())))
                             .when(is_dir, |d| d.child(Icon::new(L::ChevronRight).size(px(12.)).text_color(pal.text_tertiary)))
                             .on_click(move |_, _, cx| {
