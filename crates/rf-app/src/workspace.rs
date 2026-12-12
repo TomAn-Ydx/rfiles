@@ -2924,7 +2924,14 @@ impl Workspace {
                 )
             })
 
-            .on_click(cx.listener(move |this, _, window, cx| this.navigate(target.clone(), window, cx)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.navigate(target.clone(), window, cx);
+                // Columns: a folder opened from the sidebar has its first row selected, so the
+                // arrow keys start from it
+                if let Some(dir) = target.path().map(Path::to_path_buf) {
+                    this.active_tab().clone().update(cx, |v, _| v.mark_first_on_arrival(dir));
+                }
+            }))
             .when_some(target3.path().map(Path::to_path_buf), |d, path| {
                 d.on_mouse_down(
                     MouseButton::Right,

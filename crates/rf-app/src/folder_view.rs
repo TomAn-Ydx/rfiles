@@ -659,6 +659,12 @@ pub struct FolderView {
     pub focus: FocusHandle,
     /// Re-select this name after the next load (e.g. after going up a level).
     reselect: Option<String>,
+    /// Columns view: the folder whose first row gets selected once it is listed (→ into it, or
+    /// opened from the sidebar or a side column), as in the Finder.
+    select_first_in: Option<PathBuf>,
+    /// The last click in a side column (the file it picked, if one): a second click of a double
+    /// click lands on whatever moved under the pointer, so it is answered from here.
+    side_pick: Option<(Option<PathBuf>, Instant)>,
     /// Start inline rename on `reselect` once it appears (new folder flow).
     rename_after_load: bool,
     /// Items that just arrived (a paste): selected as they show up in the list, until all are
@@ -828,6 +834,8 @@ impl FolderView {
             drag_edge: None,
             focus: cx.focus_handle(),
             reselect: None,
+            select_first_in: None,
+            side_pick: None,
             rename_after_load: false,
             reselect_many: None,
             pending_rename: false,
@@ -1841,6 +1849,71 @@ impl FolderView {
         cx.notify();
     }
 
+    /// Columns view: selects the first row of `dir` once it is shown.
+    pub(crate) fn mark_first_on_arrival(&mut self, dir: PathBuf) {
+        self.select_first_in = Some(dir);
+    }
+
+    /// ← in the Columns view: up, always selecting the folder left (its column opens again at
+    /// the right), whatever "Select the previous folder when going up" says.
+    fn up_marking(&mut self, cx: &mut Context<Self>) {
+        if let Some(name) = self.location().path().and_then(|p| p.file_name()) {
+            self.reselect = Some(name.to_string_lossy().into_owned());
+        }
+        self.up(cx);
+    }
+
+    /// The second click of a double click that began in a side column: opens the file picked
+    /// there. `true`: the click is used up.
+    fn side_double(&mut self, click_count: usize, cx: &mut Context<Self>) -> bool {
+        let pick = self.side_pick.take();
+        match pick {
+            Some((file, at)) if click_count >= 2 && at.elapsed() < std::time::Duration::from_millis(600) => {
+                if let Some(f) = file {
+                    open_in_background(f, cx);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// A click in a side column of the Columns view, as on macOS: a folder opens with its first
+    /// row selected (up the path: the folder left), a file is selected in its folder and a
+    /// double click opens it. The list takes the keyboard.
+    fn side_click(&mut self, path: PathBuf, is_dir: bool, click_count: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.side_double(click_count, cx) {
+            return;
+        }
+        window.focus(&self.focus, cx);
+        let current = self.current_dir();
+        if is_dir {
+            self.side_pick = Some((None, Instant::now()));
+            if current.as_ref() == Some(&path) {
+                return;
+            }
+            let origin = came_from_child(current.as_deref(), Some(&path));
+            let up_the_path = origin.is_some();
+            if up_the_path {
+                self.reselect = origin;
+            }
+            self.navigate(Location::Path(path.clone()), cx);
+            if !up_the_path {
+                self.mark_first_on_arrival(path);
+            }
+        } else {
+            self.side_pick = Some((Some(path.clone()), Instant::now()));
+            if matches!(cx.global::<crate::settings::Settings>().single_click, crate::settings::ClickPref::Always) {
+                open_in_background(path, cx);
+                return;
+            }
+            if let (Some(dir), Some(name)) = (path.parent(), path.file_name()) {
+                self.reselect = Some(name.to_string_lossy().into_owned());
+                self.navigate(Location::Path(dir.to_path_buf()), cx);
+            }
+        }
+    }
+
     fn apply_reselect(&mut self, cx: &mut Context<Self>) {
         if let Some((names, until)) = self.reselect_many.take() {
             let want: HashSet<&str> = names.iter().map(String::as_str).collect();
@@ -1871,6 +1944,16 @@ impl FolderView {
                 // not there yet (watcher lag) — keep waiting for the next refresh
                 self.reselect = Some(name);
             }
+        }
+        // (a selection that was saved or handed over is never replaced)
+        if let Some(dir) = self.select_first_in.take()
+            && self.view_mode == ViewMode::Columns
+            && self.location().path() == Some(dir.as_path())
+            && self.selected.is_empty()
+            && !self.visible.is_empty()
+        {
+            self.select_only(0);
+            self.scroll.scroll_to_item(0, ScrollStrategy::Top);
         }
         let _ = cx;
     }
@@ -2920,6 +3003,9 @@ impl FolderView {
 
     fn on_row_mouse_down(&mut self, vi: usize, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
+        if self.side_double(ev.click_count, cx) {
+            return;
+        }
         // before anything changes: was this the only selected item, in a focused, active list?
         let on_name = std::mem::take(&mut self.name_hit);
         let was_renaming = self.renaming.is_some();
@@ -4856,6 +4942,9 @@ impl FolderView {
                         MouseButton::Left,
                         cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                             window.focus(&this.focus, cx);
+                            if this.side_double(ev.click_count, cx) {
+                                return;
+                            }
                             // Settings → "Double-click an empty area to go up"
                             if ev.click_count == 2 && cx.global::<crate::settings::Settings>().double_click_up {
                                 this.up(cx);
@@ -5394,12 +5483,9 @@ fn static_column(
                             })
                             .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(SharedString::from(e.name.to_string())))
                             .when(is_dir, |d| d.child(Icon::new(L::ChevronRight).size(px(12.)).text_color(pal.text_tertiary)))
-                            .on_click(move |_, _, cx| {
-                                if is_dir {
-                                    view.update(cx, |v, cx| v.navigate(Location::Path(target.clone()), cx));
-                                } else {
-                                    open_in_background(target.clone(), cx);
-                                }
+                            .on_click(move |ev, window, cx| {
+                                let count = ev.click_count();
+                                view.update(cx, |v, cx| v.side_click(target.clone(), is_dir, count, window, cx));
                             })
                             .into_any_element()
                     })
@@ -5559,14 +5645,16 @@ impl Render for FolderView {
             .on_action(cx.listener(|this, _: &ExtendPrev, _, cx| this.move_cursor(-this.row_step(), true, cx)))
             .on_action(cx.listener(|this, _: &SelectLeft, _, cx| match this.view_mode {
                 ViewMode::Grid => this.move_cursor(-this.side_step(), false, cx),
-                ViewMode::Columns => this.up(cx),
+                ViewMode::Columns => this.up_marking(cx),
                 ViewMode::Details => this.tree_left(cx),
             }))
             .on_action(cx.listener(|this, _: &SelectRight, _, cx| match this.view_mode {
                 ViewMode::Grid => this.move_cursor(this.side_step(), false, cx),
                 ViewMode::Columns => {
                     if let Some(ei) = this.cursor_entry().filter(|&ei| this.entries[ei as usize].is_dir()) {
+                        let dir = this.path_of(ei);
                         this.open_entry(ei, cx);
+                        this.select_first_in = dir;
                     }
                 }
                 ViewMode::Details => this.tree_right(cx),
