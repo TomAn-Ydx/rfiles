@@ -114,6 +114,20 @@ pub enum BackdropPref {
     Solid,
 }
 
+impl BackdropPref {
+    /// The window material for this setting (shared by the main and the Properties window).
+    pub fn appearance(self) -> gpui_kit::WindowBackgroundAppearance {
+        use gpui_kit::WindowBackgroundAppearance as W;
+        match self {
+            BackdropPref::Mica => W::MicaBackdrop,
+            BackdropPref::MicaAlt => W::MicaAltBackdrop,
+            BackdropPref::Acrylic => W::Blurred,
+            // opaque surface painted by the palette; keep Mica under it so a switch back is instant
+            BackdropPref::Solid => W::MicaBackdrop,
+        }
+    }
+}
+
 /// Hızlı Bakış penceresinin arka planı.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]

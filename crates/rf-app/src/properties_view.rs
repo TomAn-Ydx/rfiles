@@ -36,7 +36,7 @@ pub fn open(paths: Vec<PathBuf>, images: Entity<ImageCache>, cx: &mut App) {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(display, size(px(500.), px(680.)), cx))),
         display_id: display,
         window_min_size: Some(size(px(420.), px(460.))),
-        window_background: WindowBackgroundAppearance::MicaBackdrop,
+        window_background: cx.global::<crate::settings::Settings>().backdrop.appearance(),
         app_id: crate::sys::app_id("rfiles"),
         ..TitleBar::window_options()
     };
@@ -254,6 +254,7 @@ pub struct PropsView {
     error: Option<SharedString>,
     busy: bool,
     frame_dark: Option<bool>,
+    applied_backdrop: Option<crate::settings::BackdropPref>,
     cancel: Arc<AtomicBool>,
     focus: FocusHandle,
 }
@@ -320,6 +321,7 @@ impl PropsView {
             error: None,
             busy: false,
             frame_dark: None,
+            applied_backdrop: None,
             cancel: Default::default(),
             focus: cx.focus_handle(),
         };
@@ -1272,6 +1274,11 @@ impl Render for PropsView {
             if h != 0 {
                 rf_linux::window::set_dark_mode(h, p.dark);
             }
+        }
+        let backdrop = cx.global::<crate::settings::Settings>().backdrop;
+        if self.applied_backdrop != Some(backdrop) {
+            self.applied_backdrop = Some(backdrop);
+            window.set_background_appearance(backdrop.appearance());
         }
         let title = match (self.single(), &self.drive) {
             (_, Some(d)) => format!("{} — {}", d.display_name(), t!("Properties")),
