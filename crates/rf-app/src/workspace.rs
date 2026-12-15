@@ -1236,6 +1236,18 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Swaps the two panes of a split tab (left/right or top/bottom); focus stays on the same
+    /// folder, so it moves with it.
+    fn swap_panes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let t = &mut self.tabs[self.active];
+        let Some(right) = t.right.take() else { return };
+        let left = std::mem::replace(&mut t.left, right);
+        t.right = Some(left);
+        t.right_active = !t.right_active;
+        self.focus_active(window, cx);
+        cx.notify();
+    }
+
     /// Closes the focused pane of a split tab; the other one stays.
     fn close_active_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let t = &mut self.tabs[self.active];
@@ -2022,6 +2034,37 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// A toggle in the navigation row (hidden items, split view, swap panes): lit while `on`,
+    /// greyed and inert while not `enabled`.
+    fn bar_toggle(
+        &self,
+        id: &'static str,
+        icon: L,
+        on: bool,
+        enabled: bool,
+        tip: &'static str,
+        p: &Palette,
+        cx: &mut Context<Self>,
+        f: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> AnyElement {
+        div()
+            .id(id)
+            .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip).build(w, cx))
+            .size(px(32.))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(theme::RADIUS_SM)
+            .text_color(if !enabled { p.text_tertiary } else if on { p.accent } else { p.text })
+            .when(on && enabled, |d| d.bg(p.selection))
+            .when(enabled, |d| {
+                d.when(!on, |d| d.hover(|s| s.bg(p.hover))).active(|s| s.bg(p.pressed)).on_click(cx.listener(move |this, _, window, cx| f(this, window, cx)))
+            })
+            .child(Icon::new(icon).size(px(16.)))
+            .into_any_element()
+    }
+
     /// Navigation row: back / forward / up / refresh, the Omnibar (one box for path, search and
     /// commands, like Files) and the Status Center button.
     fn render_toolbar(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -2098,6 +2141,7 @@ impl Workspace {
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, _, window, cx| f(this, window, cx)))
         };
+        let btns = cx.global::<crate::settings::Settings>().address_bar_buttons;
         let omnibar = h_flex()
             .id("omnibar")
             .flex_1()
@@ -2137,17 +2181,24 @@ impl Workspace {
             .child(div().flex_1().min_w_0().overflow_hidden().child(field))
             .children(suggestions.filter(|_| !searching))
             .children(chip)
-            .child(div().w(px(1.)).h(px(18.)).mx_1().bg(p.divider))
-            .child(mode_btn("omni-cmd", L::SquareChevronRight, self.palette.is_some(), "Command palette  (Ctrl+Shift+P)", cx, |this, window, cx| {
-                this.toggle_palette(window, cx)
-            }))
-            .child(mode_btn("omni-search", L::Search, searching, "Search  (Ctrl+F)", cx, |this, window, cx| this.enter_search(window, cx)))
+            .when(btns.command_palette || btns.search, |d| d.child(div().w(px(1.)).h(px(18.)).mx_1().bg(p.divider)))
+            .when(btns.command_palette, |d| {
+                d.child(mode_btn("omni-cmd", L::SquareChevronRight, self.palette.is_some(), "Command palette  (Ctrl+Shift+P)", cx, |this, window, cx| {
+                    this.toggle_palette(window, cx)
+                }))
+            })
+            .when(btns.search, |d| {
+                d.child(mode_btn("omni-search", L::Search, searching, "Search  (Ctrl+F)", cx, |this, window, cx| this.enter_search(window, cx)))
+            })
             .on_click(cx.listener(|this, _, window, cx| {
                 if !this.editing_address && !this.search_mode {
                     this.begin_address_edit(window, cx);
                 }
             }));
 
+        let show_hidden = cx.global::<crate::settings::Settings>().show_hidden;
+        let split_vertical = cx.global::<crate::settings::Settings>().dual_pane_vertical;
+        let is_split = self.tabs[self.active].right.is_some();
         h_flex()
             .h(px(48.))
             .px_2()
@@ -2168,6 +2219,27 @@ impl Workspace {
             .child(self.nav_button("up", L::ArrowUp, can_up, p, cx, |this, _, cx| this.with_tab(cx, |v, cx| v.up(cx))))
             .child(self.nav_button("refresh", L::RotateCw, true, p, cx, |this, _, cx| this.with_tab(cx, |v, cx| v.refresh(cx))))
             .child(omnibar)
+            .when(btns.hidden_items, |d| d.child(self.bar_toggle(
+                "bar-hidden",
+                if show_hidden { L::Eye } else { L::EyeOff },
+                show_hidden,
+                true,
+                tooltip_text("hidden"),
+                p,
+                cx,
+                |this, _, cx| this.with_tab(cx, |v, cx| v.toggle_hidden(cx)),
+            )))
+            .when(btns.split_view, |d| d.child(self.bar_toggle(
+                "bar-split",
+                if split_vertical { L::Columns2 } else { L::Rows2 },
+                is_split,
+                true,
+                if is_split { t!("Close active pane") } else { tooltip_text("v-dual") },
+                p,
+                cx,
+                |this, window, cx| if this.tabs[this.active].right.is_some() { this.close_active_pane(window, cx) } else { this.toggle_dual_pane(window, cx) },
+            )))
+            .when(btns.swap_panes, |d| d.child(self.bar_toggle("bar-swap", L::ArrowLeftRight, false, is_split, t!("Swap panes"), p, cx, |this, window, cx| this.swap_panes(window, cx))))
             .child(crate::status_center::render_button(&self.ops, p, cx))
     }
 
