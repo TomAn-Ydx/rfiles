@@ -5790,5 +5790,13 @@
  {
   "id": "ad2f9065",
   "en": "An archive inside an archive cannot be changed here"
+ },
+ {
+  "id": "7090c6d5",
+  "en": "Columns start at the current folder"
+ },
+ {
+  "id": "8ca6fb2c",
+  "en": "The parent folders stay to the left of it; scroll left to see them."
  }
 ]

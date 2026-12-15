@@ -1436,5 +1436,7 @@
  "72ae5068": "Die Ordner werden angelegt in: {dir}",
  "5291675e": "Ein Name pro Zeile",
  "ec1b873c": "Neue Ordner",
- "ad2f9065": "Ein Archiv innerhalb eines Archivs kann hier nicht geändert werden"
+ "ad2f9065": "Ein Archiv innerhalb eines Archivs kann hier nicht geändert werden",
+ "7090c6d5": "Spalten beginnen beim aktuellen Ordner",
+ "8ca6fb2c": "Die übergeordneten Ordner bleiben links davon; nach links scrollen, um sie zu sehen."
 }

@@ -1239,6 +1239,13 @@ fn layout(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 |s, v| s.default_view = v,
             ),
         ),
+        card(
+            p,
+            L::Columns3,
+            t!("Columns start at the current folder"),
+            Some(t!("The parent folders stay to the left of it; scroll left to see them.")),
+            sw("col-from-folder", p, s.columns_from_folder, |s, v| s.columns_from_folder = v),
+        ),
         section(p, t!("Address bar buttons")),
         card(p, L::SquareChevronRight, t!("Command palette"), None, sw("bar-btn-cmd", p, s.address_bar_buttons.command_palette, |s, v| s.address_bar_buttons.command_palette = v)),
         card(p, L::Search, t!("Search"), None, sw("bar-btn-search", p, s.address_bar_buttons.search, |s, v| s.address_bar_buttons.search = v)),

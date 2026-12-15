@@ -723,6 +723,19 @@ pub struct FolderView {
     size_polling: bool,
     col_scroll: ScrollHandle,
     col_key: Option<(PathBuf, Option<PathBuf>)>,
+    /// Columns "from the folder": frames left in which the strip is put with the current folder
+    /// at its left edge (needs the strip's size, known from the frame before).
+    col_align: u8,
+    /// Columns "from the folder": the folder whose column stands at the strip's left edge (the
+    /// one that holds the opened folder as a row). It stays while the folder opened later is
+    /// inside it.
+    col_anchor: Option<PathBuf>,
+    /// Set by navigation that happens inside the shown columns (left/right keys, a click on a
+    /// row in a column); every other way to a folder (sidebar, breadcrumb, address, back/forward…)
+    /// leaves it unset and aligns the columns again. Taken by `render_columns`.
+    col_inner: bool,
+    /// The current folder `render_columns` saw last, to tell a move from a re-render.
+    col_last_cur: Option<PathBuf>,
     /// Columns view: widths the user set, per folder (for this session).
     miller_widths: std::collections::HashMap<PathBuf, f32>,
     /// The column edge in the hand: its folder, where the press was and the width then.
@@ -890,6 +903,10 @@ impl FolderView {
             size_polling: false,
             col_scroll: ScrollHandle::new(),
             col_key: None,
+            col_align: 0,
+            col_anchor: None,
+            col_inner: false,
+            col_last_cur: None,
             miller_widths: Default::default(),
             miller_drag: None,
             col_scrolls: Default::default(),
@@ -1339,13 +1356,15 @@ impl FolderView {
         let keep = self.col_keep.as_ref().and_then(|(_, chain)| chain.iter().position(|d| d == &cur).map(|i| (chain.clone(), i)));
         // Left of the current column: up to two ancestors (or those kept), each highlighting
         // the child on the current path. Right of it: the selected folder (or those kept).
+        let from_folder = cx.global::<crate::settings::Settings>().columns_from_folder;
         let left: Vec<PathBuf> = match &keep {
             Some((chain, i)) => chain[..*i].to_vec(),
             None => {
                 let mut up: Vec<PathBuf> = cur
                     .ancestors()
                     .skip(1)
-                    .take(2)
+                    // "from the folder": every parent is there (scrolled out of view)
+                    .take(if from_folder { 32 } else { 2 })
                     .filter(|p| !p.as_os_str().is_empty())
                     .map(|p| p.to_path_buf())
                     .collect();
@@ -1362,6 +1381,11 @@ impl FolderView {
             }
             _ => next_dir.iter().cloned().collect(),
         };
+        let prev_shown = std::mem::take(&mut self.col_shown);
+        let inner = std::mem::take(&mut self.col_inner);
+        let moved = self.col_last_cur.replace(cur.clone()).as_ref() != Some(&cur);
+        // a move that did not come from inside the shown columns aligns them again, even onto a column already shown
+        let external = from_folder && moved && !inner && self.col_anchor.is_some();
         self.col_shown = left.iter().chain(std::iter::once(&cur)).chain(right.iter()).cloned().collect();
         let ancestors: Vec<(PathBuf, String)> = (0..left.len())
             .map(|k| (left[k].clone(), rf_core::history::display_name(left.get(k + 1).unwrap_or(&cur))))
@@ -1369,15 +1393,91 @@ impl FolderView {
         for d in left.iter().chain(right.iter()) {
             self.ensure_column(d.clone(), cx);
         }
+        // "from the folder": only a new current folder moves the columns, so scrolling left to
+        // the parents stays where the user put it. The column that holds the opened folder as a row goes to the left edge when a folder
+        // is opened from outside the shown columns; going on inside them leaves the strip where
+        // it is (the focused column is only brought fully into view, minimally).
+        let mut a_idx = 0;
+        if !from_folder {
+            // switched off: drop the leftover offset and alignment, the old behaviour applies
+            // (an unfinished alignment would block scroll_to_item even without an anchor)
+            self.col_align = 0;
+            if self.col_anchor.take().is_some() {
+                self.col_scroll.set_offset(point(px(0.), px(0.)));
+                // once, on switching off: the old behaviour aligns the strip again on the next frame
+                self.col_key = None;
+                self.col_last_cur = None;
+            }
+        }
+        if from_folder && keep.is_none() {
+            let found = if external { None } else { self.col_anchor.as_ref().and_then(|a| left.iter().position(|d| d == a)) };
+            match found {
+                Some(i) => a_idx = i,
+                None => {
+                    a_idx = left.len().saturating_sub(1);
+                    let new = left.last().cloned();
+                    if !external && self.col_anchor.is_some() && prev_shown.contains(&cur) {
+                        // moved inside the shown columns (e.g. left onto the anchor or above it): the
+                        // anchor follows, the strip is not aligned again, only the focus is brought into view
+                        self.col_anchor = new;
+                    } else if external || new != self.col_anchor {
+                        self.col_anchor = new;
+                        self.col_align = 4;
+                        // freshly aligned: the anchor stays whole at the left edge, nothing scrolls into view
+                        self.col_key = Some((cur.clone(), next_dir.clone()));
+                    }
+                }
+            }
+        }
         let key = (cur.clone(), next_dir.clone());
-        if self.col_key.as_ref() != Some(&key) {
-            self.col_key = Some(key);
-            // (kept columns don't move sideways either)
+        // (while aligning, the key stays and is handled afterwards; kept columns don't move sideways)
+        // "from the folder": the focus is the current column, so only a new current folder moves
+        // the strip (left/right navigation); up/down changes only next_dir and never scrolls.
+        let key_changed = if from_folder { self.col_key.as_ref().map(|k| &k.0) != Some(&cur) } else { self.col_key.as_ref() != Some(&key) };
+        if key_changed && (keep.is_some() || self.col_align == 0) {
+            if !from_folder || keep.is_some() {
+                self.col_key = Some(key.clone());
+            }
             if keep.is_none() {
-                self.col_scroll.scroll_to_item(self.col_shown.len().saturating_sub(1));
+                if from_folder {
+                    // the focused column is brought fully into view, as little as possible
+                    let w = f32::from(self.col_scroll.bounds().size.width);
+                    if w > 0.0 {
+                        // (without the strip's size nothing can be checked: the key stays, try again next frame)
+                        self.col_key = Some(key);
+                        let l: f32 = left.iter().map(|d| self.miller_width(d)).sum();
+                        let r = l + self.miller_width(&cur);
+                        let off = -f32::from(self.col_scroll.offset().x);
+                        let new = if l < off { l } else if r > off + w { r - w } else { off };
+                        if new != off {
+                            self.col_scroll.set_offset(point(px(-new), px(0.)));
+                        }
+                    }
+                } else {
+                    self.col_scroll.scroll_to_item(self.col_shown.len().saturating_sub(1));
+                }
             }
         }
 
+        // "from the folder": the anchor column goes to the strip's left edge. gpui
+        // can't scroll a child to the left edge, and without enough columns to its right the
+        // strip couldn't be scrolled that far: a spacer fills what the columns lack.
+        let mut tail = 0.0;
+        if from_folder && keep.is_none() {
+            let left_w: f32 = left[..a_idx].iter().map(|d| self.miller_width(d)).sum();
+            let tail_w: f32 = left[a_idx..].iter().chain(std::iter::once(&cur)).chain(right.iter()).map(|d| self.miller_width(d)).sum();
+            tail = (f32::from(self.col_scroll.bounds().size.width) - tail_w).max(0.0);
+            if self.col_align > 0 {
+                // a few frames: the spacer needs the strip's size and a layout of its own
+                // the focused column has priority over the anchor: if both don't fit, the anchor is cut at the left
+                let strip_w = f32::from(self.col_scroll.bounds().size.width);
+                let cur_right: f32 = left.iter().map(|d| self.miller_width(d)).sum::<f32>() + self.miller_width(&cur);
+                let off = if strip_w > 0.0 { left_w.max(cur_right - strip_w) } else { left_w };
+                self.col_scroll.set_offset(point(px(-off), px(0.)));
+                self.col_align -= 1;
+                cx.notify();
+            }
+        }
         let entity = cx.entity();
         let mut strip = h_flex()
             .id("columns")
@@ -1438,6 +1538,9 @@ impl FolderView {
             let handle = self.col_scrolls.entry(dir.clone()).or_insert_with(UniformListScrollHandle::new).clone();
             let on_path = right.get(k + 1).map(|d| rf_core::history::display_name(d));
             strip = strip.child(static_column(("col-next", k).into(), dir.clone(), width, list, on_path, Some(handle), p, entity.clone()));
+        }
+        if tail > 0.0 {
+            strip = strip.child(div().w(px(tail)).flex_shrink_0().h_full());
         }
         // the columns pass the window's width: a bar to scroll through them
         div()
@@ -1990,6 +2093,7 @@ impl FolderView {
         if let Some(name) = self.location().path().and_then(|p| p.file_name()) {
             self.reselect = Some(name.to_string_lossy().into_owned());
         }
+        self.col_inner = true;
         self.up(cx);
     }
 
@@ -2027,6 +2131,7 @@ impl FolderView {
             if up_the_path {
                 self.reselect = origin;
             }
+            self.col_inner = true;
             self.navigate(Location::Path(path.clone()), cx);
             if !up_the_path {
                 self.mark_first_on_arrival(path);
@@ -2039,6 +2144,7 @@ impl FolderView {
             }
             if let (Some(dir), Some(name)) = (path.parent(), path.file_name()) {
                 self.reselect = Some(name.to_string_lossy().into_owned());
+                self.col_inner = true;
                 self.navigate(Location::Path(dir.to_path_buf()), cx);
             }
         }
@@ -3878,6 +3984,7 @@ impl FolderView {
         let e = &self.entries[ei as usize];
         if self.picker {
             if e.is_dir() {
+                self.col_inner = self.view_mode == ViewMode::Columns;
                 self.navigate(Location::Path(path), cx);
             } else {
                 cx.emit(FolderEvent::Picked(vec![path]));
@@ -3891,6 +3998,8 @@ impl FolderView {
             if cx.global::<crate::settings::Settings>().open_folders_in_new_tab {
                 cx.emit(FolderEvent::OpenInNewTab(Location::Path(path)));
             } else {
+                // only the Columns view takes the flag back, so only it may set it
+                self.col_inner = self.view_mode == ViewMode::Columns;
                 self.navigate(Location::Path(path), cx);
             }
         } else {
