@@ -5746,5 +5746,21 @@
  {
   "id": "c5e435b1",
   "en": "Toggle single-click to open"
+ },
+ {
+  "id": "28bdcf43",
+  "en": "Recent folders"
+ },
+ {
+  "id": "71aa0131",
+  "en": "The folders visited last, in a section of their own under the pinned ones"
+ },
+ {
+  "id": "d073ffd9",
+  "en": "Folder history"
+ },
+ {
+  "id": "34ac2e17",
+  "en": "Remove from recent folders"
  }
 ]

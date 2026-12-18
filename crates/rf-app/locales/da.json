@@ -1422,5 +1422,9 @@
  "f01bec6b": "Den, der ikke er i brug",
  "341b3248": "Størrelse under navnet i gitteret",
  "6a369181": "Hvert elements størrelse under det; en mappes, når størrelsen kendes",
- "c5e435b1": "Skift enkeltklik for at åbne"
+ "c5e435b1": "Skift enkeltklik for at åbne",
+ "28bdcf43": "Seneste mapper",
+ "71aa0131": "De sidst besøgte mapper, i et afsnit for sig under de fastgjorte",
+ "d073ffd9": "Mappehistorik",
+ "34ac2e17": "Fjern fra seneste mapper"
 }

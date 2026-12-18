@@ -1122,6 +1122,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     v.push(card(p, L::PanelRight, t!("Preview pane"), Some("Alt+P"), sw("preview", p, s.preview_open, |s, v| s.preview_open = v)));
     let hidden = s.sidebar_hidden.clone();
     let tree = s.sidebar_tree;
+    let recent = s.sidebar_recent;
     let pp = *p;
     v.push(expander(
         "sidebar",
@@ -1133,6 +1134,21 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         move || {
             let shown = |k: &str| !hidden.iter().any(|h| h == k);
             vec![
+                sub(
+                    &pp,
+                    t!("Recent folders"),
+                    Some(t!("The folders visited last, in a section of their own under the pinned ones")),
+                    dropdown("sb-recent", &pp, recent, vec![(0, t!("Off").to_string()), (5, "5".to_string()), (10, "10".to_string())], |s, v| s.sidebar_recent = v),
+                ),
+                sub(
+                    &pp,
+                    t!("Folder history"),
+                    None,
+                    button("sb-recent-clear", &pp, t!("Clear"), |_, cx| {
+                        crate::folder_history::forget(None);
+                        cx.refresh_windows();
+                    }),
+                ),
                 sub(&pp, t!("Drives"), None, switch("sb-drives", &pp, shown("drives"), {
                     let on = shown("drives");
                     move |_, cx| settings::update(cx, |s| show_section(s, "drives", !on))

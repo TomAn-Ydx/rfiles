@@ -1425,5 +1425,9 @@
  "f01bec6b": "Der nicht benutzte",
  "341b3248": "Größe unter dem Namen im Raster",
  "6a369181": "Die Größe jedes Elements darunter; die eines Ordners, wenn sie bekannt ist",
- "c5e435b1": "Einfachklick zum Öffnen umschalten"
+ "c5e435b1": "Einfachklick zum Öffnen umschalten",
+ "28bdcf43": "Zuletzt verwendete Ordner",
+ "71aa0131": "Die zuletzt besuchten Ordner in einem eigenen Abschnitt unter den angehefteten",
+ "d073ffd9": "Ordnerverlauf",
+ "34ac2e17": "Aus den zuletzt verwendeten Ordnern entfernen"
 }

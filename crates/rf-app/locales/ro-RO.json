@@ -1422,5 +1422,9 @@
  "f01bec6b": "Cel nefolosit",
  "341b3248": "Dimensiunea sub nume în grilă",
  "6a369181": "Dimensiunea fiecărui element sub el; a unui folder când este cunoscută",
- "c5e435b1": "Comută deschiderea cu un singur clic"
+ "c5e435b1": "Comută deschiderea cu un singur clic",
+ "28bdcf43": "Foldere recente",
+ "71aa0131": "Dosarele vizitate ultima dată, într-o secțiune proprie sub cele fixate",
+ "d073ffd9": "Istoricul dosarelor",
+ "34ac2e17": "Elimină din dosarele recente"
 }

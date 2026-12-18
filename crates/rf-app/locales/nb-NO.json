@@ -1422,5 +1422,9 @@
  "f01bec6b": "Den som ikke er i bruk",
  "341b3248": "Størrelse under navnet i rutenettet",
  "6a369181": "Hvert elements størrelse under det; en mappes når størrelsen er kjent",
- "c5e435b1": "Veksle enkeltklikk for å åpne"
+ "c5e435b1": "Veksle enkeltklikk for å åpne",
+ "28bdcf43": "Nylige mapper",
+ "71aa0131": "Mappene som sist ble besøkt, i en egen seksjon under de festede",
+ "d073ffd9": "Mappehistorikk",
+ "34ac2e17": "Fjern fra nylige mapper"
 }

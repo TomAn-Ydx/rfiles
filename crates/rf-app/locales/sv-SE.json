@@ -1422,5 +1422,9 @@
  "f01bec6b": "Den som inte används",
  "341b3248": "Storlek under namnet i rutnätet",
  "6a369181": "Varje objekts storlek under det; en mapps när storleken är känd",
- "c5e435b1": "Växla enkelklick för att öppna"
+ "c5e435b1": "Växla enkelklick för att öppna",
+ "28bdcf43": "Senaste mappar",
+ "71aa0131": "Mapparna du besökte senast, i en egen del under de fastnålade",
+ "d073ffd9": "Mapphistorik",
+ "34ac2e17": "Ta bort från senaste mappar"
 }

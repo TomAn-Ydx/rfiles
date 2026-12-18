@@ -1396,6 +1396,8 @@ impl FolderView {
     fn load(&mut self, cx: &mut Context<Self>) {
         // (the ".." row of the folder that goes does not keep the keyboard in the next one)
         self.parent_focus = false;
+        // (the sidebar's recent folders: Settings → Sidebar sections → Recent folders)
+        crate::folder_history::record(self.location());
         self.apply_folder_layout(cx);
         self.images.update(cx, |c, _| c.cancel_pending());
         self.git = None;

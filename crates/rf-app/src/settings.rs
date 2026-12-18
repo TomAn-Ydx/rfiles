@@ -349,6 +349,9 @@ pub struct Settings {
     pub sidebar_folded: Vec<String>,
     /// Pinned folders and drives open into their subfolders in the sidebar.
     pub sidebar_tree: bool,
+    /// How many folders the sidebar's "Recent folders" section lists, the last visited ones, under the pins; 0, the
+    /// default: no such section.
+    pub sidebar_recent: usize,
     /// The List layout fills each column from top to bottom and scrolls sideways, as
     /// Explorer's List does.
     pub list_columns_first: bool,
@@ -538,6 +541,7 @@ impl Default for Settings {
             sidebar_hidden: Vec::new(),
             sidebar_folded: Vec::new(),
             sidebar_tree: false,
+            sidebar_recent: 0,
             list_columns_first: false,
             expand_folders: true,
             preview_width: 300.,

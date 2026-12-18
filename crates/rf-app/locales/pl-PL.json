@@ -1422,5 +1422,9 @@
  "f01bec6b": "Nieużywany",
  "341b3248": "Rozmiar pod nazwą w siatce",
  "6a369181": "Rozmiar każdego elementu pod nim; folderu, gdy jest znany",
- "c5e435b1": "Przełącz otwieranie jednym kliknięciem"
+ "c5e435b1": "Przełącz otwieranie jednym kliknięciem",
+ "28bdcf43": "Ostatnie foldery",
+ "71aa0131": "Ostatnio odwiedzone foldery, w osobnej sekcji pod przypiętymi",
+ "d073ffd9": "Historia folderów",
+ "34ac2e17": "Usuń z ostatnich folderów"
 }

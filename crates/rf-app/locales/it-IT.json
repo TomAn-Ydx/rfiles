@@ -1422,5 +1422,9 @@
  "f01bec6b": "Quello non in uso",
  "341b3248": "Dimensione sotto il nome nella griglia",
  "6a369181": "La dimensione di ogni elemento sotto di esso; quella di una cartella quando è nota",
- "c5e435b1": "Attiva/disattiva apertura con un clic"
+ "c5e435b1": "Attiva/disattiva apertura con un clic",
+ "28bdcf43": "Cartelle recenti",
+ "71aa0131": "Le cartelle visitate per ultime, in una sezione propria sotto quelle fissate",
+ "d073ffd9": "Cronologia delle cartelle",
+ "34ac2e17": "Rimuovi dalle cartelle recenti"
 }

@@ -1422,5 +1422,9 @@
  "f01bec6b": "The one not in use",
  "341b3248": "Size under the name in the grid",
  "6a369181": "Each item's size under it; a folder's when its size is known",
- "c5e435b1": "Toggle single-click to open"
+ "c5e435b1": "Toggle single-click to open",
+ "28bdcf43": "Recent folders",
+ "71aa0131": "The folders visited last, in a section of their own under the pinned ones",
+ "d073ffd9": "Folder history",
+ "34ac2e17": "Remove from recent folders"
 }

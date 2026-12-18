@@ -2132,6 +2132,15 @@ impl Workspace {
             .hint("Alt+Enter"),
         ];
         let mut items = items;
+        if cx.global::<crate::settings::Settings>().sidebar_recent > 0 && crate::folder_history::is_listed(&path) {
+            items.insert(
+                5,
+                Item::action(t!("Remove from recent folders"), MenuIcon::Lucide(L::ListX), with(|_, p, _, cx| {
+                    crate::folder_history::forget(Some(&p));
+                    cx.notify();
+                })),
+            );
+        }
         // a mounted drive can be unmounted, a stick or disc ejected
         if let Some(d) = self.places.read(cx).drives.iter().find(|d| d.root == path && !places::unmounted(d)) {
             use rf_linux::DriveKind;
@@ -3091,6 +3100,37 @@ impl Workspace {
                     .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(drop_bg).border_color(drop_border))
                     .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.pin_dropped(paths, cx))),
             );
+        }
+        // The folders visited last (`sidebar_recent`, off by default), in view with the pins. Not on the rail, where
+        // they all look alike.
+        let recent = cx.global::<crate::settings::Settings>().sidebar_recent;
+        if recent > 0 && !rail {
+            let list = crate::folder_history::listed(recent, &self.current_pins(cx));
+            if list.is_none() {
+                cx.spawn(async move |this, cx| {
+                    cx.background_spawn(async { crate::folder_history::load() }).await;
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                })
+                .detach();
+            }
+            let list = list.unwrap_or_default();
+            if !list.is_empty() {
+                col = col.child(self.sidebar_fold(header(t!("Recent folders")), "recent", folded("recent"), rail, p, cx));
+            }
+            let list = if folded("recent") { Vec::new() } else { list };
+            for (i, dir) in list.into_iter().enumerate() {
+                let loc = Location::Path(dir.clone());
+                let active = cur == loc;
+                // (nobody pinned these, so the name alone may not say which folder it is)
+                let tip: SharedString = dir.to_string_lossy().into_owned().into();
+                let item = self.sidebar_item(("sb-recent", i).into(), L::Folder, p.accent, rf_core::history::display_name(&dir), loc, active, None, p, cx);
+                col = col.child(
+                    div()
+                        .id(("sb-recent-tip", i))
+                        .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
+                        .child(item),
+                );
+            }
         }
         let hidden = cx.global::<crate::settings::Settings>().sidebar_hidden.clone();
         let shown = |k: &str| !hidden.iter().any(|h| h == k);

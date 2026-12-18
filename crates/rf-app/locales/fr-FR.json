@@ -1422,5 +1422,9 @@
  "f01bec6b": "Celui qui n’est pas utilisé",
  "341b3248": "Taille sous le nom dans la grille",
  "6a369181": "La taille de chaque élément en dessous ; celle d’un dossier quand elle est connue",
- "c5e435b1": "Activer ou désactiver l'ouverture en un clic"
+ "c5e435b1": "Activer ou désactiver l'ouverture en un clic",
+ "28bdcf43": "Dossiers récents",
+ "71aa0131": "Les derniers dossiers visités, dans une section à part sous les dossiers épinglés",
+ "d073ffd9": "Historique des dossiers",
+ "34ac2e17": "Retirer des dossiers récents"
 }
