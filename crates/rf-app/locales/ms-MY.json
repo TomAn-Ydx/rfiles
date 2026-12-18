@@ -1415,5 +1415,9 @@
  "d896e58e": "Alih ke folder",
  "6268d49f": "Pilih folder…",
  "22ba7ec6": "Laluan setiap anak tetingkap dalam dwi anak tetingkap",
- "b9e9501f": "Setiap anak tetingkap memaparkan laluan folder sendiri di atasnya; bar alamat hanya memaparkan laluan anak tetingkap aktif"
+ "b9e9501f": "Setiap anak tetingkap memaparkan laluan folder sendiri di atasnya; bar alamat hanya memaparkan laluan anak tetingkap aktif",
+ "9ea0299f": "Anak tetingkap yang ditutup apabila dwi anak tetingkap dimatikan",
+ "4b1a9652": "Yang kanan",
+ "79bfc85d": "Yang kiri",
+ "f01bec6b": "Yang tidak digunakan"
 }

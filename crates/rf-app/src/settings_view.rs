@@ -733,6 +733,22 @@ fn general(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<
 
     v.push(section(p, t!("Dual pane")));
     v.push(card(p, L::Columns2, t!("Open new tabs in dual pane"), None, sw("dual-new", p, s.dual_pane_new_tabs, |s, v| s.dual_pane_new_tabs = v)));
+    {
+        use crate::settings::DualPaneClose as C;
+        v.push(card(
+            p,
+            L::PanelRightClose,
+            t!("Pane that closes when dual pane is switched off"),
+            None,
+            dropdown(
+                "dual-close",
+                p,
+                s.dual_pane_close,
+                vec![(C::Right, t!("The right one").into()), (C::Left, t!("The left one").into()), (C::Inactive, t!("The one not in use").into())],
+                |s, v| s.dual_pane_close = v,
+            ),
+        ));
+    }
     v.push(card(
         p,
         L::SquareSplitHorizontal,

@@ -1415,5 +1415,9 @@
  "d896e58e": "Przenieś do folderu",
  "6268d49f": "Wybierz folder…",
  "22ba7ec6": "Ścieżka każdego panelu w widoku podwójnym",
- "b9e9501f": "Każdy panel pokazuje ścieżkę swojego folderu nad sobą; pasek adresu pokazuje tylko ścieżkę aktywnego panelu"
+ "b9e9501f": "Każdy panel pokazuje ścieżkę swojego folderu nad sobą; pasek adresu pokazuje tylko ścieżkę aktywnego panelu",
+ "9ea0299f": "Panel zamykany po wyłączeniu podwójnego panelu",
+ "4b1a9652": "Prawy",
+ "79bfc85d": "Lewy",
+ "f01bec6b": "Nieużywany"
 }

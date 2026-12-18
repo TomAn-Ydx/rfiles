@@ -1415,5 +1415,9 @@
  "d896e58e": "Flytta till en mapp",
  "6268d49f": "Välj en mapp…",
  "22ba7ec6": "Varje rutas sökväg i dubbel panel",
- "b9e9501f": "Varje ruta visar sin egen mapps sökväg ovanför sig; adressfältet visar bara den aktiva rutans"
+ "b9e9501f": "Varje ruta visar sin egen mapps sökväg ovanför sig; adressfältet visar bara den aktiva rutans",
+ "9ea0299f": "Fönsterruta som stängs när dubbla rutor stängs av",
+ "4b1a9652": "Den högra",
+ "79bfc85d": "Den vänstra",
+ "f01bec6b": "Den som inte används"
 }

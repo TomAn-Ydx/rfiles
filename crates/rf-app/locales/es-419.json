@@ -1415,5 +1415,9 @@
  "d896e58e": "Mover a una carpeta",
  "6268d49f": "Elegir una carpeta…",
  "22ba7ec6": "Ruta de cada panel en el modo de doble panel",
- "b9e9501f": "Cada panel muestra la ruta de su propia carpeta encima; la barra de direcciones muestra solo la del panel activo"
+ "b9e9501f": "Cada panel muestra la ruta de su propia carpeta encima; la barra de direcciones muestra solo la del panel activo",
+ "9ea0299f": "Panel que se cierra al desactivar el panel doble",
+ "4b1a9652": "El derecho",
+ "79bfc85d": "El izquierdo",
+ "f01bec6b": "El que no se usa"
 }

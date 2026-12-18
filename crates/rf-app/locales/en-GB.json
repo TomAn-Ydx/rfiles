@@ -1415,5 +1415,9 @@
  "d896e58e": "Move to a folder",
  "6268d49f": "Choose a folder…",
  "22ba7ec6": "Each pane's path in dual pane",
- "b9e9501f": "Each pane shows its own folder's path above it; the address bar shows only the active pane's"
+ "b9e9501f": "Each pane shows its own folder's path above it; the address bar shows only the active pane's",
+ "9ea0299f": "Pane that closes when dual pane is switched off",
+ "4b1a9652": "The right one",
+ "79bfc85d": "The left one",
+ "f01bec6b": "The one not in use"
 }

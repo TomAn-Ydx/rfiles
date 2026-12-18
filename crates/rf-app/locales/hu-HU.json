@@ -1415,5 +1415,9 @@
  "d896e58e": "Áthelyezés mappába",
  "6268d49f": "Mappa kiválasztása…",
  "22ba7ec6": "Az egyes panelek elérési útja kettős panelben",
- "b9e9501f": "Minden panel a saját mappájának elérési útját mutatja felette; a címsor csak az aktív panelét"
+ "b9e9501f": "Minden panel a saját mappájának elérési útját mutatja felette; a címsor csak az aktív panelét",
+ "9ea0299f": "A kettős panel kikapcsolásakor bezáródó panel",
+ "4b1a9652": "A jobb oldali",
+ "79bfc85d": "A bal oldali",
+ "f01bec6b": "A nem használt"
 }

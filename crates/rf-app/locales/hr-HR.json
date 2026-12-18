@@ -1415,5 +1415,9 @@
  "d896e58e": "Premjesti u mapu",
  "6268d49f": "Odaberi mapu…",
  "22ba7ec6": "Putanja svakog okna u dvostrukom oknu",
- "b9e9501f": "Svako okno iznad sebe prikazuje putanju svoje mape; adresna traka prikazuje samo putanju aktivnog okna"
+ "b9e9501f": "Svako okno iznad sebe prikazuje putanju svoje mape; adresna traka prikazuje samo putanju aktivnog okna",
+ "9ea0299f": "Okno koje se zatvara kad se isključi dvostruko okno",
+ "4b1a9652": "Desno",
+ "79bfc85d": "Lijevo",
+ "f01bec6b": "Ono koje se ne koristi"
 }

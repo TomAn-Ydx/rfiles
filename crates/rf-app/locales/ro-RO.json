@@ -1415,5 +1415,9 @@
  "d896e58e": "Mutare într-un folder",
  "6268d49f": "Alege un dosar…",
  "22ba7ec6": "Calea fiecărui panou în vizualizarea dublă",
- "b9e9501f": "Fiecare panou afișează calea dosarului său deasupra lui; bara de adrese afișează doar calea panoului activ"
+ "b9e9501f": "Fiecare panou afișează calea dosarului său deasupra lui; bara de adrese afișează doar calea panoului activ",
+ "9ea0299f": "Panoul care se închide la oprirea panoului dublu",
+ "4b1a9652": "Cel din dreapta",
+ "79bfc85d": "Cel din stânga",
+ "f01bec6b": "Cel nefolosit"
 }

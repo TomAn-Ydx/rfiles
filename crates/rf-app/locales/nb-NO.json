@@ -1415,5 +1415,9 @@
  "d896e58e": "Flytt til en mappe",
  "6268d49f": "Velg en mappe…",
  "22ba7ec6": "Hver rutes bane i delt visning",
- "b9e9501f": "Hver rute viser sin egen mappes bane over seg; adresselinjen viser bare den aktive rutens"
+ "b9e9501f": "Hver rute viser sin egen mappes bane over seg; adresselinjen viser bare den aktive rutens",
+ "9ea0299f": "Rute som lukkes når dobbel rute slås av",
+ "4b1a9652": "Den høyre",
+ "79bfc85d": "Den venstre",
+ "f01bec6b": "Den som ikke er i bruk"
 }

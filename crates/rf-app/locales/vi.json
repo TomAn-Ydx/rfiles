@@ -1415,5 +1415,9 @@
  "d896e58e": "Chuyển vào thư mục",
  "6268d49f": "Chọn thư mục…",
  "22ba7ec6": "Đường dẫn của mỗi ngăn trong chế độ hai ngăn",
- "b9e9501f": "Mỗi ngăn hiển thị đường dẫn thư mục của chính nó ở phía trên; thanh địa chỉ chỉ hiển thị đường dẫn của ngăn đang hoạt động"
+ "b9e9501f": "Mỗi ngăn hiển thị đường dẫn thư mục của chính nó ở phía trên; thanh địa chỉ chỉ hiển thị đường dẫn của ngăn đang hoạt động",
+ "9ea0299f": "Ngăn bị đóng khi tắt chế độ hai ngăn",
+ "4b1a9652": "Ngăn bên phải",
+ "79bfc85d": "Ngăn bên trái",
+ "f01bec6b": "Ngăn không dùng"
 }

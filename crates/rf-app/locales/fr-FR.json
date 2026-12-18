@@ -1415,5 +1415,9 @@
  "d896e58e": "Déplacer vers un dossier",
  "6268d49f": "Choisir un dossier…",
  "22ba7ec6": "Chemin de chaque volet en double volet",
- "b9e9501f": "Chaque volet affiche le chemin de son propre dossier au-dessus de lui ; la barre d'adresse n'affiche que celui du volet actif"
+ "b9e9501f": "Chaque volet affiche le chemin de son propre dossier au-dessus de lui ; la barre d'adresse n'affiche que celui du volet actif",
+ "9ea0299f": "Volet fermé à la désactivation du double volet",
+ "4b1a9652": "Celui de droite",
+ "79bfc85d": "Celui de gauche",
+ "f01bec6b": "Celui qui n’est pas utilisé"
 }

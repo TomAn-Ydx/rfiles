@@ -1418,5 +1418,9 @@
  "d896e58e": "In einen Ordner verschieben",
  "6268d49f": "Ordner auswählen…",
  "22ba7ec6": "Pfad jedes Bereichs in der Zweifachansicht",
- "b9e9501f": "Jeder Bereich zeigt den Pfad seines Ordners darüber; die Adressleiste zeigt nur den Pfad des aktiven Bereichs"
+ "b9e9501f": "Jeder Bereich zeigt den Pfad seines Ordners darüber; die Adressleiste zeigt nur den Pfad des aktiven Bereichs",
+ "9ea0299f": "Bereich, der beim Ausschalten der Zweiteilung schließt",
+ "4b1a9652": "Der rechte",
+ "79bfc85d": "Der linke",
+ "f01bec6b": "Der nicht benutzte"
 }

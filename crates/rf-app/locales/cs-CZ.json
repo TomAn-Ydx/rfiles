@@ -1415,5 +1415,9 @@
  "d896e58e": "Přesunout do složky",
  "6268d49f": "Vybrat složku…",
  "22ba7ec6": "Cesta každého podokna ve dvojitém podokně",
- "b9e9501f": "Každé podokno zobrazuje nad sebou cestu své složky; adresní řádek ukazuje pouze cestu aktivního podokna"
+ "b9e9501f": "Každé podokno zobrazuje nad sebou cestu své složky; adresní řádek ukazuje pouze cestu aktivního podokna",
+ "9ea0299f": "Panel, který se zavře po vypnutí dvou panelů",
+ "4b1a9652": "Pravý",
+ "79bfc85d": "Levý",
+ "f01bec6b": "Ten, který se nepoužívá"
 }

@@ -1415,5 +1415,9 @@
  "d896e58e": "Ilipat sa isang folder",
  "6268d49f": "Pumili ng folder…",
  "22ba7ec6": "Path ng bawat pane sa dual pane",
- "b9e9501f": "Ipinapakita ng bawat pane ang sarili nitong path ng folder sa itaas; ang address bar ay nagpapakita lamang ng path ng aktibong pane"
+ "b9e9501f": "Ipinapakita ng bawat pane ang sarili nitong path ng folder sa itaas; ang address bar ay nagpapakita lamang ng path ng aktibong pane",
+ "9ea0299f": "Pane na isasara kapag pinatay ang dual pane",
+ "4b1a9652": "Ang nasa kanan",
+ "79bfc85d": "Ang nasa kaliwa",
+ "f01bec6b": "Ang hindi ginagamit"
 }

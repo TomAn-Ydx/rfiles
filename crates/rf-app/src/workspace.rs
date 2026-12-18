@@ -852,6 +852,12 @@ impl Workspace {
     fn toggle_dual_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let ix = self.active;
         if self.tabs[ix].right.is_some() {
+            // the pane that stays: the left one, unless Settings says the left one goes, or the one not in use
+            if closes_left(cx.global::<crate::settings::Settings>().dual_pane_close, self.tabs[ix].right_active) {
+                if let Some(right) = self.tabs[ix].right.take() {
+                    self.tabs[ix].left = right;
+                }
+            }
             self.tabs[ix].right = None;
             self.tabs[ix].right_active = false;
             self.tabs[ix].left.update(cx, |v, _| v.dual = false);
@@ -4421,5 +4427,35 @@ mod pane_path_tests {
     #[test]
     fn a_place_without_a_path_has_no_steps() {
         assert!(pane_path_steps(None).is_empty());
+    }
+}
+
+/// Whether switching dual pane off closes the left pane (the right one stays in its place) rather than the right one.
+fn closes_left(pref: crate::settings::DualPaneClose, right_active: bool) -> bool {
+    use crate::settings::DualPaneClose as C;
+    match pref {
+        C::Right => false,
+        C::Left => true,
+        C::Inactive => right_active,
+    }
+}
+
+#[cfg(test)]
+mod dual_close_tests {
+    use super::closes_left;
+    use crate::settings::DualPaneClose as C;
+
+    #[test]
+    fn the_pane_that_closes_follows_the_setting() {
+        assert!(!closes_left(C::Right, true));
+        assert!(closes_left(C::Left, false));
+        // the one not in use goes: with the right pane in front, the left one closes
+        assert!(closes_left(C::Inactive, true));
+        assert!(!closes_left(C::Inactive, false));
+    }
+
+    #[test]
+    fn older_settings_keep_closing_the_right_pane() {
+        assert_eq!(crate::settings::Settings::default().dual_pane_close, C::Right);
     }
 }

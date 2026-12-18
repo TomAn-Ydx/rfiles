@@ -1415,5 +1415,9 @@
  "d896e58e": "Mou a una carpeta",
  "6268d49f": "Tria una carpeta…",
  "22ba7ec6": "Ruta de cada panell en el doble panell",
- "b9e9501f": "Cada panell mostra la ruta de la seva carpeta a sobre; la barra d’adreces només mostra la del panell actiu"
+ "b9e9501f": "Cada panell mostra la ruta de la seva carpeta a sobre; la barra d’adreces només mostra la del panell actiu",
+ "9ea0299f": "Subfinestra que es tanca en desactivar la doble subfinestra",
+ "4b1a9652": "La de la dreta",
+ "79bfc85d": "La de l'esquerra",
+ "f01bec6b": "La que no s'usa"
 }

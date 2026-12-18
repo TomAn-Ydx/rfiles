@@ -1415,5 +1415,9 @@
  "d896e58e": "Flyt til en mappe",
  "6268d49f": "Vælg en mappe…",
  "22ba7ec6": "Hver rudes sti i dobbeltrude-visning",
- "b9e9501f": "Hver rude viser sin egen mappes sti over sig; adresselinjen viser kun den aktive rudes"
+ "b9e9501f": "Hver rude viser sin egen mappes sti over sig; adresselinjen viser kun den aktive rudes",
+ "9ea0299f": "Rude, der lukkes, når dobbeltrude slås fra",
+ "4b1a9652": "Den højre",
+ "79bfc85d": "Den venstre",
+ "f01bec6b": "Den, der ikke er i brug"
 }

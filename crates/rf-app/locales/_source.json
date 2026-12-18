@@ -5718,5 +5718,21 @@
   "id": "42f35940",
   "en": "Up",
   "new": true
+ },
+ {
+  "id": "9ea0299f",
+  "en": "Pane that closes when dual pane is switched off"
+ },
+ {
+  "id": "4b1a9652",
+  "en": "The right one"
+ },
+ {
+  "id": "79bfc85d",
+  "en": "The left one"
+ },
+ {
+  "id": "f01bec6b",
+  "en": "The one not in use"
  }
 ]

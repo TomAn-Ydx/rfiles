@@ -17,6 +17,18 @@ pub enum ThemePref {
     Dark,
 }
 
+/// Which pane goes when dual pane is switched off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum DualPaneClose {
+    /// The right (or lower) pane, as always.
+    #[default]
+    Right,
+    Left,
+    /// The pane that is not in use: the one with the focus stays.
+    Inactive,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum DefaultView {
@@ -396,6 +408,8 @@ pub struct Settings {
     pub reuse_existing_tab: bool,
     /// New tabs start split in two panes.
     pub dual_pane_new_tabs: bool,
+    /// Which pane closes when dual pane is switched off (the right one by default).
+    pub dual_pane_close: DualPaneClose,
     /// Dual pane side by side (true) or stacked (false).
     pub dual_pane_vertical: bool,
     /// In dual pane, each pane shows its own folder's path above it, every folder of it a step to click: the address bar
@@ -546,6 +560,7 @@ impl Default for Settings {
             new_tabs_beside: false,
             reuse_existing_tab: false,
             dual_pane_new_tabs: false,
+            dual_pane_close: DualPaneClose::Right,
             dual_pane_vertical: true,
             dual_pane_paths: true,
             pane_nav_buttons: false,

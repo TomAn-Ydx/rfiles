@@ -1415,5 +1415,9 @@
  "d896e58e": "Perkelti į aplanką",
  "6268d49f": "Pasirinkti aplanką…",
  "22ba7ec6": "Kiekvieno skydelio kelias dvigubame skydelyje",
- "b9e9501f": "Kiekvienas skydelis virš savo aplanko rodo jo kelią; adreso juosta rodo tik aktyvaus skydelio kelią"
+ "b9e9501f": "Kiekvienas skydelis virš savo aplanko rodo jo kelią; adreso juosta rodo tik aktyvaus skydelio kelią",
+ "9ea0299f": "Polangis, kuris uždaromas išjungus dvigubą polangį",
+ "4b1a9652": "Dešinysis",
+ "79bfc85d": "Kairysis",
+ "f01bec6b": "Nenaudojamas"
 }

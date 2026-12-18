@@ -1421,5 +1421,9 @@
  "b9e9501f": "Her bölmenin üstünde kendi klasörünün yolu durur; adres çubuğu yalnızca etkin bölmeninkini gösterir",
  "b5ed07cc": "Çift bölmede her bölmenin Geri ve Yukarı düğmeleri",
  "58f46c20": "Her bölmenin üstündeki şeritte yalnızca o bölmeyi yöneten küçük Geri ve Yukarı düğmeleri durur; bölme yolları kapalı olsa da şerit görünür.",
- "42f35940": "Yukarı"
+ "42f35940": "Yukarı",
+ "9ea0299f": "Çift bölme kapanınca kapanan bölme",
+ "4b1a9652": "Sağdaki",
+ "79bfc85d": "Soldaki",
+ "f01bec6b": "Kullanılmayan"
 }
