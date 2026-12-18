@@ -2408,7 +2408,19 @@ impl Workspace {
         };
         // Too long for the address box: hide leading segments after the drive behind "…"
         // (the current folder must stay visible). Widths are estimated from text length.
-        let budget = self.viewport_w - 260. - 4. * 36. - 9. * 36. - 90.;
+        // The reservation is what the toolbar really keeps around the field: 4 nav
+        // buttons (128) + the Status Center button (32) + row gaps and padding (36),
+        // and the omnibar's own fixed ends — its margins/padding, the divider and the
+        // two mode buttons (~100). The search chip (up to ~240) sits beside the field
+        // while a query is active. The old figure (818) belonged to a toolbar layout
+        // that no longer exists and hid the path far too early, leaving a mostly
+        // empty bar with a lone "…".
+        let chip_w: f32 = if matches!(loc, Location::Search { .. }) || !self.search.read(cx).value().is_empty() {
+            240.
+        } else {
+            0.
+        };
+        let budget = self.viewport_w - 297. - chip_w;
         let est = |l: &str| l.chars().count() as f32 * 7.4 + 30.;
         let mut crumbs = crumbs;
         let mut hidden: Option<Location> = None;
