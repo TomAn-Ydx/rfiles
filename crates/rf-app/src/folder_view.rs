@@ -25,6 +25,7 @@ use crate::actions::*;
 #[path = "folder_tree.rs"]
 mod tree;
 use crate::icons::{self, Category};
+use crate::file_drag::{Ghost, Look};
 use crate::image_cache::ImageCache;
 use crate::places::{self, Places};
 use crate::theme::{self, Palette};
@@ -1203,7 +1204,7 @@ impl FolderView {
                         MouseButton::Right,
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| this.on_row_right_down(vi, window, cx)),
                     );
-            let row = self.draggable(row, ei, cx);
+            let row = self.draggable(row, ei, Look::Row { icon_px: px(16.) }, cx);
             out.push(row.into_any_element());
         }
         out
@@ -2857,7 +2858,7 @@ impl FolderView {
                         }
                     }))
             });
-        let cell = self.draggable(cell, ei, cx);
+        let cell = self.draggable(cell, ei, Look::Tile { style, tile_w, visual_px, thumb_px }, cx);
         Some(cell.into_any_element())
     }
 
@@ -3322,8 +3323,9 @@ impl FolderView {
     }
 
     /// The row of entry `ei` can be dragged — onto folders, tabs, the sidebar, other windows,
-    /// and out to other apps (see `file_drag`).
-    fn draggable<E: StatefulInteractiveElement>(&self, el: E, ei: u32, cx: &mut Context<Self>) -> E {
+    /// and out to other apps (see `file_drag`). `look` is how the drag ghost should be shaped:
+    /// like a grid tile of this view, or like a details/column row.
+    fn draggable<E: StatefulInteractiveElement>(&self, el: E, ei: u32, look: Look, cx: &mut Context<Self>) -> E {
         let Some(path) = self.path_of(ei) else { return el };
         let me = cx.entity().downgrade();
         el.on_drag(ExternalPaths(smallvec::smallvec![path]), move |p: &ExternalPaths, _, _, cx| {
@@ -3334,11 +3336,43 @@ impl FolderView {
                 .map(|v| v.read(cx).selection_paths())
                 .filter(|sel| sel.contains(&anchor))
                 .unwrap_or_else(|| vec![anchor.clone()]);
-            let label = if items.len() == 1 { rf_core::history::display_name(&anchor) } else { crate::i18n::items(items.len()) };
+            let count = items.len();
+            // the ghost carries the item's own picture and name, snapshotted from this view
+            let ghost = me
+                .upgrade()
+                .map(|v| v.update(cx, |v, cx2| v.drag_ghost(ei, count, look.clone(), cx2)))
+                .unwrap_or_else(|| Ghost::plain(count, look.clone()));
             crate::file_drag::begin(anchor, items);
-            cx.new(|_| crate::file_drag::Ghost(label.into()))
+            cx.new(|_| ghost)
         })
         .external_drag_payload::<ExternalPaths>(|p, _, _| crate::file_drag::payload(p))
+    }
+
+    /// The ghost for dragging the item at `ei`: its picture and name, in the folder view's
+    /// shape and look. The drag preview is a standalone entity, so the visuals are snapshotted
+    /// here at drag start.
+    fn drag_ghost(&self, ei: u32, count: usize, look: Look, cx: &mut App) -> Ghost {
+        let Some(e) = self.entries.get(ei as usize) else {
+            return Ghost::plain(count, look);
+        };
+        let cat = icons::category(e);
+        let prefs = cx.global::<crate::settings::Settings>();
+        let (thumbs_on, show_ext) = (prefs.show_thumbnails, prefs.show_extensions);
+        let thumb = self.parent_of(ei).map(|d| d.to_path_buf()).and_then(|d| match look {
+            Look::Tile { thumb_px, .. } => self.images.update(cx, |c, cx| if thumbs_on { c.thumbnail(&d, e, thumb_px, cx) } else { c.icon(&d, e, cx) }),
+            Look::Row { .. } => self.images.update(cx, |c, cx| c.icon(&d, e, cx)),
+        });
+        let dim = e.is_hidden() || e.is_cloud_placeholder() || (crate::cut_marks::any() && self.path_of(ei).is_some_and(|p| crate::cut_marks::is_cut(&p)));
+        Ghost {
+            name: SharedString::from(shown_name(e, show_ext)),
+            thumb,
+            cat,
+            is_thumb: icons::has_thumbnail(e),
+            symlink: e.is_symlink(),
+            dim,
+            count,
+            look,
+        }
     }
 
     pub(crate) fn path_of(&self, ei: u32) -> Option<PathBuf> {
@@ -4569,7 +4603,7 @@ impl FolderView {
                         }
                     }))
                 });
-            let row = self.draggable(row, ei, cx);
+            let row = self.draggable(row, ei, Look::Row { icon_px: px(16.) }, cx);
             out.push(row.into_any_element());
         }
         out
