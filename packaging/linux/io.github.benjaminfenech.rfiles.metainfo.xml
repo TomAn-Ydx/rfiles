@@ -32,6 +32,16 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.14.4" date="2026-12-18">
+      <description>
+        <p>
+          The Columns view keeps its columns for empty folders and no longer loses clicks in side
+          columns. New: optional address bar buttons, Ctrl+PageDown/PageUp between tabs, Close
+          duplicate tabs, Select the same type, Size all columns to fit, numbered same-name renames
+          and an Under another name answer when a file already exists.
+        </p>
+      </description>
+    </release>
     <release version="0.14.3" date="2026-12-07">
       <description>
         <p>
