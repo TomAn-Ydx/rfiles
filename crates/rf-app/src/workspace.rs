@@ -1468,6 +1468,10 @@ impl Workspace {
 
     /// F4: shows the active tab's terminal pane (starting a shell the first time) or hides it.
     fn toggle_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Settings has no folder to run a shell in, and the pane would overlap it
+        if matches!(self.active_tab().read(cx).location(), Location::Settings) {
+            return;
+        }
         if self.tabs[self.active].term_open {
             self.tabs[self.active].term_open = false;
             self.focus_active(window, cx);
@@ -1480,6 +1484,10 @@ impl Workspace {
     /// Shows the active tab's terminal pane in its folder and focuses it; runs `command` there
     /// when given ("Run command here", `>command` in the address bar).
     fn show_terminal(&mut self, command: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        // Settings has no folder to run a shell in, and the pane would overlap it
+        if matches!(self.active_tab().read(cx).location(), Location::Settings) {
+            return;
+        }
         let ix = self.active;
         if self.tabs[ix].terminal.is_none() {
             let here = self.active_tab().read(cx).location().path().filter(|p| p.is_dir()).map(Path::to_path_buf);
@@ -3686,7 +3694,9 @@ impl Render for Workspace {
             }
         };
         // the tab's terminal under the file list (stacked), following its folder while idle
-        let terminal = tab_state.terminal.clone().filter(|_| tab_state.term_open);
+        // (not shown on Settings, which has no folder for it and would overlap the page)
+        let on_settings = matches!(tab_state.view().read(cx).location(), Location::Settings);
+        let terminal = tab_state.terminal.clone().filter(|_| tab_state.term_open && !on_settings);
         let content: AnyElement = match terminal {
             None => content,
             Some(term) => {
