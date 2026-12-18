@@ -15,7 +15,6 @@ use crate::t;
 use crate::theme::{self, Palette};
 
 const WIDTH: f32 = 436.;
-const STOPS: usize = 5;
 
 pub fn open(view: WeakEntity<FolderView>, dual: bool, shelf: bool, pos: Point<Pixels>, window: &mut Window, cx: &mut App) {
     let owner = window.window_handle();
@@ -48,6 +47,9 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
     };
     let s = cx.global::<crate::settings::Settings>().clone();
     let weak = v.downgrade();
+    // the slider's stop count follows the layout: Details has 5 row heights, the
+    // grid 4 tile sizes (its smallest was dropped)
+    let n_stops = FolderView::size_stops(mode, style);
 
     // ---- layout tiles
     let tile = |id: &'static str, icon: L, label: &str, m: ViewMode, st: GridStyle| {
@@ -84,10 +86,10 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
     // ---- size slider (Details row height / grid tile size)
     let enabled = size.is_some();
     let cur = size.unwrap_or(1) as usize;
-    let frac = cur as f32 / (STOPS - 1) as f32;
+    let frac = cur as f32 / (n_stops - 1) as f32;
     let track_color = if enabled { p.accent } else { p.text_tertiary };
     let mut stops = h_flex().absolute().inset_0();
-    for i in 0..STOPS {
+    for i in 0..n_stops {
         let w = weak.clone();
         stops = stops.child(
             div()
@@ -114,7 +116,7 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
             let w = weak.clone();
             d.on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, _, cx| {
                 let Some(e) = w.upgrade() else { return };
-                let cur = e.read(cx).layout_size().unwrap_or(1) as f32 / (STOPS - 1) as f32;
+                let cur = e.read(cx).layout_size().unwrap_or(1) as f32 / (n_stops - 1) as f32;
                 drag_frac0.set(cur);
                 drag_x0.set(f32::from(event.position.x));
                 drag.set(true);
@@ -131,7 +133,7 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
                 }
                 let travel = (WIDTH - 32.) * 0.94;
                 let frac = (drag_frac0.get() + (f32::from(event.position.x) - drag_x0.get()) / travel).clamp(0.0, 1.0);
-                let idx = (frac * (STOPS - 1) as f32).round() as u8;
+                let idx = (frac * (n_stops - 1) as f32).round() as u8;
                 let changed = w.update(cx, |v, cx| {
                     if v.layout_size() == Some(idx) {
                         false
@@ -179,7 +181,7 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
         )
         .child(stops);
     let size_icons = h_flex().mx_4().mt_1().justify_between().text_color(if enabled { p.text_secondary } else { p.text_tertiary }).children(
-        [12., 14., 16., 18., 20.].into_iter().map(|s| Icon::new(if mode == ViewMode::Details { L::Rows3 } else { L::Image }).size(px(s))),
+        (0..n_stops).map(|i| Icon::new(if mode == ViewMode::Details { L::Rows3 } else { L::Image }).size(px(12. + i as f32 * 2.))),
     );
 
     // ---- switches

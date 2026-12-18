@@ -2105,6 +2105,7 @@ impl FolderView {
             row_size: self.row_size,
             grid_size: self.grid_size,
             group: self.group.index(),
+            v: crate::layouts::VERSION,
         }
     }
 
@@ -2164,6 +2165,7 @@ impl FolderView {
                         row_size: DEFAULT_ROW_SIZE,
                         grid_size: DEFAULT_GRID_SIZE,
                         group: if grid { crate::settings_view::group_ix(&s.default_group) as u8 } else { 3 },
+                        v: crate::layouts::VERSION,
                     },
                     false,
                 )
@@ -2182,6 +2184,7 @@ impl FolderView {
                     row_size: DEFAULT_ROW_SIZE,
                     grid_size: DEFAULT_GRID_SIZE,
                     group: crate::settings_view::group_ix(&s.default_group) as u8,
+                    v: crate::layouts::VERSION,
                 },
                 s.default_view == crate::settings::DefaultView::Adaptive,
             ),
@@ -2463,6 +2466,15 @@ impl FolderView {
 
     pub fn row_h(&self) -> Pixels {
         px(ROW_SIZES[(self.row_size as usize).min(ROW_SIZES.len() - 1)])
+    }
+
+    /// The "Size" slider's stop count for a layout (the flyout draws that many stops).
+    pub fn size_stops(mode: ViewMode, style: GridStyle) -> usize {
+        match (mode, style) {
+            (ViewMode::Details, _) => ROW_SIZES.len(),
+            (ViewMode::Grid, GridStyle::Tiles) => GRID_SIZES.len(),
+            _ => ROW_SIZES.len(),
+        }
     }
 
     /// The "Size" slider's position for the current layout (`None`: it has no sizes).
@@ -5348,9 +5360,10 @@ const GRID_GAP: Pixels = px(4.);
 /// The List filled column by column: room above its rows and left of its first column.
 const LIST_PAD_TOP: f32 = 8.;
 const LIST_PAD_LEFT: f32 = 6.;
-/// Grid sizes (Ctrl+= / Ctrl+-): tile width, row height, thumbnail pixels.
-const GRID_SIZES: [(f32, f32, u32); 5] = [(76., 94., 64), (92., 112., 80), (124., 150., 128), (172., 204., 192), (236., 276., 272)];
-const DEFAULT_GRID_SIZE: u8 = 2;
+/// Grid sizes (Ctrl+= / Ctrl+-): tile width, row height, thumbnail pixels. Four stops;
+/// the tiniest first one was dropped (the slider shows the rest).
+const GRID_SIZES: [(f32, f32, u32); 4] = [(92., 112., 80), (124., 150., 128), (172., 204., 192), (236., 276., 272)];
+const DEFAULT_GRID_SIZE: u8 = 1;
 /// Details row heights for the "Size" slider (30 = the classic one).
 const ROW_SIZES: [f32; 5] = [26., 30., 36., 44., 52.];
 const DEFAULT_ROW_SIZE: u8 = 1;
