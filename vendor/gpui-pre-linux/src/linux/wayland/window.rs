@@ -7,6 +7,11 @@ use std::{
     time::Instant,
 };
 
+/// How often an interactive window resize is applied (see the xdg-surface configure
+/// handler). Between updates nothing is redrawn: the window keeps showing its last
+/// presented frame, so a drag neither redraws per pointer move nor stalls the compositor.
+const RESIZE_REFRESH: std::time::Duration = std::time::Duration::from_secs(1);
+
 use calloop::ping::Ping;
 use collections::{FxHashMap, HashMap};
 use futures::channel::oneshot::Receiver;
@@ -141,7 +146,8 @@ pub struct WaylandWindowState {
     presentation: PresentationState,
     pending_frame_callback: Option<wl_callback::WlCallback>,
     in_progress_configure: Option<InProgressConfigure>,
-    resize_throttle: bool,
+    /// When the last interactive-resize size was applied (see `RESIZE_REFRESH`).
+    resize_last_applied: Option<Instant>,
     in_progress_window_controls: Option<WindowControls>,
     window_controls: WindowControls,
     client_inset: Option<Pixels>,
@@ -637,7 +643,7 @@ impl WaylandWindowState {
             tiling: Tiling::default(),
             window_bounds: options.bounds,
             in_progress_configure: None,
-            resize_throttle: false,
+            resize_last_applied: None,
             client,
             appearance,
             handle,
@@ -990,7 +996,6 @@ impl WaylandWindowStatePtr {
     pub fn frame(&self, signal_at: Option<Instant>, signal_source: FrameRequestSource) {
         self.frame_loop.set(FrameLoop::Ticking);
         let mut state = self.state.borrow_mut();
-        state.resize_throttle = false;
         // GPUI may throttle this tick without calling draw, so leave the request
         // latched until a draw actually reaches the renderer.
         let force_render = state.redraw_requested;
@@ -1161,13 +1166,20 @@ impl WaylandWindowStatePtr {
                     state.tiling = configure.tiling;
                     let visibility_changed = state.visibility != configure.visibility;
                     state.visibility = configure.visibility;
-                    // Limit interactive resizes to once per vblank
-                    let throttled = configure.resizing && state.resize_throttle;
+                    // Interactive resizes apply at most once per RESIZE_REFRESH: between
+                    // updates the window keeps showing its last presented frame (frozen,
+                    // cheap for the compositor and for the app), and the final configure -
+                    // the one without the Resizing flag - always lands, so a drag still
+                    // completes at its exact size.
+                    let throttled = configure.resizing
+                        && state
+                            .resize_last_applied
+                            .is_some_and(|t| t.elapsed() < RESIZE_REFRESH);
                     if throttled {
                         state.surface_state.ack_configure(serial);
                     } else {
                         if configure.resizing {
-                            state.resize_throttle = true;
+                            state.resize_last_applied = Some(Instant::now());
                         }
                         if !configure.fullscreen && !configure.maximized {
                             configure.size = if got_unmaximized {
