@@ -8,9 +8,10 @@ use std::{
 };
 
 /// How often an interactive window resize is applied (see the xdg-surface configure
-/// handler). Between updates nothing is redrawn: the window keeps showing its last
-/// presented frame, so a drag neither redraws per pointer move nor stalls the compositor.
-const RESIZE_REFRESH: std::time::Duration = std::time::Duration::from_secs(1);
+/// handler). Each applied size is a presented frame the compositor has to rescale, so
+/// capping them keeps the drag fluid: the window tracks the pointer in ~10 steps per
+/// second while the folder panes stay frozen (see `Workspace::track_resize`).
+const RESIZE_REFRESH: std::time::Duration = std::time::Duration::from_millis(100);
 
 use calloop::ping::Ping;
 use collections::{FxHashMap, HashMap};
