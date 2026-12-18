@@ -53,34 +53,43 @@ fn exec(path: &Path, verb: Option<&str>, _args: Option<&str>) -> anyhow::Result<
 /// MP4 `video/x-m4v`, an alias `xdg-mime` doesn't follow, so the default set for
 /// `video/mp4` is passed over. Folders, URLs and types without an app still use `xdg-open`.
 pub fn open(path: &Path) -> anyhow::Result<()> {
+    match open_watched(path)? {
+        Some(mut child) => {
+            let path = path.to_path_buf();
+            std::thread::spawn(move || {
+                if let Ok(s) = child.wait() {
+                    if !s.success() {
+                        log::warn!("KIO could not launch {}: {s}", path.display());
+                    }
+                }
+            });
+            Ok(())
+        }
+        None => Ok(()),
+    }
+}
+
+/// [`open`], but with KIO's launcher process handed back (`Some`) so the caller can keep
+/// showing "opening…" until the launch is confirmed — `None` means there was nothing to
+/// watch (no KIO: the app was spawned directly and owns its own lifetime).
+pub fn open_watched(path: &Path) -> anyhow::Result<Option<std::process::Child>> {
     if let Some(kl) = kioclient() {
         let mut cmd = crate::sandbox::launch(kl);
         // `--desktopfile rfiles`: without it KIO's error box wears a placeholder
         // letter icon; with it the box carries rfiles' own icon.
         cmd.args(["--noninteractive", "--desktopfile", "rfiles", "exec"]).arg(path);
         match spawn_tracked(&mut cmd) {
-            Ok(mut child) => {
-                // KIO exits promptly: 0 = started, non-zero = it could not run the
-                // app (and has already told the user through its own box). Reap it
-                // and keep the outcome for the log.
-                let path = path.to_path_buf();
-                std::thread::spawn(move || {
-                    if let Ok(s) = child.wait() {
-                        if !s.success() {
-                            log::warn!("KIO could not launch {}: {s}", path.display());
-                        }
-                    }
-                });
-                return Ok(());
-            }
+            Ok(child) => return Ok(Some(child)),
             // the launcher itself could not start (removed mid-session?): fall back
             Err(e) => log::warn!("{kl}: {e}"),
         }
     }
     if let Some(app) = app_to_open(path) {
-        return crate::xdg_apps::launch(app, &[path.to_path_buf()]);
+        crate::xdg_apps::launch(app, &[path.to_path_buf()])?;
+        return Ok(None);
     }
-    exec(path, None, None)
+    exec(path, None, None)?;
+    Ok(None)
 }
 
 fn app_to_open(path: &Path) -> Option<&'static crate::xdg_apps::App> {

@@ -5831,5 +5831,10 @@
   "id": "7dd33598",
   "en": "Couldn't open the file",
   "new": true
+ },
+ {
+  "id": "24b03450",
+  "en": "Opening {name}…",
+  "new": true
  }
 ]

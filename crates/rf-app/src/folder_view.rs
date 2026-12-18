@@ -5357,26 +5357,76 @@ pub(crate) fn open_in_background(path: PathBuf, cx: &mut App) {
         crate::archive_view::open_items(cx, vec![path]);
         return;
     }
+    // the status bar shows "Opening …" while the launcher works: without it the click
+    // feels dead, and a failed launch retries for seconds before KIO explains itself
+    opening_add(&path, cx);
     let work = cx.background_spawn({
         let path = path.clone();
-        async move { rf_linux::shell::open(&path) }
+        async move { rf_linux::shell::open_watched(&path) }
     });
     cx.spawn(async move |cx| {
-        if let Err(e) = work.await {
-            // The launch failed: say so instead of failing silently — a file whose app
-            // can't start would otherwise leave the user wondering. (With KIO on the
-            // system KIO shows its own error box for a failed start, so only a spawn
-            // failure reaches here.)
-            log::warn!("open {path:?}: {e}");
-            cx.update(|cx| {
-                if let Some(win) = cx.active_window() {
-                    let title = t!("Couldn't open the file");
-                    crate::ops::alert_box(title.to_string(), format!("{}\n{e:#}", path.display()), win, cx);
+        match work.await {
+            Ok(Some(mut child)) => {
+                // keep the chip until the launch is confirmed: KIO exits when the
+                // desktop has taken over — seconds on a failure, retries included
+                let (tx, rx) = futures::channel::oneshot::channel::<()>();
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                    let _ = tx.send(());
+                });
+                let _ = rx.await;
+                cx.update(|cx| opening_remove(&path, cx));
+            }
+            r => {
+                // without KIO there is nothing to watch: the spawn already told us
+                cx.update(|cx| opening_remove(&path, cx));
+                if let Err(e) = r {
+                    // The launch failed: say so instead of failing silently — a file
+                    // whose app can't start would otherwise leave the user wondering.
+                    // (With KIO on the system KIO shows its own error box for a
+                    // failed start, so only a spawn failure reaches here.)
+                    log::warn!("open {path:?}: {e}");
+                    cx.update(|cx| {
+                        if let Some(win) = cx.active_window() {
+                            let title = t!("Couldn't open the file");
+                            crate::ops::alert_box(title.to_string(), format!("{}\n{e:#}", path.display()), win, cx);
+                        }
+                    });
                 }
-            });
+            }
         }
     })
     .detach();
+}
+
+/// Launches in flight, by file name: the status bar chip reads this on every frame.
+static OPENING: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+pub(crate) fn opening_names() -> Vec<std::path::PathBuf> {
+    OPENING.lock().map(|v| v.clone()).unwrap_or_default()
+}
+
+fn opening_add(path: &std::path::Path, cx: &mut App) {
+    if let Ok(mut v) = OPENING.lock() {
+        if !v.iter().any(|p| p.as_path() == path) {
+            v.push(path.to_path_buf());
+        }
+    }
+    refresh_windows(cx);
+}
+
+fn opening_remove(path: &std::path::Path, cx: &mut App) {
+    if let Ok(mut v) = OPENING.lock() {
+        v.retain(|p| p != path);
+    }
+    refresh_windows(cx);
+}
+
+/// Redraw every window so the status-bar chip appears / disappears right away.
+fn refresh_windows(cx: &mut App) {
+    for w in cx.windows() {
+        let _ = w.update(cx, |_, window, _| window.refresh());
+    }
 }
 
 impl Render for FolderView {

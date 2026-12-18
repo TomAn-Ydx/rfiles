@@ -3072,6 +3072,21 @@ impl Workspace {
             if loading {
                 left = left.child(t!("Loading…"));
             }
+            // app launches in flight: "Opening …" until the launcher confirms
+            let opening = crate::folder_view::opening_names();
+            if let Some(first) = opening.first() {
+                let name = first
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| first.to_string_lossy().to_string());
+                let more = opening.len() - 1;
+                let text = if more > 0 {
+                    format!("{} +{}", t!("Opening {name}…", name = name), more)
+                } else {
+                    t!("Opening {name}…", name = name)
+                };
+                left = left.child(div().text_color(p.text_secondary).child(text));
+            }
         }
         let perf = cx.global::<crate::settings::Settings>().show_perf_info;
         h_flex()
