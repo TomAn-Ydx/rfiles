@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::{Icon, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -159,6 +160,8 @@ pub struct Workspace {
     /// Tab strip scrolling (many tabs): keeps the active tab in view.
     tab_scroll: ScrollHandle,
     tab_scrolled_to: Option<usize>,
+    /// The sidebar's scroll position; its scrollbar overlay reads it.
+    sidebar_scroll: ScrollHandle,
     /// Tab being opened with an animation: (its view, a serial so each opening animates anew).
     tab_anim: Option<(Entity<FolderView>, u64)>,
     tab_anim_serial: u64,
@@ -521,6 +524,7 @@ impl Workspace {
             last_icon: None,
             tab_scroll: ScrollHandle::new(),
             tab_scrolled_to: None,
+            sidebar_scroll: ScrollHandle::new(),
             tab_anim: None,
             tab_anim_serial: 0,
             drag_hover_tab: None,
@@ -2752,6 +2756,9 @@ impl Workspace {
         }
         let ext_drag = self.sidebar_ext_drag;
         let (drop_bg, drop_border) = (p.selection, p.accent);
+        // a local clone: the tree helpers below take &mut self, and the column holds
+        // the handle for as long as it is built
+        let sb_scroll = self.sidebar_scroll.clone();
         let mut col = v_flex()
             .id("sidebar")
             .w_full()
@@ -2761,6 +2768,7 @@ impl Workspace {
             .py_1()
             .gap_0p5()
             .overflow_y_scroll()
+            .track_scroll(&sb_scroll)
             .on_drag_move::<ExternalPaths>(cx.listener(|this, _: &DragMoveEvent<ExternalPaths>, _, cx| {
                 if !this.sidebar_ext_drag {
                     this.sidebar_ext_drag = true;
@@ -3028,10 +3036,20 @@ impl Workspace {
             cx,
         );
         // Files: Settings stays at the bottom of the sidebar, under a divider
+        let bars = !self.sidebar_rail && cx.global::<crate::settings::Settings>().show_scrollbar;
         v_flex()
             .w(px(if self.sidebar_rail { RAIL_W } else { self.sidebar_w }))
             .h_full()
-            .child(col)
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .relative()
+                    .child(col)
+                    // like the file list's: shown while scrolling, fading out after (Settings →
+                    // Layout → "Show scrollbar"); the rail has no list to scroll
+                    .when(bars, |d| d.child(Scrollbar::vertical(&sb_scroll).id("sidebar-scrollbar").mode(ScrollbarMode::Scrolling))),
+            )
             .child(div().mx_2().h(px(1.)).bg(p.divider))
             .child(div().px_2().py_1().child(settings))
     }

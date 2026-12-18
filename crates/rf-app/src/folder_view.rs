@@ -680,6 +680,8 @@ pub struct FolderView {
     size_batches: Vec<(Arc<rf_linux::foldersize::SizeBatch>, Vec<PathBuf>)>,
     size_polling: bool,
     col_scroll: ScrollHandle,
+    /// The Overview page's scroll position; its scrollbar overlay reads it.
+    home_scroll: ScrollHandle,
     col_key: Option<(PathBuf, Option<PathBuf>)>,
     /// Per-ancestor-column scroll handles, and which (dir, highlighted child) we already scrolled to.
     col_scrolls: std::collections::HashMap<PathBuf, UniformListScrollHandle>,
@@ -837,6 +839,7 @@ impl FolderView {
             size_batches: Default::default(),
             size_polling: false,
             col_scroll: ScrollHandle::new(),
+            home_scroll: ScrollHandle::new(),
             col_key: None,
             col_scrolls: Default::default(),
             col_scrolled: HashSet::new(),
@@ -5009,24 +5012,40 @@ impl FolderView {
         )
         .absolute()
         .size_full();
-        div()
-            .id("home")
+        // the scrollbar overlay needs a positioned box around the scrolling area, and
+        // reads the handle from a local clone (the listeners below borrow nothing of
+        // the view itself, but keeping the borrow local costs nothing either)
+        let home_scroll = self.home_scroll.clone();
+        let bars = cx.global::<crate::settings::Settings>().show_scrollbar;
+        v_flex()
+            .id("home-wrap")
             .size_full()
             .relative()
-            .overflow_y_scroll()
-            .child(width_probe)
             .child(
-                v_flex()
-                    .p_6()
-                    .gap_4()
-                    .child(section(t!("Quick access")))
-                    .child(pinned_grid)
-                    .child(div().h_2())
-                    .when(has_drives, |d| d.child(section(t!("Drives"))).child(drive_grid))
-                    .when(has_net, |d| d.child(div().h_2()).child(section(t!("Network"))).child(net_grid))
-                    .when(has_recent, |d| d.child(div().h_2()).child(section(t!("Recent"))))
-                    .child(recent_list),
+                div()
+                    .id("home")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&home_scroll)
+                    .child(width_probe)
+                    .child(
+                        v_flex()
+                            .p_6()
+                            .gap_4()
+                            .child(section(t!("Quick access")))
+                            .child(pinned_grid)
+                            .child(div().h_2())
+                            .when(has_drives, |d| d.child(section(t!("Drives"))).child(drive_grid))
+                            .when(has_net, |d| d.child(div().h_2()).child(section(t!("Network"))).child(net_grid))
+                            .when(has_recent, |d| d.child(div().h_2()).child(section(t!("Recent"))))
+                            .child(recent_list),
+                    ),
             )
+            // like the file list's: shown while scrolling, fading out after (Settings →
+            // Layout → "Show scrollbar")
+            .when(bars, |d| d.child(Scrollbar::vertical(&home_scroll).id("home-scrollbar").mode(ScrollbarMode::Scrolling)))
             .into_any_element()
     }
 }
