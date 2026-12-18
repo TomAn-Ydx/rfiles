@@ -341,6 +341,9 @@ fn transfer_inner(
     start_with(cx, title, move |t| {
         t.set_verify(verify);
         t.limit.store(limit, Ordering::Relaxed);
+        // the scan before the first byte walks the whole batch: say so, instead of leaving a
+        // silent elapsed timer while a big tree is being looked at (Explorer's word for it)
+        (t.on_progress)(0, 0, Some(t!("Calculating").to_string()));
         // our engine (conflicts asked in one list); Windows' engine when it is turned off
         let r = if fast {
             rf_linux::fastcopy::transfer(kind, &sources, &dest, t.clone())
