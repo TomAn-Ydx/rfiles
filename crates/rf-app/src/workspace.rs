@@ -3399,14 +3399,7 @@ impl Render for Workspace {
         let show_statusbar = show_statusbar && !matches!(self.active_tab().read(cx).location(), Location::Home | Location::Settings);
         if self.applied_backdrop != Some(backdrop) {
             self.applied_backdrop = Some(backdrop);
-            use crate::settings::BackdropPref;
-            window.set_background_appearance(match backdrop {
-                BackdropPref::Mica => WindowBackgroundAppearance::MicaBackdrop,
-                BackdropPref::MicaAlt => WindowBackgroundAppearance::MicaAltBackdrop,
-                BackdropPref::Acrylic => WindowBackgroundAppearance::Blurred,
-                // opaque surface painted by the palette; keep Mica under it so a switch back is instant
-                BackdropPref::Solid => WindowBackgroundAppearance::MicaBackdrop,
-            });
+            window.set_background_appearance(backdrop.appearance());
         }
         // background color tint and picture (under everything)
         let mut backdrop_layers: Vec<AnyElement> = Vec::new();
