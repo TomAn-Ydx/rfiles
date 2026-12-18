@@ -1432,5 +1432,6 @@
  "1552e42f": "Carpetas desde una lista",
  "72ae5068": "Las carpetas se crean en: {dir}",
  "5291675e": "Un nombre por línea",
- "ec1b873c": "Nuevas carpetas"
+ "ec1b873c": "Nuevas carpetas",
+ "ad2f9065": "Aquí no se puede modificar un archivo comprimido dentro de otro"
 }

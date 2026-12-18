@@ -1435,5 +1435,6 @@
  "1552e42f": "Ordner aus einer Liste",
  "72ae5068": "Die Ordner werden angelegt in: {dir}",
  "5291675e": "Ein Name pro Zeile",
- "ec1b873c": "Neue Ordner"
+ "ec1b873c": "Neue Ordner",
+ "ad2f9065": "Ein Archiv innerhalb eines Archivs kann hier nicht geändert werden"
 }

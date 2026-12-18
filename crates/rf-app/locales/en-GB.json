@@ -1432,5 +1432,6 @@
  "1552e42f": "Folders from a list",
  "72ae5068": "The folders are made in: {dir}",
  "5291675e": "One name on each line",
- "ec1b873c": "New folders"
+ "ec1b873c": "New folders",
+ "ad2f9065": "An archive inside an archive cannot be changed here"
 }

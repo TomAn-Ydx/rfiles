@@ -5786,5 +5786,9 @@
  {
   "id": "ec1b873c",
   "en": "New folders"
+ },
+ {
+  "id": "ad2f9065",
+  "en": "An archive inside an archive cannot be changed here"
  }
 ]
