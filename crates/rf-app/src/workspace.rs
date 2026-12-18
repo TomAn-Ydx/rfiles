@@ -3594,7 +3594,7 @@ fn trash_dropped(paths: &ExternalPaths, cx: &mut App) {
     }
 }
 
-fn drop_files(paths: &ExternalPaths, dest: PathBuf, cx: &mut App) {
+pub(crate) fn drop_files(paths: &ExternalPaths, dest: PathBuf, cx: &mut App) {
     let sources: Vec<PathBuf> = crate::file_drag::take(paths);
     if sources.is_empty() || rf_linux::dnd::is_invalid_drop(&sources, &dest) {
         return;

@@ -1159,7 +1159,19 @@ impl FolderView {
         let d2 = dir.clone();
         let work = cx.background_spawn(async move {
             let mut v = Vec::new();
-            let _ = rf_linux::list_dir(&d2, 4096, &|| false, &mut |b| v.extend(b));
+            // a folder inside an archive is not on disk: its column lists the archive's entries as the main list does
+            // (switching to Columns inside an archive left the side columns empty)
+            match crate::archive_view::split(&d2) {
+                Some((archive, inner)) => {
+                    if crate::archive_view::password_gate(&archive).is_none() {
+                        let (archive, inner) = crate::archive_view::resolved(archive, inner);
+                        v = crate::archive_view::list_inside(&archive, &inner).unwrap_or_default();
+                    }
+                }
+                None => {
+                    let _ = rf_linux::list_dir(&d2, 4096, &|| false, &mut |b| v.extend(b));
+                }
+            }
             v.retain(|e| show_hidden || !e.is_hidden());
             let spec = SortSpec::default();
             v.sort_by(|a, b| spec.compare(a, b));
@@ -1289,7 +1301,13 @@ impl FolderView {
             let list = self.column_cache.get(&nd).cloned();
             strip = strip.child(static_column("col-next".into(), nd, list, None, None, p, entity));
         }
-        strip.into_any_element()
+        // the columns pass the window's width: a bar to scroll through them
+        div()
+            .relative()
+            .size_full()
+            .child(strip)
+            .child(Scrollbar::horizontal(&self.col_scroll).id("columns-hscrollbar").mode(ScrollbarMode::Scrolling))
+            .into_any_element()
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -5337,6 +5355,7 @@ fn static_column(
     p: &Palette,
     view: Entity<FolderView>,
 ) -> impl IntoElement {
+    let (drop_dir, over_dir) = (dir.clone(), dir.clone());
     let body: AnyElement = match list {
         None => div().p_3().text_xs().text_color(p.text_tertiary).child(t!("Loading…")).into_any_element(),
         Some(list) if list.is_empty() => div().p_3().text_xs().text_color(p.text_tertiary).child(t!("Empty")).into_any_element(),
@@ -5392,7 +5411,25 @@ fn static_column(
             .into_any_element()
         }
     };
-    div().w(COL_W).flex_shrink_0().h_full().border_r_1().border_color(p.divider).child(body)
+    // Files dropped on the column's own space, or on one of its files, go into this column's folder, as in Finder.
+    // Without this the drop reached the list around all the columns, which hands it to the current column's folder: for
+    // a file dragged from there, the folder it came from, so nothing happened.
+    let (drop_color, drop_border) = (p.selection, p.accent);
+    div()
+        .id(ElementId::Name(format!("col-drop-{}", drop_dir.display()).into()))
+        .w(COL_W)
+        .flex_shrink_0()
+        .h_full()
+        .border_r_1()
+        .border_color(p.divider)
+        .drag_over::<ExternalPaths>(move |s, paths, _, _| {
+            if rf_linux::dnd::is_invalid_drop(paths.paths(), &over_dir) { s } else { s.bg(drop_color).border_1().border_color(drop_border) }
+        })
+        .on_drop(move |paths: &ExternalPaths, _, cx| {
+            cx.stop_propagation();
+            crate::workspace::drop_files(paths, drop_dir.clone(), cx);
+        })
+        .child(body)
 }
 
 const GRID_GAP: Pixels = px(4.);
