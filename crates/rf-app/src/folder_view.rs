@@ -5360,39 +5360,63 @@ pub(crate) fn open_in_background(path: PathBuf, cx: &mut App) {
     // the status bar shows "Opening …" while the launcher works: without it the click
     // feels dead, and a failed launch retries for seconds before KIO explains itself
     opening_add(&path, cx);
+    // A single window.refresh() can be dropped when the window happens to be mid-draw,
+    // and the chip's content lives outside entity state (nothing else would re-render):
+    // a few retries make sure its frame actually reaches the screen.
+    cx.spawn(async move |cx| {
+        for _ in 0..6 {
+            cx.background_executor().timer(std::time::Duration::from_millis(60)).await;
+            let _ = cx.update(|cx| refresh_windows(cx));
+        }
+    })
+    .detach();
+    let click = std::time::Instant::now();
+    let prog = rf_linux::shell::app_prog(&path);
     let work = cx.background_spawn({
         let path = path.clone();
         async move { rf_linux::shell::open_watched(&path) }
     });
     cx.spawn(async move |cx| {
         match work.await {
-            Ok(Some(mut child)) => {
-                // keep the chip until the launch is confirmed: KIO exits when the
-                // desktop has taken over — seconds on a failure, retries included
+            Ok(launched) => {
+                // KIO's exit only says the desktop took over, not that the app began:
+                // keep the chip until the app's own process shows up (bounded, so a
+                // missed match never sticks the chip forever). On a KIO failure there
+                // is nothing to watch — KIO's own error box is the feedback.
                 let (tx, rx) = futures::channel::oneshot::channel::<()>();
                 std::thread::spawn(move || {
-                    let _ = child.wait();
+                    let watch = match launched {
+                        Some(mut child) => child.wait().map(|s| s.success()).unwrap_or(false),
+                        None => true,
+                    };
+                    if watch {
+                        if let Some(prog) = prog {
+                            rf_linux::shell::app_process_started(&prog, click, std::time::Duration::from_secs(10));
+                        }
+                    }
+                    // a handover this fast (KIO exits in ~0.2 s, the app's process a
+                    // beat later) would flash the chip past human perception: keep it
+                    // up long enough to be seen as "something is happening"
+                    let min = click + std::time::Duration::from_millis(1500);
+                    while let Some(d) = min.checked_duration_since(std::time::Instant::now()) {
+                        std::thread::sleep(d.min(std::time::Duration::from_millis(50)));
+                    }
+                    log::info!("chip min display over");
                     let _ = tx.send(());
                 });
                 let _ = rx.await;
                 cx.update(|cx| opening_remove(&path, cx));
             }
-            r => {
-                // without KIO there is nothing to watch: the spawn already told us
+            Err(e) => {
+                // without KIO the spawn error is all we get: show it ourselves
                 cx.update(|cx| opening_remove(&path, cx));
-                if let Err(e) = r {
-                    // The launch failed: say so instead of failing silently — a file
-                    // whose app can't start would otherwise leave the user wondering.
-                    // (With KIO on the system KIO shows its own error box for a
-                    // failed start, so only a spawn failure reaches here.)
-                    log::warn!("open {path:?}: {e}");
-                    cx.update(|cx| {
-                        if let Some(win) = cx.active_window() {
-                            let title = t!("Couldn't open the file");
-                            crate::ops::alert_box(title.to_string(), format!("{}\n{e:#}", path.display()), win, cx);
-                        }
-                    });
-                }
+                log::warn!("open {path:?}: {e}");
+                cx.update(|cx| {
+                    if let Some(win) = cx.active_window() {
+                        let title = t!("Couldn't open the file");
+                        crate::ops::alert_box(title.to_string(), format!("{}\n{e:#}", path.display()), win, cx);
+                    }
+                });
             }
         }
     })
@@ -5407,6 +5431,7 @@ pub(crate) fn opening_names() -> Vec<std::path::PathBuf> {
 }
 
 fn opening_add(path: &std::path::Path, cx: &mut App) {
+    log::info!("OPENING add {path:?}");
     if let Ok(mut v) = OPENING.lock() {
         if !v.iter().any(|p| p.as_path() == path) {
             v.push(path.to_path_buf());
@@ -5416,6 +5441,7 @@ fn opening_add(path: &std::path::Path, cx: &mut App) {
 }
 
 fn opening_remove(path: &std::path::Path, cx: &mut App) {
+    log::info!("OPENING remove {path:?}");
     if let Ok(mut v) = OPENING.lock() {
         v.retain(|p| p != path);
     }
@@ -5423,7 +5449,7 @@ fn opening_remove(path: &std::path::Path, cx: &mut App) {
 }
 
 /// Redraw every window so the status-bar chip appears / disappears right away.
-fn refresh_windows(cx: &mut App) {
+pub(crate) fn refresh_windows(cx: &mut App) {
     for w in cx.windows() {
         let _ = w.update(cx, |_, window, _| window.refresh());
     }

@@ -69,6 +69,68 @@ pub fn open(path: &Path) -> anyhow::Result<()> {
     }
 }
 
+/// The program rfiles would run for `path` (the first word of the app's `Exec=`, or
+/// `xdg-open` when no app is associated): lets the caller watch for the app's own
+/// process starting, so the "Opening…" feedback covers the app's startup too.
+pub fn app_prog(path: &Path) -> Option<String> {
+    if let Some(app) = app_to_open(path) {
+        let mut words = app.exec.split_whitespace();
+        // Flatpak wrappers (`flatpak run … --command=loupe … org.gnome.Loupe`): the
+        // process that matters is the one named after --command, not the wrapper
+        if let Some(cmd) = words.clone().find(|w| w.starts_with("--command=")) {
+            return Some(cmd["--command=".len()..].to_string());
+        }
+        return words.next().map(|w| w.to_string());
+    }
+    Some("xdg-open".into())
+}
+
+/// Whether a process for `prog` (by command name or executable basename) started
+/// after `started` (the click that launched it). Polls until `timeout`; false when
+/// nothing shows up (the app never started, or runs where we cannot see it).
+pub fn app_process_started(prog: &str, started: std::time::Instant, timeout: std::time::Duration) -> bool {
+    let name = Path::new(prog)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| prog.to_string());
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        // a match counts when the process is younger than the click (+1 s slack for
+        // the gap between click and this scan)
+        let younger_than = started.elapsed().as_secs_f64() + 1.0;
+        let now = std::fs::read_to_string("/proc/uptime")
+            .ok()
+            .and_then(|s| s.split_whitespace().next().and_then(|v| v.parse::<f64>().ok()));
+        if let (Some(now), Ok(rd)) = (now, std::fs::read_dir("/proc")) {
+            for entry in rd.flatten() {
+                let pid = entry.file_name().to_string_lossy().to_string();
+                if !pid.starts_with(|c: char| c.is_ascii_digit()) {
+                    continue;
+                }
+                // stat: "<pid> (<comm>) <state> …"; comm may hold spaces/parens, so
+                // split after the last ')'; starttime is field 22, i.e. index 19 after state
+                let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else { continue };
+                let Some((_, rest)) = stat.rsplit_once(')') else { continue };
+                let Some(t) = rest.split_whitespace().nth(19) else { continue };
+                let Ok(t) = t.parse::<f64>() else { continue };
+                let start = t / 100.0;
+                let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).map(|c| c.trim().to_string()).unwrap_or_default();
+                let exe = std::fs::read_link(format!("/proc/{pid}/exe"))
+                    .ok()
+                    .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+                    .unwrap_or_default();
+                if (comm == name || exe == name) && now - start < younger_than {
+                    return true;
+                }
+            }
+        }
+        if std::time::Instant::now() > deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+}
+
 /// [`open`], but with KIO's launcher process handed back (`Some`) so the caller can keep
 /// showing "opening…" until the launch is confirmed — `None` means there was nothing to
 /// watch (no KIO: the app was spawned directly and owns its own lifetime).

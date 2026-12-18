@@ -3024,7 +3024,7 @@ impl Workspace {
             .child(div().px_2().py_1().child(settings))
     }
 
-    fn render_statusbar(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_statusbar(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let tab = self.active_tab().read(cx);
         let count = tab.item_count();
         let (sel, sel_size, has_dir) = tab.selection_summary();
@@ -3074,6 +3074,11 @@ impl Workspace {
             }
             // app launches in flight: "Opening …" until the launcher confirms
             let opening = crate::folder_view::opening_names();
+            if !opening.is_empty() {
+                // keep frames coming while the chip is up: its content is not entity
+                // state, so without this a single dropped refresh would hide it
+                window.on_next_frame(|_window, cx| crate::folder_view::refresh_windows(cx));
+            }
             if let Some(first) = opening.first() {
                 let name = first
                     .file_name()
@@ -3530,7 +3535,7 @@ impl Render for Workspace {
                 }))
                 .child(full)
         });
-        let status = self.render_statusbar(&p, cx);
+        let status = self.render_statusbar(&p, window, cx);
         // Taskbar title is the active folder's own name: the window manager already labels the
         // app (its .desktop entry / app id), so spelling "rfiles" out again only eats title room.
         let title = self.active_tab().read(cx).title(cx);
