@@ -84,3 +84,8 @@ inherits = "release"
 lto = false
 codegen-units = 16
 incremental = true
+
+# Runtime window/taskbar icon support (xdg_toplevel_icon_v1 on Wayland, _NET_WM_ICON
+# updates on X11) until it lands in gpui-pre-linux.
+[patch.crates-io]
+gpui-pre-linux = { path = "vendor/gpui-pre-linux" }

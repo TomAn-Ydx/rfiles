@@ -757,12 +757,26 @@ impl FolderView {
         crate::properties_view::open(paths, self.images.clone(), cx);
     }
 
-    pub fn open_with(&self) {
-        if let Some(p) = self.selection_paths().into_iter().next() {
-            rf_linux::sta::run(move |_| {
-                let _ = rf_linux::shell::open_with(&p);
-            });
-        }
+    pub fn open_with(&mut self, cx: &mut Context<Self>) {
+        let Some(p) = self.selection_paths().into_iter().next() else { return };
+        let work = cx.background_spawn({
+            let p = p.clone();
+            async move { rf_linux::shell::open_with(&p) }
+        });
+        cx.spawn(async move |this, cx| {
+            if let Err(e) = work.await {
+                // the portal or the file went away: a silent failure would leave the
+                // user waiting for a chooser that never comes
+                log::warn!("open with {p:?}: {e}");
+                let _ = this.update(cx, |_, cx| {
+                    if let Some(win) = cx.active_window() {
+                        let title = crate::t!("Couldn't open the file");
+                        alert_box(title.to_string(), format!("{}\n{e:#}", p.display()), win, cx);
+                    }
+                });
+            }
+        })
+        .detach();
     }
 }
 

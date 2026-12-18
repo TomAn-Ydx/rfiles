@@ -28,6 +28,7 @@ pub mod dialogs;
 pub mod diskusage;
 pub mod dnd;
 pub mod drives;
+pub mod format;
 pub mod encoding;
 pub mod fastcopy;
 pub mod fastdelete;

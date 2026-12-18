@@ -152,25 +152,25 @@ impl FolderView {
                     cx.emit(FolderEvent::OpenInNewWindow(Location::Path(b.clone())))
                 })));
             }
-            if self.dual {
+            if self.dual && mp.other_pane {
                 let c = target_dir.clone();
                 v.push(Item::action(t!("Open in other pane"), icon(L::Columns2), act(me, move |_, _, cx| {
                     cx.emit(FolderEvent::OpenInOtherPane(Location::Path(c.clone())))
                 })));
             }
         }
-        if has_files {
+        if mp.open_with && has_files {
             v.push(Item::Sub { label: t!("Open with").into(), icon: icon(L::LayoutGrid), items: Sub::Pending { key: "openwith", fallback: None } });
         }
         // a disk image: attach it as a drive (opening it shows it as an archive)
-        if items.len() == 1 && rf_linux::udisks::is_disk_image(&items[0]) 
+        if mp.mount && items.len() == 1 && rf_linux::udisks::is_disk_image(&items[0]) 
             // (not one inside another archive; an image itself splits as its own root)
             && !crate::archive_view::split_inside(&items[0]).is_some_and(|(_, inner)| !inner.as_os_str().is_empty())
         {
             let img = items[0].clone();
             v.push(Item::action(t!("Mount"), icon(L::HardDrive), act(me, move |v, _, cx| v.mount_image(img.clone(), cx))));
         }
-        if self.is_search() && items.len() == 1 {
+        if mp.open_file_location && self.is_search() && items.len() == 1 {
             let p = items[0].clone();
             v.push(Item::action(t!("Open file location"), icon(L::FolderOpen), act(me, move |v, _, cx| {
                 if let (Some(parent), Some(name)) = (p.parent(), p.file_name()) {
@@ -183,18 +183,18 @@ impl FolderView {
         if mp.copy_path {
             v.push(Item::action(t!("Copy item path"), icon(L::ClipboardCopy), act(me, |v, _, cx| v.copy_path(cx))).hint("Ctrl+Shift+C"));
         }
-        if crate::archive_view::split(dir).is_none() {
+        if mp.create_link && crate::archive_view::split(dir).is_none() {
             let sel = items.to_vec();
             v.push(Item::action(t!("Create link"), icon(L::Link), act(me, move |v, _, cx| v.create_links_beside(sel.clone(), cx))));
         }
-        if crate::archive_view::split(dir).is_none() && !self.is_search() {
+        if mp.duplicate && crate::archive_view::split(dir).is_none() && !self.is_search() {
             v.push(Item::action(t!("Duplicate"), icon(L::CopyPlus), act(me, |v, _, cx| v.duplicate_selected(cx))).hint("Ctrl+Alt+D"));
         }
-        if !self.is_search() {
+        if mp.new_folder_with_selection && !self.is_search() {
             let sel = items.to_vec();
             v.push(Item::action(t!("New folder with selection"), icon(L::FolderInput), act(me, move |v, _, cx| v.folder_with_selection(sel.clone(), cx))));
         }
-        if single_dir && crate::archive_view::split(&target_dir).is_none() {
+        if mp.disk_usage && single_dir && crate::archive_view::split(&target_dir).is_none() {
             let d = target_dir.clone();
             v.push(Item::action(t!("Show disk usage"), icon(L::ChartPie), act(me, move |_, _, cx| {
                 cx.emit(FolderEvent::OpenInNewTab(Location::DiskUsage(d.clone())))
@@ -204,7 +204,7 @@ impl FolderView {
             let d = target_dir.clone();
             v.push(Item::action(t!("Pin to sidebar"), icon(L::Pin), act(me, move |v, _, cx| v.pin(d.clone(), cx))));
         }
-        if single_dir && crate::archive_view::split(&target_dir).is_none() {
+        if mp.alias && single_dir && crate::archive_view::split(&target_dir).is_none() {
             let d = target_dir.clone();
             let label = match crate::aliases::name_of(&d) {
                 Some(n) => format!("{} (@{n})…", t!("Edit alias")),
@@ -214,7 +214,7 @@ impl FolderView {
         }
         // leave a folder (a build output, a huge cache) out of the search index (Linux: paths
         // are case-sensitive)
-        if single_dir && cx.global::<crate::settings::Settings>().name_index && crate::archive_view::split(&target_dir).is_none() {
+        if mp.index_excluded && single_dir && cx.global::<crate::settings::Settings>().name_index && crate::archive_view::split(&target_dir).is_none() {
             let key = target_dir.to_string_lossy().trim_end_matches(std::path::MAIN_SEPARATOR).to_string();
             let key = if key.is_empty() { std::path::MAIN_SEPARATOR.to_string() } else { key };
             let same = |e: &String, k: &str| e == k;
@@ -238,12 +238,12 @@ impl FolderView {
             v.push(Item::action(t!("Flatten folder"), icon(L::FolderTree), act(me, move |v, w, cx| v.flatten_folder(d.clone(), w, cx))));
         }
         // type-specific actions (Files: rotate, set as background, install font)
-        if !items.is_empty() && items.iter().all(|p| rf_linux::rotate::can_rotate(p) && crate::archive_view::split(p).is_none()) {
+        if mp.rotate && !items.is_empty() && items.iter().all(|p| rf_linux::rotate::can_rotate(p) && crate::archive_view::split(p).is_none()) {
             v.push(Item::action(t!("Rotate right"), icon(L::RotateCw), act(me, |v, w, cx| v.rotate_selection(true, w, cx))));
             v.push(Item::action(t!("Rotate left"), icon(L::RotateCcw), act(me, |v, w, cx| v.rotate_selection(false, w, cx))));
         }
         // only where the desktop's portal can set wallpapers (KDE Plasma, GNOME)
-        if items.len() == 1 && rf_linux::fileactions::is_image(&items[0]) && crate::archive_view::split(&items[0]).is_none() && rf_linux::fileactions::can_set_wallpaper() {
+        if mp.wallpaper && items.len() == 1 && rf_linux::fileactions::is_image(&items[0]) && crate::archive_view::split(&items[0]).is_none() && rf_linux::fileactions::can_set_wallpaper() {
             let p = items[0].clone();
             v.push(Item::action(t!("Set as desktop background"), icon(L::Monitor), move |_, cx| {
                 let p = p.clone();
@@ -253,7 +253,7 @@ impl FolderView {
                 }, None);
             }));
         }
-        if !items.is_empty() && items.iter().all(|p| rf_linux::fileactions::is_font(p) && crate::archive_view::split(p).is_none()) {
+        if mp.font && !items.is_empty() && items.iter().all(|p| rf_linux::fileactions::is_font(p) && crate::archive_view::split(p).is_none()) {
             let fonts = items.to_vec();
             v.push(Item::action(t!("Install font"), icon(L::Type), move |w, cx| {
                 let fonts = fonts.clone();
@@ -327,7 +327,7 @@ impl FolderView {
             v.push(Item::action(t!("Add to shelf"), icon(L::Inbox), act(me, move |_, _, cx| cx.emit(FolderEvent::AddToShelf(shelf_items.clone())))).hint("Ctrl+Shift+S"));
         }
         // lowercase, kebab-case… right away, for one item or many
-        if !items.is_empty() && items.iter().all(|p| crate::archive_view::split_inside(p).is_none()) {
+        if mp.change_case && !items.is_empty() && items.iter().all(|p| crate::archive_view::split_inside(p).is_none()) {
             let case_items = rf_core::rename::CaseKind::ALL
                 .into_iter()
                 .map(|k| {
@@ -339,19 +339,21 @@ impl FolderView {
                 .collect();
             v.push(Item::sub(t!("Change case"), icon(L::ALargeSmall), case_items));
         }
-        v.push(Item::action(t!("Select the same type"), icon(L::Files), act(me, |v, _, cx| v.select_same_type(cx))));
-        if items.len() > 1 && !self.is_search() {
+        if mp.select_same_type {
+            v.push(Item::action(t!("Select the same type"), icon(L::Files), act(me, |v, _, cx| v.select_same_type(cx))));
+        }
+        if mp.bulk_rename && items.len() > 1 && !self.is_search() {
             let b = items.to_vec();
             v.push(Item::action(t!("Bulk rename…"), icon(L::PencilLine), act(me, move |_, _, cx| cx.emit(FolderEvent::BulkRename(b.clone())))).hint("F2"));
         }
-        if self.dual {
+        if self.dual && mp.other_pane {
             let (c, m) = (items.to_vec(), items.to_vec());
             v.push(Item::action(t!("Copy to other pane"), icon(L::CopyPlus), act(me, move |_, _, cx| cx.emit(FolderEvent::ToOtherPane(Transfer::Copy, c.clone())))));
             v.push(Item::action(t!("Move to other pane"), icon(L::MoveRight), act(me, move |_, _, cx| cx.emit(FolderEvent::ToOtherPane(Transfer::Move, m.clone())))));
         }
         // the user's actions (Dolphin service menus, Nautilus scripts), filled in once read;
         // dropped when none apply
-        if crate::archive_view::split_inside(&items[0]).is_none_or(|(_, inner)| inner.as_os_str().is_empty()) {
+        if mp.actions && crate::archive_view::split_inside(&items[0]).is_none_or(|(_, inner)| inner.as_os_str().is_empty()) {
             v.push(Item::Sub { label: t!("Actions").into(), icon: icon(L::Zap), items: Sub::Pending { key: "more", fallback: None } });
         }
         if single_dir && mp.terminal {
@@ -362,16 +364,23 @@ impl FolderView {
         Menu { quick: self.quick_clipboard(me, true), items: v }
     }
 
-    fn background_menu(&self, me: &Me, dir: &std::path::Path, _cx: &mut Context<Self>) -> Menu {
+    fn background_menu(&self, me: &Me, dir: &std::path::Path, cx: &mut Context<Self>) -> Menu {
+        let mp = cx.global::<crate::settings::Settings>().menu.clone();
         let mode = self.view_mode;
         let sort = self.sort;
         let group = self.group;
         let mut v: Vec<Item> = Vec::new();
-        v.push(Item::sub(t!("Layout"), icon(L::LayoutGrid), layout_items(me, mode, self.grid_style)));
-        v.push(Item::sub(t!("Sort"), icon(L::ArrowUpDown), sort_items(me, sort)));
-        v.push(Item::sub(t!("Group by"), icon(L::ListTree), group_items(me, group)));
+        if mp.layout_menu {
+            v.push(Item::sub(t!("Layout"), icon(L::LayoutGrid), layout_items(me, mode, self.grid_style)));
+        }
+        if mp.sort_menu {
+            v.push(Item::sub(t!("Sort"), icon(L::ArrowUpDown), sort_items(me, sort)));
+        }
+        if mp.group_menu {
+            v.push(Item::sub(t!("Group by"), icon(L::ListTree), group_items(me, group)));
+        }
         // grouped details: fold or open every group at once
-        if group != crate::folder_view::GroupBy::None && self.view_mode == ViewMode::Details {
+        if mp.group_menu && group != crate::folder_view::GroupBy::None && self.view_mode == ViewMode::Details {
             let label = if self.all_groups_folded() { t!("Expand all groups") } else { t!("Collapse all groups") };
             v.push(Item::action(label, icon(L::ChevronsDownUp), act(me, |v, _, cx| v.toggle_all_groups(cx))).hint("Ctrl+Shift+G"));
         }
@@ -379,26 +388,36 @@ impl FolderView {
         v.push(Item::Separator);
         let fallback = Rc::new(own_new_items(me));
         v.push(Item::Sub { label: t!("New").into(), icon: icon(L::CirclePlus), items: Sub::Pending { key: "new", fallback: Some(fallback) } });
-        if crate::archive_view::split(dir).is_none() && rf_linux::clipboard::has_files() {
+        if mp.paste_link && crate::archive_view::split(dir).is_none() && rf_linux::clipboard::has_files() {
             v.push(Item::action(t!("Paste as link"), icon(L::Link), act(me, |v, _, cx| v.paste_as_link(cx))));
         }
         let d = dir.to_path_buf();
-        v.push(Item::action(t!("Pin to sidebar"), icon(L::Pin), act(me, move |v, _, cx| v.pin(d.clone(), cx))));
-        v.push(Item::action(t!("Copy path"), icon(L::ClipboardCopy), act(me, |v, _, cx| v.copy_path(cx))));
-        if !self.is_search() && !crate::archive_view::is_browsable_path(dir) {
+        if mp.pin {
+            v.push(Item::action(t!("Pin to sidebar"), icon(L::Pin), act(me, move |v, _, cx| v.pin(d.clone(), cx))));
+        }
+        if mp.copy_path {
+            v.push(Item::action(t!("Copy path"), icon(L::ClipboardCopy), act(me, |v, _, cx| v.copy_path(cx))));
+        }
+        if mp.disk_usage && !self.is_search() && !crate::archive_view::is_browsable_path(dir) {
             let d = dir.to_path_buf();
             v.push(Item::action(t!("Show disk usage"), icon(L::ChartPie), act(me, move |_, _, cx| {
                 cx.emit(FolderEvent::OpenInNewTab(Location::DiskUsage(d.clone())))
             })));
         }
         let show_hidden = self.filter.show_hidden;
-        v.push(Item::action(t!("Show hidden items"), icon(L::Eye), act(me, |v, _, cx| v.toggle_hidden(cx))).checked(show_hidden).hint("Ctrl+H"));
+        if mp.show_hidden {
+            v.push(Item::action(t!("Show hidden items"), icon(L::Eye), act(me, |v, _, cx| v.toggle_hidden(cx))).checked(show_hidden).hint("Ctrl+H"));
+        }
         v.push(Item::Separator);
         let d = dir.to_path_buf();
-        v.push(Item::action(t!("Open in terminal"), icon(L::SquareTerminal), move |w, cx| open_terminal(d.clone(), w, cx)).hint("Ctrl+Shift+`"));
-        v.push(Item::action(t!("Run command here…"), icon(L::Terminal), |w, cx| w.dispatch_action(Box::new(crate::actions::RunCommand), cx)));
+        if mp.terminal {
+            v.push(Item::action(t!("Open in terminal"), icon(L::SquareTerminal), move |w, cx| open_terminal(d.clone(), w, cx)).hint("Ctrl+Shift+`"));
+        }
+        if mp.run_command {
+            v.push(Item::action(t!("Run command here…"), icon(L::Terminal), |w, cx| w.dispatch_action(Box::new(crate::actions::RunCommand), cx)));
+        }
         // Git (Files: initialize / clone from the folder background)
-        if !self.is_search() && !crate::archive_view::is_browsable_path(dir) {
+        if mp.git && !self.is_search() && !crate::archive_view::is_browsable_path(dir) {
             let mut git_items = Vec::new();
             if self.git.is_none() {
                 let (m, d) = (me.clone(), dir.to_path_buf());
@@ -410,7 +429,7 @@ impl FolderView {
         }
         // the user's actions (Dolphin service menus, Nautilus scripts), filled in once read;
         // dropped when none apply
-        if crate::archive_view::split_inside(dir).is_none_or(|(_, inner)| inner.as_os_str().is_empty()) {
+        if mp.actions && crate::archive_view::split_inside(dir).is_none_or(|(_, inner)| inner.as_os_str().is_empty()) {
             v.push(Item::Sub { label: t!("Actions").into(), icon: icon(L::Zap), items: Sub::Pending { key: "more", fallback: None } });
         }
         Menu { quick: self.quick_clipboard(me, false), items: v }
@@ -672,24 +691,27 @@ fn create_archive_dialog(items: Vec<PathBuf>, window: &mut Window, cx: &mut App)
         formats.push(("RAR", None));
     }
     let choices = vec![
-        Choice { label: t!("Format").into(), options: formats.iter().map(|(n, _)| SharedString::from(*n)).collect(), selected: format.clone() },
+        Choice { label: t!("Format").into(), options: formats.iter().map(|(n, _)| SharedString::from(*n)).collect(), selected: format.clone(), on_change: None },
         Choice {
             label: t!("Compression level").into(),
             options: vec![t!("None").into(), t!("Fast").into(), t!("Normal").into(), t!("Maximum").into()],
             selected: level.clone(),
+            on_change: None,
         },
         // ZIP: AES-256; 7z: AES-256 with encrypted names
-        Choice { label: t!("Password").into(), options: vec![t!("None").into(), t!("Set password…").into()], selected: protect.clone() },
+        Choice { label: t!("Password").into(), options: vec![t!("None").into(), t!("Set password…").into()], selected: protect.clone(), on_change: None },
         // (parts as 7-Zip names them: name.zip.001, .002, ...)
         Choice {
             label: t!("Split into parts").into(),
             options: std::iter::once(SharedString::from(t!("None"))).chain(SPLIT_SIZES.iter().map(|(n, _)| SharedString::from(*n))).collect(),
             selected: split.clone(),
+            on_change: None,
         },
         Choice {
             label: t!("Dictionary size (7z)").into(),
             options: std::iter::once(SharedString::from(t!("Automatic"))).chain(DICT_SIZES.iter().map(|(n, _)| SharedString::from(*n))).collect(),
             selected: dict.clone(),
+            on_change: None,
         },
     ];
     let create = Button::new(t!("Create"), Kind::Primary, move |name, window, cx| {
@@ -825,7 +847,7 @@ fn split_shell_items(me: &Me, session: u64, shell: Vec<ShellItem>, background: b
 
     let open_with = match open_with {
         Some(v) => Pending::Ready(Rc::new(to_items(me, session, &tidy(v), cx))),
-        None => Pending::Ready(Rc::new(vec![Item::action(t!("Choose another app"), icon(L::LayoutGrid), act(me, |v, _, _| v.open_with()))])),
+        None => Pending::Ready(Rc::new(vec![Item::action(t!("Choose another app"), icon(L::LayoutGrid), act(me, |v, _, cx| v.open_with(cx)))])),
     };
     let new = match new.filter(|_| background) {
         Some(v) => {

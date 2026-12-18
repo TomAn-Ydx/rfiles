@@ -114,6 +114,16 @@ impl Preview {
         }
     }
 
+    /// The desktop theme's picture for entries the shell has no thumbnail of (folders, plain
+    /// files): the pane then shows the very icon the rows show instead of a plain glyph.
+    /// `None` while it loads, or when the entry has a thumbnail of its own on the way.
+    fn shell_visual(&mut self, dir: &Path, e: &Entry, px: u32, cx: &mut Context<Self>) -> Option<std::sync::Arc<RenderImage>> {
+        if icons::has_thumbnail(e) {
+            return None;
+        }
+        self.images.update(cx, |c, cx| c.thumbnail(dir, e, px, cx))
+    }
+
     fn render_large(&mut self, path: PathBuf, e: Entry, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = Palette::for_window(window);
         let cat = icons::category(&e);
@@ -166,13 +176,22 @@ impl Preview {
                         .children((bw > 0.).then(|| img(im).w(px(iw * k)).h(px(ih * k))))
                         .into_any_element()
                 }
-                None => div()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(Icon::new(icons::icon_for(cat)).size(px(160.)).text_color(theme::kind_color(cat, p.dark)))
-                    .into_any_element(),
+                None => match self.shell_visual(&dir, &e, 512, cx) {
+                    Some(im) => div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(img(im).w_full().h(px(180.)).object_fit(ObjectFit::Contain))
+                        .into_any_element(),
+                    None => div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(Icon::new(icons::icon_for(cat)).size(px(160.)).text_color(theme::kind_color(cat, p.dark)))
+                        .into_any_element(),
+                },
             }
         };
         // one line: type · size · the first media facts (resolution, duration…)
@@ -437,10 +456,13 @@ impl Render for Preview {
             let thumb = self.thumb_or_hold(&dir, &e, PREVIEW_PX, cx);
             let visual: AnyElement = match thumb {
                 Some(im) => img(im).w_full().h(px(220.)).object_fit(ObjectFit::Contain).into_any_element(),
-                None => Icon::new(icons::icon_for(cat))
-                    .size(px(96.))
-                    .text_color(theme::kind_color(cat, p.dark))
-                    .into_any_element(),
+                None => match self.shell_visual(&dir, &e, 192, cx) {
+                    Some(im) => img(im).w_full().h(px(96.)).object_fit(ObjectFit::Contain).into_any_element(),
+                    None => Icon::new(icons::icon_for(cat))
+                        .size(px(96.))
+                        .text_color(theme::kind_color(cat, p.dark))
+                        .into_any_element(),
+                },
             };
             div()
                 .w_full()

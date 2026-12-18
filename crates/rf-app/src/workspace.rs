@@ -153,6 +153,9 @@ pub struct Workspace {
     bulk: Option<Entity<crate::bulk_rename::BulkRename>>,
     /// Last window title / session snapshot we pushed (avoid redundant work every frame).
     last_title: String,
+    /// (location icon, tint) last pushed to the window/taskbar icon.
+    /// Theme icon names + tint the window icon was last asked for
+    last_icon: Option<String>,
     /// Tab strip scrolling (many tabs): keeps the active tab in view.
     tab_scroll: ScrollHandle,
     tab_scrolled_to: Option<usize>,
@@ -165,6 +168,9 @@ pub struct Workspace {
     sidebar_ext_drag: bool,
     /// The sidebar's folder tree (Settings → Sidebar sections → Folder tree).
     tree: crate::sidebar_tree::Tree,
+    /// Theme names for the tree's folders, resolved the first time one is seen: drawing the
+    /// sidebar must not read the disk.
+    tree_icons: std::collections::HashMap<PathBuf, Vec<String>>,
     /// Window width from the last frame (breadcrumb collapsing).
     viewport_w: f32,
     last_session: Vec<String>,
@@ -503,6 +509,7 @@ impl Workspace {
             sidebar_rail: prefs.sidebar_rail,
             rail_peek: [false; 2],
             tree: Default::default(),
+            tree_icons: Default::default(),
             rail_peek_bg: None,
             preview_w: prefs.preview_width.clamp(PREVIEW_MIN, PREVIEW_MAX),
             _width_save: None,
@@ -511,6 +518,7 @@ impl Workspace {
             palette: None,
             bulk: None,
             last_title: String::new(),
+            last_icon: None,
             tab_scroll: ScrollHandle::new(),
             tab_scrolled_to: None,
             tab_anim: None,
@@ -1128,8 +1136,13 @@ impl Workspace {
     }
 
     fn navigate(&mut self, loc: Location, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = loc == Location::Settings;
         self.active_tab().clone().update(cx, |v, cx| v.navigate(loc, cx));
         self.search.update(cx, |s, cx| s.set_value("", window, cx));
+        if settings {
+            // typing right after opening Settings goes to its search box
+            crate::settings_view::opened(cx);
+        }
         self.focus_active(window, cx);
     }
 
@@ -1608,16 +1621,26 @@ impl Workspace {
         let n = self.tabs.len().max(1) as f32;
         let tab_w = ((strip - 4.) / n - 4.).clamp(TAB_MIN_W, TAB_MAX_W);
         let roomy = tab_w >= 110.;
+        // Settings → Appearance → "Desktop icons": the theme's pictures instead of our glyphs
+        let themed_icons = cx.global::<crate::settings::Settings>().desktop_icons;
         for (i, tab) in self.tabs.iter().enumerate() {
             let v = tab.view().read(cx);
             let title = v.title(cx);
             let icon = v.tab_icon();
+            let themed = v.theme_icon();
             let tab_dir = v.location().path().map(Path::to_path_buf);
             let active = i == self.active;
             let drag = TabDrag { ix: i, title: title.clone().into() };
             let accent = p.accent;
             let drop_bg = p.selection;
             let anim = self.tab_anim.as_ref().filter(|(v, _)| *v == tab.left).map(|(_, s)| *s);
+            // the desktop's icon while it loads, and whenever the setting is off
+            let mut glyph = Icon::new(icon).size(px(14.)).flex_shrink_0().text_color(if active { p.accent } else { p.text_secondary }).into_any_element();
+            if themed_icons {
+                if let Some(im) = self.images.update(cx, |c, cx| c.theme_icon(themed, TAB_ICON_PX, cx)) {
+                    glyph = img(im).size(px(16.)).flex_shrink_0().into_any_element();
+                }
+            }
             let el = h_flex()
                     .id(("tab", i))
                     .group("tab")
@@ -1632,7 +1655,7 @@ impl Workspace {
                     .text_sm()
                     .when(active, |d| d.bg(p.tab_active))
                     .when(!active, |d| d.text_color(p.text_secondary).hover(|s| s.bg(p.hover)))
-                    .child(Icon::new(icon).size(px(14.)).flex_shrink_0().text_color(if active { p.accent } else { p.text_secondary }))
+                    .child(glyph)
                     .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(title))
                     .child(
                         div()
@@ -1877,6 +1900,7 @@ impl Workspace {
             .hint("Alt+Enter"),
         ];
         let mut items = items;
+        let mp = cx.global::<crate::settings::Settings>().menu.clone();
         // a mounted drive can be unmounted, a stick or disc ejected
         if let Some(d) = self.places.read(cx).drives.iter().find(|d| d.root == path && !places::unmounted(d)) {
             use rf_linux::DriveKind;
@@ -1885,18 +1909,22 @@ impl Workspace {
             if d.source.starts_with("/dev/") && !system {
                 let at = items.len().min(4);
                 let mut extra = Vec::new();
-                if removable {
+                if removable && mp.eject {
                     extra.push(Item::action(t!("Eject"), MenuIcon::Lucide(L::Eject), with(|ws, p, w, cx| ws.unmount_drive(p, true, w, cx))));
                 }
-                extra.push(Item::action(t!("Unmount"), MenuIcon::Lucide(L::Unplug), with(|ws, p, w, cx| ws.unmount_drive(p, false, w, cx))));
-                extra.push(Item::Separator);
-                items.splice(at..at, extra);
+                if mp.unmount {
+                    extra.push(Item::action(t!("Unmount"), MenuIcon::Lucide(L::Unplug), with(|ws, p, w, cx| ws.unmount_drive(p, false, w, cx))));
+                }
+                if !extra.is_empty() {
+                    extra.push(Item::Separator);
+                    items.splice(at..at, extra);
+                }
             }
         }
         // a drive (mounted or not): formatting and partitioning are left to the desktop's disk
         // tool, which shows what's on the disk and asks first
         let device = self.places.read(cx).drives.iter().find(|d| d.root == path).map(|d| d.source.clone()).filter(|s| s.starts_with("/dev/"));
-        if let (Some(device), Some(tool)) = (device, rf_linux::drives::disk_tool()) {
+        if let (Some(device), Some(tool)) = (device.filter(|_| mp.disk_tools), rf_linux::drives::disk_tool()) {
             use rf_linux::drives::DiskTool;
             let label = match tool {
                 DiskTool::Disks => t!("Open in Disks"),
@@ -1913,6 +1941,24 @@ impl Workspace {
                     }
                 }),
             );
+        }
+        // external sticks can be formatted in-app (Settings → Files and folders → Disk format)
+        let disk_format = cx.global::<crate::settings::Settings>().disk_format;
+        if disk_format == crate::settings::DiskFormat::UsbOnly {
+            use rf_linux::DriveKind;
+            if let Some(d) = self.places.read(cx).drives.iter().find(|d| d.root == path) {
+                let system = ["/", "/home", "/boot", "/efi", "/usr", "/var"].iter().any(|s| d.root == Path::new(s));
+                if d.kind == DriveKind::Removable && d.source.starts_with("/dev/") && !system {
+                    let (device, name, total) = (d.source.clone(), d.display_name(), d.total);
+                    let at = items.len().saturating_sub(1);
+                    items.insert(
+                        at,
+                        Item::action(t!("Format…"), MenuIcon::Lucide(L::Eraser), move |window, cx| {
+                            crate::format_dialog::open(PathBuf::from(device.clone()), name.clone(), total, window, cx);
+                        }),
+                    );
+                }
+            }
         }
         crate::fluent_menu::show(Menu { quick: Vec::new(), items }, window.mouse_position(), window, cx);
     }
@@ -2141,7 +2187,10 @@ impl Workspace {
             .child(mode_btn("omni-cmd", L::SquareChevronRight, self.palette.is_some(), "Command palette  (Ctrl+Shift+P)", cx, |this, window, cx| {
                 this.toggle_palette(window, cx)
             }))
-            .child(mode_btn("omni-search", L::Search, searching, "Search  (Ctrl+F)", cx, |this, window, cx| this.enter_search(window, cx)))
+            // Settings has its own search box; the file list's magnifier has nothing to do there
+            .when(loc != Location::Settings, |d| {
+                d.child(mode_btn("omni-search", L::Search, searching, "Search  (Ctrl+F)", cx, |this, window, cx| this.enter_search(window, cx)))
+            })
             .on_click(cx.listener(|this, _, window, cx| {
                 if !this.editing_address && !this.search_mode {
                     this.begin_address_edit(window, cx);
@@ -2172,6 +2221,10 @@ impl Workspace {
     }
 
     fn enter_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Settings has its own search box; the file list's has nothing to filter there
+        if *self.active_tab().read(cx).location() == Location::Settings {
+            return;
+        }
         self.search_mode = true;
         self.editing_address = false;
         self.clear_suggestions();
@@ -2205,6 +2258,7 @@ impl Workspace {
         // a phone's folder is read-only here: changing commands are greyed out, not refused later
         let writable_sel = has_sel ;
         let preview_open = self.preview_open;
+        let dual_open = self.tabs[self.active].right.is_some();
         let filter_on = self.filter_bar;
         let paste_ok = in_folder && rf_linux::clipboard::has_files();
 
@@ -2320,6 +2374,25 @@ impl Workspace {
                     .child(Icon::new(L::PanelRight).size(px(16.)))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.toggle_preview(cx);
+                    })),
+            )
+            .child(
+                h_flex()
+                    .id("cb-dual")
+                    .h(px(32.))
+                    .px_2()
+                    .gap_1()
+                    .flex_shrink_0()
+                    .items_center()
+                    .rounded(theme::RADIUS_SM)
+                    .text_sm()
+                    .text_color(if dual_open { p.accent } else { p.text })
+                    .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Dual pane  (Ctrl+Shift+D)")).build(w, cx))
+                    .when(dual_open, |d| d.bg(p.selection))
+                    .when(!dual_open, |d| d.hover(|s| s.bg(p.hover)))
+                    .child(Icon::new(L::Columns2).size(px(16.)))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.toggle_dual_pane(window, cx);
                     })),
             )
     }
@@ -2488,7 +2561,7 @@ impl Workspace {
     }
 
     /// The rows under an opened tree folder, and under its opened subfolders in turn.
-    fn tree_rows(&self, dir: &Path, depth: usize, cur: &Location, out: &mut Vec<AnyElement>, p: &Palette, cx: &mut Context<Self>) {
+    fn tree_rows(&mut self, dir: &Path, depth: usize, cur: &Location, out: &mut Vec<AnyElement>, p: &Palette, cx: &mut Context<Self>) {
         if depth > 32 || !self.tree.is_open(dir) {
             return;
         }
@@ -2497,7 +2570,13 @@ impl Workspace {
             let loc = Location::Path(k.clone());
             let active = *cur == loc;
             let name = k.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let item = self.sidebar_item(ElementId::Name(format!("sbt:{}", k.display()).into()), L::Folder, p.accent, name, loc, active, None, p, cx);
+            let themed = self.tree_icons.get(&k).cloned().unwrap_or_else(|| {
+                let names = rf_linux::xdg_icons::directory_icon_names(&k);
+                self.tree_icons.insert(k.clone(), names.clone());
+                names
+            });
+            let item =
+                self.sidebar_item(ElementId::Name(format!("sbt:{}", k.display()).into()), L::Folder, Some(SideThemed::Folder(&themed)), p.accent, name, loc, active, None, p, cx);
             out.push(div().relative().pl(px(14. * depth as f32)).child(item).child(self.tree_toggle(&k, 4., p, cx)).into_any_element());
             self.tree_rows(&k, depth + 1, cur, out, p, cx);
         }
@@ -2507,6 +2586,7 @@ impl Workspace {
         &self,
         id: ElementId,
         icon: L,
+        themed: Option<SideThemed>,
         icon_color: Hsla,
         label: String,
         target: Location,
@@ -2533,6 +2613,21 @@ impl Workspace {
         let update_dot = target3 == Location::Settings
             && crate::about::update_waiting();
         let dot_ring = p.sidebar_bg;
+        // Settings → Appearance → "Desktop icons in the side panel": the desktop's own picture
+        // for the place; rfiles' glyph stands in while it loads, and whenever the setting is off
+        let size = if rail { 18. } else { 16. };
+        let side_icons = cx.global::<crate::settings::Settings>().sidebar_desktop_icons;
+        let mut icon_el: AnyElement = Icon::new(icon).size(px(size)).text_color(icon_color).into_any_element();
+        if side_icons {
+            let got = match themed {
+                Some(SideThemed::Named(n)) => self.images.update(cx, |c, cx| c.theme_icon(n, SIDEBAR_ICON_PX, cx)),
+                Some(SideThemed::Folder(n)) => self.images.update(cx, |c, cx| c.theme_icon_named(n, SIDEBAR_ICON_PX, cx)),
+                None => None,
+            };
+            if let Some(im) = got {
+                icon_el = img(im).size(px(size)).flex_shrink_0().into_any_element();
+            }
+        }
         h_flex()
             .id(id)
             .min_h(px(if rail { 36. } else { 32. }))
@@ -2550,7 +2645,7 @@ impl Workspace {
                 div()
                     .relative()
                     .flex_shrink_0()
-                    .child(Icon::new(icon).size(px(if rail { 18. } else { 16. })).text_color(icon_color))
+                    .child(icon_el)
                     .when_some(letter, |d, l| {
                         d.child(
                             div()
@@ -2665,6 +2760,7 @@ impl Workspace {
         col = col.child(self.sidebar_item(
             "sb-home".into(),
             L::LayoutDashboard,
+            Some(SideThemed::Named(&["view-grid", "user-home"])),
             p.accent,
             t!("Overview").into(),
             Location::Home,
@@ -2676,7 +2772,7 @@ impl Workspace {
         if let Some(home) = dirs::home_dir() {
             let loc = Location::Path(home.clone());
             let active = cur == loc;
-            let item = self.sidebar_item("sb-homedir".into(), L::House, p.accent, t!("Home").into(), loc, active, None, p, cx);
+            let item = self.sidebar_item("sb-homedir".into(), L::House, Some(SideThemed::Named(&["user-home", "folder-home"])), p.accent, t!("Home").into(), loc, active, None, p, cx);
             // the folder tree opens it like a pin
             let toggle = tree.then(|| self.tree_toggle(&home, 4., p, cx));
             col = col.child(div().relative().child(item).children(toggle));
@@ -2702,7 +2798,7 @@ impl Workspace {
             let title = crate::i18n::td(&f.title);
             let drag = PinDrag { ix: i, path: f.path.clone(), title: title.clone().into() };
             let target_path = f.path.clone();
-            let item = self.sidebar_item(("sb-pin", i).into(), f.icon, p.accent, title, loc, active, None, p, cx);
+            let item = self.sidebar_item(("sb-pin", i).into(), f.icon, Some(SideThemed::Folder(&f.theme)), p.accent, title, loc, active, None, p, cx);
             // a pin on a network location is a URL until it's opened: no tree for it
             let toggle = (tree && !rf_linux::remote::is_remote(&f.path)).then(|| self.tree_toggle(&f.path, 4., p, cx));
             let mut rows = Vec::new();
@@ -2769,7 +2865,7 @@ impl Workspace {
                     .child(div().h_full().rounded_full().bg(if frac > 0.9 { p.danger } else { p.accent }).w(relative(frac)))
                     .into_any_element()
             });
-            let item = self.sidebar_item(("sb-drive", i).into(), places::drive_icon(&d), p.text_secondary, crate::places::drive_name(&d), loc, active, bar, p, cx);
+            let item = self.sidebar_item(("sb-drive", i).into(), places::drive_icon(&d), Some(SideThemed::Named(places::drive_theme(&d))), p.text_secondary, crate::places::drive_name(&d), loc, active, bar, p, cx);
             // a mounted stick, card or disc: an eject button at the row's end ("safely remove")
             let ejectable = !rail && !places::unmounted(&d) && matches!(d.kind, rf_linux::DriveKind::Removable | rf_linux::DriveKind::Optical);
             let root = d.root.clone();
@@ -2806,7 +2902,7 @@ impl Workspace {
         for (i, d) in devices.into_iter().enumerate() {
             let loc = Location::Path(PathBuf::from(&d.url));
             let active = cur == loc;
-            col = col.child(self.sidebar_item(("sb-device", i).into(), places::device_icon(&d), p.text_secondary, d.name.clone(), loc, active, None, p, cx));
+            col = col.child(self.sidebar_item(("sb-device", i).into(), places::device_icon(&d), Some(SideThemed::Named(places::device_theme(&d))), p.text_secondary, d.name.clone(), loc, active, None, p, cx));
         }
         let cloud = self.places.read(cx).cloud.clone();
         if !cloud.is_empty() && shown("cloud") {
@@ -2814,7 +2910,7 @@ impl Workspace {
             for (i, c) in cloud.into_iter().enumerate() {
                 let loc = Location::Path(c.path.clone());
                 let active = cur == loc;
-                col = col.child(self.sidebar_item(("sb-cloud", i).into(), c.icon, p.accent, crate::i18n::td(&c.title), loc, active, None, p, cx));
+                col = col.child(self.sidebar_item(("sb-cloud", i).into(), c.icon, Some(SideThemed::Folder(&c.theme)), p.accent, crate::i18n::td(&c.title), loc, active, None, p, cx));
             }
         }
         let network = self.places.read(cx).network.clone();
@@ -2837,19 +2933,19 @@ impl Workspace {
                 let off = offline.contains_key(&d.root);
                 let note = off.then(|| div().text_xs().text_color(p.text_tertiary).child(t!("Offline")).into_any_element());
                 let icon_color = if off { p.text_tertiary } else { p.text_secondary };
-                col = col.child(self.sidebar_item(("sb-share", i).into(), places::drive_icon(&d), icon_color, crate::places::drive_name(&d), loc, active, note, p, cx));
+                col = col.child(self.sidebar_item(("sb-share", i).into(), places::drive_icon(&d), Some(SideThemed::Named(places::drive_theme(&d))), icon_color, crate::places::drive_name(&d), loc, active, note, p, cx));
             }
             for (i, (name, target)) in network.into_iter().enumerate() {
                 let loc = Location::Path(target);
                 let active = cur == loc;
-                col = col.child(self.sidebar_item(("sb-net", i).into(), L::Network, p.text_secondary, name, loc, active, None, p, cx));
+                col = col.child(self.sidebar_item(("sb-net", i).into(), L::Network, Some(SideThemed::Named(&["folder-remote", "network-workgroup"])), p.text_secondary, name, loc, active, None, p, cx));
             }
             for (i, sv) in servers.into_iter().enumerate() {
                 let loc = Location::Path(PathBuf::from(&sv.url));
                 let active = cur == loc;
                 // the protocol as a small tag at the row's end, on the name's line
                 let scheme = sv.url.split_once("://").map_or("", |(s, _)| s).to_ascii_uppercase();
-                let item = self.sidebar_item(("sb-server", i).into(), L::Server, p.text_secondary, sv.name, loc, active, None, p, cx);
+                let item = self.sidebar_item(("sb-server", i).into(), L::Server, Some(SideThemed::Named(&["network-server", "folder-remote"])), p.text_secondary, sv.name, loc, active, None, p, cx);
                 col = col.child(div().relative().child(item).when(!rail, |row| {
                     row.child(
                         div()
@@ -2874,6 +2970,8 @@ impl Workspace {
             col = col.child(self.sidebar_item(
                 ("sb-tag", d.id as usize).into(),
                 L::Tag,
+                // no theme icon here: a tag's colour is the point of it
+                None,
                 crate::tags::color(d.color),
                 crate::i18n::td(&d.name),
                 loc,
@@ -2887,6 +2985,7 @@ impl Workspace {
         let trash = self.sidebar_item(
             "sb-recycle".into(),
             L::Trash,
+            Some(SideThemed::Named(&["user-trash", "user-trash-full"])),
             p.text_secondary,
             t!("Trash").into(),
             Location::RecycleBin,
@@ -2907,6 +3006,7 @@ impl Workspace {
         let settings = self.sidebar_item(
             "sb-settings".into(),
             L::Settings,
+            Some(SideThemed::Named(&["preferences-system", "applications-system"])),
             p.text_secondary,
             t!("Settings").into(),
             Location::Settings,
@@ -3069,6 +3169,21 @@ const PLUS_ANIM_MS: u64 = 160;
 const DRAG_HOVER_MS: u64 = 500;
 const TAB_MIN_W: f32 = 72.;
 const TAB_MAX_W: f32 = 220.;
+/// The tab strip's icon: the row icons ask the shell for 32 px and draw them at 16, so the
+/// desktop icons come in at the same size. The side panel draws them the same way.
+const TAB_ICON_PX: u32 = 32;
+/// The side panel: the same 32 px, drawn at 16 (18 on the rail).
+const SIDEBAR_ICON_PX: u32 = 32;
+
+/// What a sidebar row is drawn with when Settings → Appearance → "Desktop icons in the side
+/// panel" is on: the desktop's own picture for that place.
+enum SideThemed<'a> {
+    /// A fixed place — the trash, a drive, Settings: its theme names, most specific first.
+    Named(&'a [&'static str]),
+    /// A pinned or cloud folder: its names, resolved once when the pin was loaded, so drawing
+    /// the sidebar reads no files.
+    Folder(&'a [String]),
+}
 const SIDEBAR_MIN: f32 = 160.;
 /// The icons-only sidebar, and the width below which a drag collapses to it.
 const RAIL_W: f32 = 56.;
@@ -3401,11 +3516,25 @@ impl Render for Workspace {
                 .child(full)
         });
         let status = self.render_statusbar(&p, cx);
-        // Taskbar title follows the active folder.
-        let title = format!("{} — rfiles", self.active_tab().read(cx).title(cx));
+        // Taskbar title is the active folder's own name: the window manager already labels the
+        // app (its .desktop entry / app id), so spelling "rfiles" out again only eats title room.
+        let title = self.active_tab().read(cx).title(cx);
         if title != self.last_title {
             window.set_window_title(&title);
             self.last_title = title;
+        }
+        // Window and taskbar icon follow the active location (the folder icon of the folder, the
+        // gear of Settings, …). With Settings → Appearance → "Desktop icons" off the location's
+        // own symbol stands in for the theme's names. Remembered whatever the platform answered:
+        // a window manager without runtime icon support says no every time, and asking again on
+        // every frame would never settle.
+        let glyph = self.active_tab().read(cx).tab_icon();
+        let themed = cx.global::<crate::settings::Settings>().desktop_icons.then(|| self.active_tab().read(cx).theme_icon()).unwrap_or(&[]);
+        let tint = crate::window_icon::tint(p.accent);
+        let key = format!("{}|{tint:06x}", themed.join(","));
+        if self.last_icon.as_deref() != Some(key.as_str()) {
+            crate::window_icon::apply(window, themed, glyph, p.accent);
+            self.last_icon = Some(key);
         }
         // Keep the saved session current (so it survives a crash or forced shutdown).
         let session: Vec<String> = self

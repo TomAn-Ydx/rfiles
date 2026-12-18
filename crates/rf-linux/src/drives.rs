@@ -490,8 +490,8 @@ mod tests {
 }
 
 /// A program to manage drives with (format, partition, check), when one is installed. rfiles
-/// doesn't format drives itself: a slip there destroys data, and these tools ask the right
-/// questions and show what's on the disk first.
+/// formats removable drives itself (rf_linux::format, off by default: Settings → Disk format)
+/// but leaves partitions and internal disks to these tools, which show what's on the disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiskTool {
     /// GNOME Disks (`gnome-disks`), opened at the drive.

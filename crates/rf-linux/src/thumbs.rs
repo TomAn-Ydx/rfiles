@@ -18,6 +18,9 @@ pub enum Kind {
     Icon,
     /// Real thumbnail if the shell has one; otherwise falls back to the icon.
     Thumbnail,
+    /// An icon from the desktop's icon theme, asked for by *name* ([`Request::theme`]) rather
+    /// than by file — the picture a folder row gets, for a tab or a window icon.
+    ThemeIcon,
 }
 /// Starts GDI+ once and never shuts it down.
 ///
@@ -56,7 +59,7 @@ fn icon(path: &Path, size: u32) -> Option<Bgra> {
     use std::os::unix::fs::PermissionsExt;
     let meta = std::fs::metadata(path).ok();
     if meta.as_ref().is_some_and(|m| m.is_dir()) {
-        return crate::xdg_icons::render_first(&["folder".into()], size);
+        return directory_icon(path, size);
     }
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     if ext == "desktop" {
@@ -69,6 +72,21 @@ fn icon(path: &Path, size: u32) -> Option<Bgra> {
         names.push("application-x-executable".into());
     }
     names.extend(["application-x-generic", "text-x-generic", "unknown"].map(String::from));
+    crate::xdg_icons::render_first(&names, size)
+}
+
+/// A folder's picture: the icon its own `.directory` file asks for, else the well-known folder
+/// it is, else the plain folder. Without this every folder in a list looks the same, however
+/// differently the desktop draws it.
+fn directory_icon(path: &Path, size: u32) -> Option<Bgra> {
+    let names = crate::xdg_icons::directory_icon_names(path);
+    // an `Icon=/home/me/pictures.png` is a file, not a theme name
+    if let Some(first) = names.first()
+        && first.starts_with('/')
+        && let Some(b) = crate::xdg_icons::render_file(Path::new(first), size)
+    {
+        return Some(b);
+    }
     crate::xdg_icons::render_first(&names, size)
 }
 
@@ -91,6 +109,8 @@ pub struct Request {
     pub path: PathBuf,
     pub size: u32,
     pub kind: Kind,
+    /// Icon-theme names for [`Kind::ThemeIcon`], most specific first; empty for the rest.
+    pub theme: Vec<String>,
 }
 pub struct Response {
     pub key: u64,
@@ -129,7 +149,11 @@ impl ThumbPool {
                         loop {
                             let req = stack.lock().pop();
                             let Some(req) = req else { break };
-                            let image = get_image(&req.path, req.size, req.kind).ok().map(Arc::new);
+                            let image = match req.kind {
+                                Kind::ThemeIcon => crate::xdg_icons::render_first(&req.theme, req.size),
+                                _ => get_image(&req.path, req.size, req.kind).ok(),
+                            }
+                            .map(Arc::new);
                             on_done(Response { key: req.key, image, dropped: false });
                         }
                     }

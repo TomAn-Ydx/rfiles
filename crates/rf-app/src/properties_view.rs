@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use rf_linux::usershare;
 use gpui_kit::component::{Icon, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -33,7 +34,9 @@ pub fn open(paths: Vec<PathBuf>, images: Entity<ImageCache>, cx: &mut App) {
     }
     let display = cx.active_window().and_then(|w| w.update(cx, |_, w, cx| w.display(cx).map(|d| d.id())).ok().flatten());
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(display, size(px(500.), px(680.)), cx))),
+        // tall enough for the General tab (facts, times and the permissions grid) to show without
+        // scrolling at the size it opens at
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(display, size(px(500.), px(720.)), cx))),
         display_id: display,
         window_min_size: Some(size(px(420.), px(460.))),
         window_background: WindowBackgroundAppearance::MicaBackdrop,
@@ -256,6 +259,8 @@ pub struct PropsView {
     frame_dark: Option<bool>,
     cancel: Arc<AtomicBool>,
     focus: FocusHandle,
+    /// The page below the header and the tabs: one handle for both of its scrollbars.
+    scroll: ScrollHandle,
 }
 
 impl Drop for PropsView {
@@ -322,6 +327,7 @@ impl PropsView {
             frame_dark: None,
             cancel: Default::default(),
             focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
         };
         v.load(window, cx);
         v.load_groups(cx);
@@ -774,7 +780,7 @@ impl PropsView {
                             card1.push(
                                 h_flex()
                                     .gap_3()
-                                    .py(px(4.))
+                                    .py(px(2.))
                                     .items_center()
                                     .text_sm()
                                     .child(div().w(px(150.)).flex_shrink_0().text_color(p.text_secondary).child(t!("Opens with")))
@@ -805,6 +811,11 @@ impl PropsView {
                             card1.push(row(p, t!("Size on disk"), format!("{} ({} {})", format::size(d), group(d), t!("bytes"))));
                         }
                     }
+                    // the times belong with the rest of the facts, as in Windows' General tab:
+                    // their own card cost a border and a gap the page had no room for
+                    card1.push(row(p, t!("Created"), format::datetime_full(i.created_ms)));
+                    card1.push(row(p, t!("Modified"), format::datetime_full(i.modified_ms)));
+                    card1.push(row(p, t!("Accessed"), format::datetime_full(i.accessed_ms)));
                 }
             }
         } else if let Some(t) = &self.totals {
@@ -824,17 +835,6 @@ impl PropsView {
             card1.push(row(p, t!("Contains"), format!("{} {}, {} {}", group(t.files), t!("files"), group(t.dirs), t!("folders"))));
         }
         out.push(card(p, card1));
-
-        if let Some(Ok(i)) = &self.info {
-            out.push(card(
-                p,
-                vec![
-                    row(p, t!("Created"), format::datetime_full(i.created_ms)),
-                    row(p, t!("Modified"), format::datetime_full(i.modified_ms)),
-                    row(p, t!("Accessed"), format::datetime_full(i.accessed_ms)),
-                ],
-            ));
-        }
 
         if self.perm.loaded() {
             out.push(self.render_perms(p, cx));
@@ -942,7 +942,7 @@ impl PropsView {
             rows.push(
                 h_flex()
                     .gap_3()
-                    .py(px(4.))
+                    .py(px(2.))
                     .items_center()
                     .text_sm()
                     .child(div().w(px(150.)).flex_shrink_0().text_color(p.text_secondary).child(t!("Group")))
@@ -958,7 +958,7 @@ impl PropsView {
         rows.push(
             h_flex()
                 .gap_3()
-                .pt_2()
+                .pt_1()
                 .child(div().w(px(150.)).flex_shrink_0())
                 .child(head(t!("Read")))
                 .child(head(t!("Write")))
@@ -966,7 +966,7 @@ impl PropsView {
                 .into_any_element(),
         );
         for (class, label) in [t!("Owner"), t!("Group"), t!("Others")].into_iter().enumerate() {
-            let mut line = h_flex().gap_3().py(px(4.)).items_center().text_sm().child(div().w(px(150.)).flex_shrink_0().text_color(p.text_secondary).child(label));
+            let mut line = h_flex().gap_3().py(px(2.)).items_center().text_sm().child(div().w(px(150.)).flex_shrink_0().text_color(p.text_secondary).child(label));
             for col in 0..3 {
                 let i = class * 3 + col;
                 line = line.child(
@@ -1039,10 +1039,10 @@ impl PropsView {
         out.push(card(
             p,
             vec![
-                h_flex().gap_3().py(px(7.)).text_sm().items_center().child(swatch(used_color)).child(div().w(px(120.)).text_color(p.text_secondary).child(t!("Used space"))).child(bytes(used)).into_any_element(),
-                h_flex().gap_3().py(px(7.)).text_sm().items_center().child(swatch(p.hover)).child(div().w(px(120.)).text_color(p.text_secondary).child(t!("Free space"))).child(bytes(d.free)).into_any_element(),
+                h_flex().gap_3().py(px(4.)).text_sm().items_center().child(swatch(used_color)).child(div().w(px(120.)).text_color(p.text_secondary).child(t!("Used space"))).child(bytes(used)).into_any_element(),
+                h_flex().gap_3().py(px(4.)).text_sm().items_center().child(swatch(p.hover)).child(div().w(px(120.)).text_color(p.text_secondary).child(t!("Free space"))).child(bytes(d.free)).into_any_element(),
                 div().h(px(1.)).my_1().bg(p.divider).into_any_element(),
-                h_flex().gap_3().py(px(7.)).text_sm().items_center().child(div().size(px(12.))).child(div().w(px(120.)).text_color(p.text_secondary).child(t!("Capacity"))).child(bytes(d.total)).into_any_element(),
+                h_flex().gap_3().py(px(4.)).text_sm().items_center().child(div().size(px(12.))).child(div().w(px(120.)).text_color(p.text_secondary).child(t!("Capacity"))).child(bytes(d.total)).into_any_element(),
                 // how full: a bar like the sidebar's, larger
                 div()
                     .mt_2()
@@ -1156,7 +1156,8 @@ fn row(p: &Palette, k: &'static str, v: String) -> AnyElement {
         .w_full()
         .gap_3()
         .items_start()
-        .py(px(7.))
+        // squeezed from 7: the General page has to fit the default window without scrolling
+        .py(px(4.))
         .text_sm()
         .child(div().w(px(150.)).flex_shrink_0().text_color(p.text_secondary).child(k))
         .child(div().flex_1().min_w_0().child(v))
@@ -1169,7 +1170,7 @@ fn row_with(p: &Palette, k: &'static str, v: String, action: AnyElement) -> AnyE
         .w_full()
         .gap_3()
         .items_center()
-        .py(px(5.))
+        .py(px(3.))
         .text_sm()
         .child(div().w(px(150.)).flex_shrink_0().text_color(p.text_secondary).child(k))
         .child(div().flex_1().min_w_0().child(v))
@@ -1215,7 +1216,7 @@ fn card(p: &Palette, rows: Vec<AnyElement>) -> AnyElement {
     v_flex()
         .w_full()
         .px_4()
-        .py_2()
+        .py_1()
         .rounded(theme::RADIUS)
         .bg(p.card_bg)
         .border_1()
@@ -1234,7 +1235,7 @@ fn check_row(
     h_flex()
         .id(id)
         .gap_3()
-        .py(px(7.))
+        .py(px(4.))
         .items_center()
         .text_sm()
         .cursor_pointer()
@@ -1326,6 +1327,8 @@ impl Render for PropsView {
                     .child(label)
                     .on_click(cx.listener(move |v, _, window, cx| {
                         v.page = pg;
+                        // a tab shows from its top, not wherever the last one was scrolled to
+                        v.scroll.set_offset(Point::default());
                         match pg {
                             Page::Sharing if matches!(v.share.load, ShareLoad::Idle) => v.load_share(window, cx),
                             Page::Hashes if v.hash.is_none() => {
@@ -1384,23 +1387,42 @@ impl Render for PropsView {
                     .child(h_flex().gap_2().items_center().text_xs().child(Icon::new(L::Info).size(px(14.))).child(title.clone())),
             )
             .child(
+                // the file's icon, name and tabs stay put while the page below them scrolls
                 v_flex()
-                    .id("props-body")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
+                    .flex_shrink_0()
                     .px_5()
                     .pt_2()
-                    .pb_4()
-                    .gap_4()
+                    .gap_2()
                     .child(h_flex().gap_3().items_center().child(div().size(px(48.)).flex().items_center().justify_center().child(icon)).child(name))
-                    .when(show_tabs, |d| d.child(tabs))
-                    .children(body),
+                    .when(show_tabs, |d| d.child(tabs)),
+            )
+            .child(
+                // the page: scrolls both ways, a bar appearing only where there is somewhere to go
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .relative()
+                    .child(
+                        div()
+                            .id("props-body")
+                            .size_full()
+                            .overflow_scroll()
+                            .track_scroll(&self.scroll)
+                            .px_5()
+                            .pt_2()
+                            .pb_2()
+                            .gap_2()
+                            .children(body),
+                    )
+                    // siblings of the scrolled box, not children: inside it they would be shifted
+                    // with the content and counted in its height
+                    .child(Scrollbar::vertical(&self.scroll).id("props-scrollbar").mode(ScrollbarMode::Scrolling))
+                    .child(Scrollbar::horizontal(&self.scroll).id("props-hscrollbar").mode(ScrollbarMode::Scrolling)),
             )
             .child(
                 h_flex()
                     .px_5()
-                    .py_3()
+                    .py_2()
                     .gap_2()
                     .items_center()
                     .border_t_1()

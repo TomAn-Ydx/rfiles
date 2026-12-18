@@ -68,6 +68,9 @@ pub struct Pinned {
     pub title: String,
     pub path: PathBuf,
     pub icon: L,
+    /// The desktop's own picture for this folder, worked out once when the pin was loaded
+    /// (Settings → Appearance → "Desktop icons in the side panel").
+    pub theme: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -164,7 +167,8 @@ fn load_cloud_and_wsl() -> Vec<Pinned> {
     let mut out = Vec::new();
     let mut add = |title: String, path: PathBuf, icon: L| {
         if path.is_dir() && !out.iter().any(|p: &Pinned| p.path == path) {
-            out.push(Pinned { title, path, icon });
+            let theme = pin_theme(&path, &["folder-cloud"]);
+            out.push(Pinned { title, path, icon, theme });
         }
     };
     for (var, title) in [("OneDriveConsumer", "OneDrive"), ("OneDriveCommercial", "OneDrive (Work)"), ("OneDrive", "OneDrive")] {
@@ -273,17 +277,28 @@ impl Places {
             let pinned = match user_pins {
                 None => known
                     .into_iter()
-                    .map(|(k, path)| Pinned { title: k.title().to_string(), path, icon: known_icon(k) })
+                    .map(|(k, path)| {
+                        let theme = pin_theme(&path, &[]);
+                        Pinned { title: k.title().to_string(), path, icon: known_icon(k), theme }
+                    })
                     .collect::<Vec<_>>(),
                 Some(paths) => paths
                     .into_iter()
                     .map(|path| match known.iter().find(|(_, p)| *p == path) {
-                        Some((k, _)) => Pinned { title: k.title().to_string(), path, icon: known_icon(*k) },
-                        None => Pinned {
-                            title: rf_core::history::display_name(&path),
-                            path,
-                            icon: L::Folder,
-                        },
+                        Some((k, _)) => {
+                            let theme = pin_theme(&path, &[]);
+                            Pinned { title: k.title().to_string(), path, icon: known_icon(*k), theme }
+                        }
+                        None => {
+                            // a pin on a network location is a URL until it is opened
+                            let theme = pin_theme(&path, if rf_linux::remote::is_remote(&path) { &["folder-remote", "network-server"] } else { &[] });
+                            Pinned {
+                                title: rf_core::history::display_name(&path),
+                                path,
+                                icon: L::Folder,
+                                theme,
+                            }
+                        }
                     })
                     .collect(),
             };
@@ -360,6 +375,39 @@ pub fn device_icon(d: &rf_linux::devices::Device) -> L {
         rf_linux::devices::DeviceKind::Phone => L::Smartphone,
         rf_linux::devices::DeviceKind::Camera => L::Camera,
         rf_linux::devices::DeviceKind::Apple => L::TabletSmartphone,
+    }
+}
+
+/// The theme names a pinned folder is drawn with. A folder on disk answers for itself (its own
+/// `.directory` entry, or the well-known folder it is); a place that is not one yet — a network
+/// URL nobody has mounted — keeps the picture of its kind.
+fn pin_theme(path: &Path, kind: &[&str]) -> Vec<String> {
+    if path.is_dir() {
+        return rf_linux::xdg_icons::directory_icon_names(path);
+    }
+    kind.iter().map(|n| (*n).to_string()).chain(["folder".to_string()]).collect()
+}
+
+/// The desktop's picture for a connected device.
+pub fn device_theme(d: &rf_linux::devices::Device) -> &'static [&'static str] {
+    match d.kind {
+        rf_linux::devices::DeviceKind::Phone => &["phone", "computer"],
+        rf_linux::devices::DeviceKind::Camera => &["camera-photo", "camera-video"],
+        rf_linux::devices::DeviceKind::Apple => &["phone", "computer"],
+    }
+}
+
+/// The desktop's picture for a drive: by what it is, and for one that is not mounted yet, by
+/// how it connects.
+pub fn drive_theme(d: &Drive) -> &'static [&'static str] {
+    if locked(d) {
+        return &["dialog-password", "drive-harddisk"];
+    }
+    match d.kind {
+        DriveKind::Removable => &["drive-removable-media", "media-flash", "drive-harddisk"],
+        DriveKind::Network => &["folder-remote", "network-workgroup", "drive-harddisk"],
+        DriveKind::Optical => &["media-optical", "drive-optical", "drive-harddisk"],
+        _ => &["drive-harddisk", "computer"],
     }
 }
 

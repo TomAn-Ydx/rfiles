@@ -11,6 +11,7 @@ mod conflict_dialog;
 mod ctx_menu;
 mod cut_marks;
 mod file_drag;
+mod format_dialog;
 mod disk_usage;
 mod fluent_menu;
 mod flyout;
@@ -46,6 +47,7 @@ mod quick_search;
 mod recycle_view;
 mod theme;
 mod workspace;
+mod window_icon;
 mod sys;
 mod search_filters;
 

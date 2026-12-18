@@ -183,11 +183,13 @@ impl ImageCache {
         });
     }
 
-    /// Small shell icon for a row. Generic types are cached per extension, folders once.
+    /// Small shell icon for a row. Generic types are cached per extension; folders per folder,
+    /// since a `.directory` file or a well-known place gives each one a picture of its own.
     pub fn icon(&mut self, dir: &Path, e: &Entry, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
-        let unique = !e.is_dir() && has_unique_icon(&e.ext);
+        // folders are as numerous as launchers, so theirs go in the LRU too
+        let unique = e.is_dir() || has_unique_icon(&e.ext);
         let key = if e.is_dir() {
-            key_of(&[&"dir", &ICON_PX])
+            key_of(&[&"dir", &dir, &&*e.name, &ICON_PX])
         } else if unique {
             key_of(&[&"path", &dir, &&*e.name, &ICON_PX])
         } else {
@@ -195,7 +197,31 @@ impl ImageCache {
         };
         let path = dir.join(&*e.name);
         // Per-file icons (exe/lnk/…) are unbounded in number: keep them in the LRU too.
-        let r = self.lookup(key, || Request { key, path, size: ICON_PX, kind: Kind::Icon }, unique);
+        let r = self.lookup(key, || Request { key, path, size: ICON_PX, kind: Kind::Icon, theme: Vec::new() }, unique);
+        self.evict_over_budget();
+        self.release_evicted(cx);
+        r
+    }
+
+    /// An icon from the desktop's icon theme, by name — the very picture a row of the file list
+    /// gets for a folder. Used where the app has no file to ask about: the tab strip, the window
+    /// and the taskbar icon. `names`, most specific first.
+    pub fn theme_icon(&mut self, names: &[&'static str], px: u32, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
+        let owned: Vec<String> = names.iter().map(|n| (*n).to_string()).collect();
+        self.theme_icon_named(&owned, px, cx)
+    }
+
+    /// The same, for names worked out at run time — a pinned folder's own `.directory` entry,
+    /// or the kind of place it is. Resolved once when the pin was loaded, so no file is read
+    /// while the sidebar is being drawn.
+    pub fn theme_icon_named(&mut self, names: &[String], px: u32, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
+        let key = key_of(&[&"theme", &names.join(","), &px]);
+        // not LRU-tracked: a sidebar's worth, and they change with the location
+        let r = self.lookup(
+            key,
+            || Request { key, path: std::path::PathBuf::new(), size: px, kind: Kind::ThemeIcon, theme: names.to_vec() },
+            false,
+        );
         self.evict_over_budget();
         self.release_evicted(cx);
         r
@@ -208,7 +234,7 @@ impl ImageCache {
     pub fn shell_icon(&mut self, parsing: &str, px: u32, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
         let key = key_of(&[&"shell", &parsing, &px]);
         let path = std::path::PathBuf::from(parsing);
-        let r = self.lookup(key, || Request { key, path, size: px, kind: Kind::Thumbnail }, true);
+        let r = self.lookup(key, || Request { key, path, size: px, kind: Kind::Thumbnail, theme: Vec::new() }, true);
         self.evict_over_budget();
         self.release_evicted(cx);
         r
@@ -216,11 +242,12 @@ impl ImageCache {
 
     pub fn thumbnail(&mut self, dir: &Path, e: &Entry, size: u32, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
         let wants_thumb = crate::icons::has_thumbnail(e);
-        let per_file = wants_thumb || (!e.is_dir() && has_unique_icon(&e.ext));
+        // a folder's picture is its own now, so it is tracked and evicted like any other
+        let per_file = wants_thumb || e.is_dir() || has_unique_icon(&e.ext);
         let key = if per_file {
             key_of(&[&"thumb", &dir, &&*e.name, &e.modified_ms, &size])
         } else if e.is_dir() {
-            key_of(&[&"dirL", &size])
+            key_of(&[&"dirL", &dir, &&*e.name, &size])
         } else {
             key_of(&[&"extL", &&*e.ext, &size])
         };
@@ -228,7 +255,7 @@ impl ImageCache {
         let kind = if wants_thumb { Kind::Thumbnail } else { Kind::Icon };
         // every per-file picture (an exe's or a shortcut's icon too) is in the LRU, or browsing
         // folders of programs would keep them all until the app closes
-        let r = self.lookup(key, || Request { key, path, size, kind }, per_file);
+        let r = self.lookup(key, || Request { key, path, size, kind, theme: Vec::new() }, per_file);
         self.evict_over_budget();
         self.release_evicted(cx);
         r

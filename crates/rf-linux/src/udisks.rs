@@ -377,6 +377,17 @@ pub fn can_eject(root: &Path) -> bool {
     volumes().ok().and_then(|all| at(&all, root).ok()).is_some_and(|v| v.removable || v.optical || v.loop_dev)
 }
 
+/// Unmounts every file system on `device` (formatting needs the partition free). Locked
+/// (encrypted) volumes are left as they are — the caller refuses those.
+pub fn unmount_device(device: &Path) -> anyhow::Result<()> {
+    let all = volumes()?;
+    let c = conn()?;
+    for v in all.iter().filter(|v| v.device == device) {
+        unmount_volume(&c, v)?;
+    }
+    Ok(())
+}
+
 /// Unmounts the file system at `root` (the drive stays connected; it can be mounted again).
 pub fn unmount(root: &Path) -> anyhow::Result<()> {
     let all = volumes()?;

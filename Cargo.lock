@@ -2982,8 +2982,6 @@ dependencies = [
 [[package]]
 name = "gpui-pre-linux"
 version = "0.3.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79cac5cbd3485c1e3db8eafd5dc69019188f5cb0a39846946af772efa386f624"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -6671,12 +6669,14 @@ dependencies = [
  "env_logger",
  "futures",
  "gpui-kit",
+ "gpui-pre-linux",
  "image",
  "libc",
  "log",
  "mail-parser",
  "parking_lot",
  "raw-window-handle",
+ "resvg 0.46.0",
  "rf-archive",
  "rf-core",
  "rf-linux",

@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Icon, h_flex, v_flex};
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -15,7 +16,7 @@ use crate::fluent_menu::{self, Item, Menu, MenuIcon};
 use crate::select_box::{Choice, select_box};
 use crate::i18n::Lang;
 use crate::settings::{
-    self, AnimPref, BackdropPref, ClickPref, DefaultView, DeletePref, IdePref, Settings, StartupPref, ThemePref,
+    self, AnimPref, BackdropPref, ClickPref, DefaultView, DeletePref, IdePref, ScrollSpeed, Settings, StartupPref, ThemePref,
 };
 use crate::t;
 use crate::look::config::LookSettings;
@@ -52,19 +53,35 @@ const PAGES: [(Page, L, &str); 10] = [
 struct Ui {
     page: Page,
     open: HashSet<&'static str>,
+    /// Vertical scroll handle for the settings page.
+    scroll: ScrollHandle,
+    /// The search text shown last (the page scroll goes back to the top when it changes).
+    query: String,
     /// The date pattern field (made on first show; it needs a window), and the pattern it last
     /// saved, to tell a change made elsewhere (an import) from the user's typing.
     date_input: Option<(Entity<InputState>, String)>,
     /// The search box above the pages (made at the first draw: it needs a window).
     search: Option<Entity<gpui_kit::component::input::InputState>>,
+    /// While above zero the next renders hand the keys to the search box: set when Settings
+    /// opens, so typing right away works without clicking the box first.
+    grace: u8,
+    /// The setting a search result jumped to: highlighted on its page until you leave it.
+    flash: Option<(Page, String)>,
+    /// The jump has not scrolled its card into view yet.
+    flash_pending: bool,
 }
 impl Global for Ui {}
 
 fn ui(cx: &mut App) -> &mut Ui {
     if !cx.has_global::<Ui>() {
-        cx.set_global(Ui { page: Page::General, open: HashSet::new(), date_input: None, search: None });
+        cx.set_global(Ui { page: Page::General, open: HashSet::new(), scroll: ScrollHandle::new(), query: String::new(), date_input: None, search: None, grace: 0, flash: None, flash_pending: false });
     }
     cx.global_mut::<Ui>()
+}
+
+/// Settings has been (re)opened: the search box gets a few renders of focus.
+pub fn opened(cx: &mut App) {
+    ui(cx).grace = 3;
 }
 
 /// A setting found while every page is built for the search: its texts and where it is.
@@ -81,6 +98,90 @@ thread_local! {
     /// Some while the pages are being built to list their settings (see [`collect`]).
     static COLLECT: std::cell::RefCell<Option<Vec<Found>>> = const { std::cell::RefCell::new(None) };
     static COLLECT_AT: std::cell::Cell<(Page, Option<&'static str>)> = const { std::cell::Cell::new((Page::General, None)) };
+    /// The setting a search jump highlights, while its page is built (see [`Ui::flash`]).
+    static FLASH: std::cell::RefCell<Option<(Page, String)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// `title` is the setting the last search jump landed on, and its page is being built.
+fn flashing(title: &str) -> bool {
+    FLASH.with(|f| {
+        f.borrow().as_ref().is_some_and(|(pg, t)| t == title && COLLECT_AT.with(|a| a.get().0) == *pg)
+    })
+}
+
+/// A 1:1 lowercase, so positions in the text and in a word stay aligned.
+fn lc1(c: char) -> char {
+    c.to_lowercase().next().unwrap_or(c)
+}
+
+/// Splits `text` into runs around the query's words (case-insensitive); `true` = matched.
+fn runs(text: &str, words: &[Vec<char>]) -> Vec<(String, bool)> {
+    let hay: Vec<char> = text.chars().map(lc1).collect();
+    let mut hit = vec![false; hay.len()];
+    for w in words {
+        if w.is_empty() || w.len() > hay.len() {
+            continue;
+        }
+        for i in 0..=(hay.len() - w.len()) {
+            if hay[i..i + w.len()] == w[..] {
+                for h in &mut hit[i..i + w.len()] {
+                    *h = true;
+                }
+            }
+        }
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut out: Vec<(String, bool)> = Vec::new();
+    for (i, &h) in hit.iter().enumerate() {
+        if out.last().is_none_or(|(_, last)| *last != h) {
+            out.push((String::new(), h));
+        }
+        out.last_mut().unwrap().0.push(chars[i]);
+    }
+    // a run of whitespace belongs to the run before it, so the flex row never collapses it
+    let mut merged: Vec<(String, bool)> = Vec::new();
+    for (s, h) in out {
+        match merged.last_mut() {
+            Some(last) if s.trim().is_empty() => last.0.push_str(&s),
+            _ => merged.push((s, h)),
+        }
+    }
+    merged
+}
+
+/// `text` with the query's words in the accent colour.
+fn highlighted(text: &str, words: &[Vec<char>], p: &Palette, color: Hsla) -> Div {
+    let mut d = div().flex().flex_wrap();
+    for (run, hit) in runs(text, words) {
+        d = d.child(
+            div()
+                .text_color(if hit { p.accent } else { color })
+                .when(hit, |x| x.font_weight(FontWeight::SEMIBOLD))
+                .child(run),
+        );
+    }
+    d
+}
+
+/// A one-pixel probe at the top of a flashed card: on the first prepaint after a jump it
+/// scrolls that card into view, once (the guard keeps it from fighting later scrolling).
+fn flash_probe() -> AnyElement {
+    canvas(
+        |bounds, _, cx| {
+            let u = cx.global_mut::<Ui>();
+            if u.flash_pending {
+                u.flash_pending = false;
+                let o = u.scroll.bounds().top() - bounds.origin.y + px(24.);
+                u.scroll.set_offset(Point::new(px(0.), if o > px(0.) { px(0.) } else { o }));
+            }
+        },
+        |_, (), _, _| {},
+    )
+    .absolute()
+    .top(px(0.))
+    .left(px(0.))
+    .size(px(1.))
+    .into_any_element()
 }
 
 fn collecting() -> bool {
@@ -122,6 +223,8 @@ fn collect(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<
 }
 
 fn build_page(page: Page, p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
+    // (the builders read the page from COLLECT_AT to know what they are on)
+    COLLECT_AT.with(|a| a.set((page, a.get().1)));
     match page {
         Page::General => general(p, s, window, cx),
         Page::Appearance => appearance(p, s, cx),
@@ -137,7 +240,10 @@ fn build_page(page: Page, p: &Palette, s: &Settings, window: &mut Window, cx: &m
 }
 
 pub fn open_page(page: Page, cx: &mut App) {
-    ui(cx).page = page;
+    let ui = ui(cx);
+    ui.page = page;
+    // a tab shows from its top
+    ui.scroll.set_offset(Point::default());
 }
 
 // ---------------------------------------------------------------- controls
@@ -182,6 +288,107 @@ fn dropdown<T: Copy + PartialEq + 'static>(id: &'static str, p: &Palette, curren
     })
 }
 
+/// The speed knob while it is dragged along the track.
+struct SpeedKnob;
+/// Nothing follows the knob in the hand: the track shows where it lands.
+struct SpeedGhost;
+
+impl Render for SpeedGhost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+/// The word for one speed, beside the adjuster.
+fn speed_name(speed: ScrollSpeed) -> &'static str {
+    match speed {
+        ScrollSpeed::Slow => t!("Slow"),
+        ScrollSpeed::Normal => t!("Default"),
+        ScrollSpeed::Fast => t!("Fast"),
+        ScrollSpeed::Faster => t!("Faster"),
+    }
+}
+
+/// Settings → Scrolling → "Scrolling speed": one stop per speed on a horizontal track, with the
+/// speed's name beside it. Click a spot to jump to its stop, or drag the knob along.
+fn speed_adjuster(p: &Palette, current: ScrollSpeed) -> AnyElement {
+    const TRACK: f32 = 190.;
+    const KNOB: f32 = 18.;
+    let stops = ScrollSpeed::ALL;
+    let n = stops.len();
+    let last = (n - 1).max(1) as f32;
+    let ix = stops.iter().position(|s| *s == current).unwrap_or(1);
+    // the room the knob's centre has between the first and the last stop
+    let travel = TRACK - KNOB;
+    let knob_left = ix as f32 / last * travel;
+    // The stop a position `x` pixels into the track stands for (the knob's centre follows it).
+    let at = move |x: f32| ((x - KNOB / 2.).clamp(0., travel) / travel * last).round() as usize;
+
+    // One click target per stop, each as wide as the room its knob has: the first and the last
+    // reach halfway to their neighbour, the ones between take a whole step each.
+    let mut hits = h_flex().absolute().inset_0();
+    for i in 0..n {
+        let speed = stops[i];
+        hits = hits.child(
+            div()
+                .id(("scroll-speed-stop", i))
+                .flex_grow(if i == 0 || i == n - 1 { 0.5 } else { 1.0 })
+                .h_full()
+                .cursor_pointer()
+                .on_click(move |_, _, cx| settings::update(cx, |s| s.scroll_speed = speed)),
+        );
+    }
+
+    let track = div()
+        .id("scroll-speed-track")
+        .relative()
+        .w(px(TRACK))
+        .h(px(24.))
+        // the rail, filled up to the knob
+        .child(
+            div()
+                .absolute()
+                .left(px(KNOB / 2.))
+                .right(px(KNOB / 2.))
+                .top(px(10.))
+                .h(px(4.))
+                .rounded_full()
+                .bg(p.pressed)
+                .child(div().h_full().rounded_full().bg(p.accent).w(px(knob_left))),
+        )
+        .child(hits)
+        .child(
+            div()
+                .id("scroll-speed-knob")
+                .absolute()
+                .top(px(3.))
+                .left(px(knob_left))
+                .size(px(KNOB))
+                .rounded_full()
+                .bg(p.card_bg)
+                .border_1()
+                .border_color(p.border)
+                .cursor_pointer()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_drag(SpeedKnob, |_, _, _, cx| cx.new(|_| SpeedGhost))
+                .child(div().m(px(4.)).size(px(8.)).rounded_full().bg(p.accent)),
+        )
+        .on_drag_move::<SpeedKnob>(move |ev: &DragMoveEvent<SpeedKnob>, _, cx| {
+            let at = at(f32::from(ev.event.position.x) - f32::from(ev.bounds.origin.x));
+            let speed = stops[at.min(n - 1)];
+            if speed != current {
+                settings::update(cx, |s| s.scroll_speed = speed);
+            }
+        });
+
+    h_flex()
+        .gap_3()
+        .items_center()
+        .child(track)
+        .child(div().w(px(52.)).flex().justify_end().text_sm().text_color(p.text_secondary).child(speed_name(current)))
+        .into_any_element()
+}
+
 fn button(id: impl Into<ElementId>, p: &Palette, label: impl Into<SharedString>, run: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
     div()
         .id(id)
@@ -219,13 +426,18 @@ fn dotted(p: &Palette, icon: L, size: f32, color: Hsla, dot: bool) -> AnyElement
 
 fn card_body_with(p: &Palette, icon: AnyElement, title: SharedString, desc: Option<SharedString>, control: Option<AnyElement>) -> Div {
     note_setting(&title, desc.as_deref());
-    h_flex()
+    let hi = flashing(&title);
+    let mut d = h_flex()
         .min_h(px(64.))
         .px_4()
         .py_3()
         .gap_4()
-        .items_center()
-        .child(icon)
+        .items_center();
+    // the setting a search jump landed on: tinted, with a probe that scrolls it into view
+    if hi {
+        d = d.bg(p.accent.opacity(0.1)).child(flash_probe());
+    }
+    d.child(icon)
         .child(
             v_flex()
                 .flex_1()
@@ -285,14 +497,18 @@ fn expander(key: &'static str, p: &Palette, icon: L, title: &str, desc: Option<&
 /// A child row inside an expander (no icon, indented like Files).
 fn sub(p: &Palette, title: &str, desc: Option<&str>, control: AnyElement) -> AnyElement {
     note_setting(title, desc);
-    h_flex()
+    let hi = flashing(title);
+    let mut d = h_flex()
         .min_h(px(48.))
         .pl(px(56.))
         .pr_4()
         .py_2()
         .gap_4()
-        .items_center()
-        .child(
+        .items_center();
+    if hi {
+        d = d.bg(p.accent.opacity(0.1)).child(flash_probe());
+    }
+    d.child(
             v_flex()
                 .flex_1()
                 .min_w_0()
@@ -327,6 +543,13 @@ fn link_row(p: &Palette, id: &'static str, icon: L, title: &str, desc: Option<&s
 pub fn render(p: &Palette, window: &mut Window, cx: &mut App) -> AnyElement {
     use gpui_kit::component::input::{Input, InputState};
     let page = ui(cx).page;
+    // a jump's tint belongs to one page; leaving it ends it
+    if ui(cx).flash.as_ref().is_some_and(|(pg, _)| *pg != page) {
+        ui(cx).flash = None;
+        ui(cx).flash_pending = false;
+    }
+    FLASH.with(|f| *f.borrow_mut() = ui(cx).flash.clone());
+    let scroll = ui(cx).scroll.clone();
     let s = cx.global::<Settings>().clone();
     let search = match ui(cx).search.clone() {
         Some(e) => e,
@@ -335,10 +558,21 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App) -> AnyElement {
             // typing redraws the page (the box is not part of a view of its own)
             cx.observe(&e, |_, cx| cx.refresh_windows()).detach();
             ui(cx).search = Some(e.clone());
+            ui(cx).grace = 3;
             e
         }
     };
     let query = search.read(cx).value().trim().to_string();
+    // Typing right after opening Settings went nowhere until the box was clicked first; a short
+    // grace period after (re)opening hands the keys to it.
+    if ui(cx).grace > 0 && query.is_empty() {
+        search.update(cx, |s, cx| s.focus(window, cx));
+        ui(cx).grace -= 1;
+    }
+    if ui(cx).query != query {
+        ui(cx).query = query.clone();
+        scroll.set_offset(Point::default());
+    }
     let mut nav = v_flex()
         .w(px(232.))
         .flex_shrink_0()
@@ -382,7 +616,9 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App) -> AnyElement {
                     let search = search.clone();
                     move |_, window, cx| {
                         open_page(pg, cx);
-                        // (a page picked by hand ends the search)
+                        // (a page picked by hand ends the search and its jump tint)
+                        ui(cx).flash = None;
+                        ui(cx).flash_pending = false;
                         search.update(cx, |s, cx| s.set_value("", window, cx));
                         window.refresh();
                     }
@@ -393,6 +629,7 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App) -> AnyElement {
         (PAGES.iter().find(|x| x.0 == page).map(|x| crate::i18n::t(x.2)).unwrap_or_default(), build_page(page, p, &s, window, cx))
     } else {
         let found = matching(collect(p, &s, window, cx), &query);
+        let words: Vec<Vec<char>> = query.split_whitespace().map(|w| w.chars().map(lc1).collect()).collect();
         let mut rows: Vec<AnyElement> = Vec::new();
         if found.is_empty() {
             rows.push(div().py_4().text_sm().text_color(p.text_secondary).child(t!("No setting matches")).into_any_element());
@@ -401,12 +638,16 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App) -> AnyElement {
             let (pg, key) = (f.page, f.expander);
             let page_label = PAGES.iter().find(|x| x.0 == pg).map(|x| crate::i18n::t(x.2)).unwrap_or_default();
             let search = search.clone();
+            let title = f.title.clone();
             rows.push(
                 shell(p)
                     .id(("set-found", i))
                     .cursor_pointer()
                     .hover(|s| s.bg(p.pressed))
                     .on_click(move |_, window, cx| {
+                        // the setting keeps a tint on its page until the user leaves that page
+                        ui(cx).flash = Some((pg, title.clone()));
+                        ui(cx).flash_pending = true;
                         open_page(pg, cx);
                         if let Some(k) = key {
                             ui(cx).open.insert(k);
@@ -426,8 +667,8 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App) -> AnyElement {
                                     .flex_1()
                                     .min_w_0()
                                     .gap_0p5()
-                                    .child(div().text_sm().child(f.title))
-                                    .children(f.desc.map(|d| div().text_xs().text_color(p.text_secondary).child(d))),
+                                    .child(highlighted(&f.title, &words, p, p.text).text_sm())
+                                    .children(f.desc.as_ref().map(|d| highlighted(d, &words, p, p.text_secondary).text_xs())),
                             )
                             .child(div().flex_shrink_0().text_xs().text_color(p.text_secondary).child(page_label))
                             .child(Icon::new(L::ChevronRight).size(px(14.)).flex_shrink_0().text_color(p.text_secondary)),
@@ -441,17 +682,46 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App) -> AnyElement {
         .size_full()
         .child(nav)
         .child(
-            div().id("settings-page").flex_1().min_w_0().h_full().overflow_y_scroll().child(
-                v_flex()
-                    .w_full()
-                    .max_w(px(980.))
-                    .px_6()
-                    .pt_5()
-                    .pb_8()
-                    .gap_2()
-                    .child(div().pb_2().text_xl().font_weight(FontWeight::SEMIBOLD).child(title))
-                    .children(body),
-            ),
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                // the page heading stays put while the page scrolls under it
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .w_full()
+                        .max_w(px(980.))
+                        .px_6()
+                        .pt_5()
+                        .pb_2()
+                        .text_xl()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                )
+                .child(
+                    div().flex_1().min_h_0().relative().child(
+                        div()
+                            .id("settings-page")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&scroll)
+                            .child(
+                                v_flex()
+                                    .w_full()
+                                    .max_w(px(980.))
+                                    .px_6()
+                                    .pt_2()
+                                    .pb_8()
+                                    .gap_2()
+                                    .children(body),
+                            ),
+                    )
+                    // vertical scrollbar, painted over the content like the file list (a sibling,
+                    // not a child of the scrolled box: inside it would be shifted with the content
+                    // and counted in the scroll height)
+                    .child(Scrollbar::vertical(&scroll).id("settings-scrollbar").mode(ScrollbarMode::Always)),
+                ),
         )
         .into_any_element()
 }
@@ -745,20 +1015,58 @@ fn general(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<
         None,
         move || {
             type Set = fn(&mut Settings, bool);
-            let rows: [(&str, bool, Set); 8] = [
-                (t!("Open in new tab"), m.open_in_new_tab, |s, v| s.menu.open_in_new_tab = v),
-                (t!("Open in new window"), m.open_in_new_window, |s, v| s.menu.open_in_new_window = v),
-                (t!("Copy item path"), m.copy_path, |s, v| s.menu.copy_path = v),
-                (t!("Pin to sidebar"), m.pin, |s, v| s.menu.pin = v),
-                (t!("Compress / Extract"), m.compress, |s, v| s.menu.compress = v),
-                (t!("Tags"), m.tags, |s, v| s.menu.tags = v),
-                (t!("Add to shelf"), m.shelf, |s, v| s.menu.shelf = v),
-                (t!("Open in terminal"), m.terminal, |s, v| s.menu.terminal = v),
-            ];
-            rows.into_iter()
-                .enumerate()
-                .map(|(i, (label, on, set))| sub(&pp, label, None, switch(("ctx-sw", i), &pp, on, move |_, cx| settings::update(cx, |s| set(s, !on)))))
-                .collect()
+            let mut rows: Vec<AnyElement> = Vec::new();
+            let mut ix = 0usize;
+            let mut cap = |rows: &mut Vec<AnyElement>, label: SharedString| {
+                rows.push(div().pt_2().text_xs().text_color(pp.text_secondary).child(label).into_any_element())
+            };
+            let mut row = |rows: &mut Vec<AnyElement>, label: &str, on: bool, set: Set| {
+                rows.push(sub(&pp, label, None, switch(("ctx-sw", ix), &pp, on, move |_, cx| settings::update(cx, |s| set(s, !on)))));
+                ix += 1;
+            };
+            cap(&mut rows, t!("Filing").into());
+            row(&mut rows, t!("Open in new tab"), m.open_in_new_tab, |s, v| s.menu.open_in_new_tab = v);
+            row(&mut rows, t!("Open in new window"), m.open_in_new_window, |s, v| s.menu.open_in_new_window = v);
+            row(&mut rows, t!("Open in other pane"), m.other_pane, |s, v| s.menu.other_pane = v);
+            row(&mut rows, t!("Mount (disk images)"), m.mount, |s, v| s.menu.mount = v);
+            row(&mut rows, t!("Create link"), m.create_link, |s, v| s.menu.create_link = v);
+            row(&mut rows, t!("Paste as link"), m.paste_link, |s, v| s.menu.paste_link = v);
+            row(&mut rows, t!("Duplicate"), m.duplicate, |s, v| s.menu.duplicate = v);
+            row(&mut rows, t!("New folder with selection"), m.new_folder_with_selection, |s, v| s.menu.new_folder_with_selection = v);
+            cap(&mut rows, t!("Folders").into());
+            row(&mut rows, t!("Pin to sidebar"), m.pin, |s, v| s.menu.pin = v);
+            row(&mut rows, t!("Show disk usage"), m.disk_usage, |s, v| s.menu.disk_usage = v);
+            row(&mut rows, t!("Add / edit alias"), m.alias, |s, v| s.menu.alias = v);
+            row(&mut rows, t!("Leave out of the search index"), m.index_excluded, |s, v| s.menu.index_excluded = v);
+            row(&mut rows, t!("Open in terminal"), m.terminal, |s, v| s.menu.terminal = v);
+            cap(&mut rows, t!("Selection").into());
+            row(&mut rows, t!("Copy item path"), m.copy_path, |s, v| s.menu.copy_path = v);
+            row(&mut rows, t!("Open file location"), m.open_file_location, |s, v| s.menu.open_file_location = v);
+            row(&mut rows, t!("Compress / Extract"), m.compress, |s, v| s.menu.compress = v);
+            row(&mut rows, t!("Tags"), m.tags, |s, v| s.menu.tags = v);
+            row(&mut rows, t!("Add to shelf"), m.shelf, |s, v| s.menu.shelf = v);
+            row(&mut rows, t!("Change case"), m.change_case, |s, v| s.menu.change_case = v);
+            row(&mut rows, t!("Select the same type"), m.select_same_type, |s, v| s.menu.select_same_type = v);
+            row(&mut rows, t!("Bulk rename…"), m.bulk_rename, |s, v| s.menu.bulk_rename = v);
+            row(&mut rows, t!("Rotate left / right"), m.rotate, |s, v| s.menu.rotate = v);
+            row(&mut rows, t!("Set as desktop background"), m.wallpaper, |s, v| s.menu.wallpaper = v);
+            row(&mut rows, t!("Install font"), m.font, |s, v| s.menu.font = v);
+            cap(&mut rows, t!("Shell extensions").into());
+            row(&mut rows, t!("Open with"), m.open_with, |s, v| s.menu.open_with = v);
+            row(&mut rows, t!("Actions"), m.actions, |s, v| s.menu.actions = v);
+            row(&mut rows, t!("List under \"Show more options\""), m.shell_submenu, |s, v| s.menu.shell_submenu = v);
+            cap(&mut rows, t!("Background menu").into());
+            row(&mut rows, t!("Layout"), m.layout_menu, |s, v| s.menu.layout_menu = v);
+            row(&mut rows, t!("Sort"), m.sort_menu, |s, v| s.menu.sort_menu = v);
+            row(&mut rows, t!("Group by"), m.group_menu, |s, v| s.menu.group_menu = v);
+            row(&mut rows, t!("Show hidden items"), m.show_hidden, |s, v| s.menu.show_hidden = v);
+            row(&mut rows, t!("Run command here…"), m.run_command, |s, v| s.menu.run_command = v);
+            row(&mut rows, t!("Git"), m.git, |s, v| s.menu.git = v);
+            cap(&mut rows, t!("Drives").into());
+            row(&mut rows, t!("Eject"), m.eject, |s, v| s.menu.eject = v);
+            row(&mut rows, t!("Unmount"), m.unmount, |s, v| s.menu.unmount = v);
+            row(&mut rows, t!("Disk tools (Disks, GParted…)"), m.disk_tools, |s, v| s.menu.disk_tools = v);
+            rows
         },
         cx,
     ));
@@ -767,6 +1075,13 @@ fn general(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<
 
     v.push(section(p, t!("Scrolling")));
     v.push(card(p, L::ChevronsUpDown, t!("Smooth scrolling"), None, sw("smooth", p, s.smooth_scroll, |s, v| s.smooth_scroll = v)));
+    v.push(card(
+        p,
+        L::Gauge,
+        t!("Scrolling speed"),
+        Some(t!("How far one turn of the wheel moves the lists, previews and menus.")),
+        speed_adjuster(p, s.scroll_speed),
+    ));
     v.extend(quick_search_cards(p, s));
     v
 }
@@ -851,8 +1166,9 @@ fn action_dialog(existing: Option<rf_linux::servicemenus::OwnAction>, window: &m
             label: t!("For").into(),
             options: vec![t!("All").into(), t!("Files").into(), t!("Folders").into(), t!("Images").into(), t!("Media").into()],
             selected: applies_ix.clone(),
+            on_change: None,
         },
-        crate::prompt::Choice { label: t!("Items").into(), options: vec![t!("Any").into(), t!("One").into(), t!("Two").into()], selected: count_ix.clone() },
+        crate::prompt::Choice { label: t!("Items").into(), options: vec![t!("Any").into(), t!("One").into(), t!("Two").into()], selected: count_ix.clone(), on_change: None },
     ];
     let title = if existing.is_some() { t!("Edit action") } else { t!("Add action") };
     let name0 = existing.as_ref().map(|a| a.name.clone()).unwrap_or_default();
@@ -966,6 +1282,20 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             t!("Show scrollbar"),
             Some(t!("On the right of the Details and Grid lists. Drag it, or click a spot to jump there.")),
             sw("scrollbar", p, s.show_scrollbar, |s, v| s.show_scrollbar = v),
+        ),
+        card(
+            p,
+            L::Folder,
+            t!("Desktop icons"),
+            Some(t!("Tabs, the window and the taskbar use the desktop's own icons — the same pictures the file list draws. Off: rfiles' own symbols.")),
+            sw("desktop_icons", p, s.desktop_icons, |s, v| s.desktop_icons = v),
+        ),
+        card(
+            p,
+            L::PanelLeft,
+            t!("Desktop icons in the side panel"),
+            Some(t!("The left bar's pins, drives and the trash use the desktop's own pictures. Tags keep rfiles' symbol, since theirs is coloured by the tag.")),
+            sw("sidebar_desktop_icons", p, s.sidebar_desktop_icons, |s, v| s.sidebar_desktop_icons = v),
         ),
     ];
     // tint swatches
@@ -1317,6 +1647,22 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     ));
     v.push(card(
         p,
+        L::Eraser,
+        t!("Disk format"),
+        Some(t!("Which drives get a \"Format…\" entry in their right-click menu")),
+        dropdown(
+            "disk-format",
+            p,
+            s.disk_format,
+            vec![
+                (crate::settings::DiskFormat::Disabled, t!("Disabled").into()),
+                (crate::settings::DiskFormat::UsbOnly, t!("USB storage only").into()),
+            ],
+            |s, v| s.disk_format = v,
+        ),
+    ));
+    v.push(card(
+        p,
         L::Network,
         t!("Show network folders by their address"),
         Some(t!("smb://server/share in the address bar, instead of where it is mounted (/run/user/…)")),
@@ -1625,6 +1971,9 @@ fn tags(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
                 })),
         );
     }
+    // the same switch as Settings → Appearance → "Sidebar sections" → Tags: one setting, two
+    // places to reach it
+    let in_sidebar = !cx.global::<Settings>().sidebar_hidden.iter().any(|h| h == "tags");
     vec![
         shell(p)
             .child(card_body(
@@ -1637,6 +1986,13 @@ fn tags(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
             .child(div().h(px(1.)).bg(p.divider))
             .child(list)
             .into_any_element(),
+        card(
+            p,
+            L::PanelLeft,
+            t!("Tags in the sidebar"),
+            Some(t!("The Tags section on the left bar, listing your tags.")),
+            sw("tags-sidebar", p, in_sidebar, |s, v| show_section(s, "tags", v)),
+        ),
     ]
 }
 
@@ -2413,7 +2769,22 @@ fn index_exclusions(p: &Palette, s: &Settings) -> AnyElement {
 
 #[cfg(test)]
 mod search_tests {
-    use super::{Found, Page, matching};
+    use super::{Found, Page, lc1, matching, runs};
+
+    #[test]
+    fn runs_split_the_matched_words() {
+        let w = |s: &str| s.split_whitespace().map(|x| x.chars().map(lc1).collect()).collect::<Vec<_>>();
+        // a prefix match, and the rest of the text plain
+        assert_eq!(runs("Scrolling speed", &w("scroll")), vec![("Scroll".into(), true), ("ing speed".into(), false)]);
+        // two words of the query, one of them inside a longer word
+        assert_eq!(
+            runs("Show scrollbar", &w("show scroll")),
+            vec![("Show ".into(), true), ("scroll".into(), true), ("bar".into(), false)]
+        );
+        // no match: one plain run; the Turkish İ folds like matching() does
+        assert_eq!(runs("Scrolling speed", &w("icon")), vec![("Scrolling speed".into(), false)]);
+        assert_eq!(runs("İlerleme", &w("ilerleme")), vec![("İlerleme".into(), true)]);
+    }
 
     #[test]
     fn settings_are_found_by_every_word_of_the_query() {

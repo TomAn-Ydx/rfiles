@@ -105,13 +105,59 @@ pub enum AnimPref {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum BackdropPref {
-    /// Default, like Explorer: a quiet desktop tint.
-    #[default]
+    /// Like Explorer: a quiet desktop tint.
     Mica,
     /// Files' default: a more colorful variant of Mica.
     MicaAlt,
     Acrylic,
+    /// Plain window colour, nothing shows through. The default: a window is readable
+    /// before anyone has made a choice; translucency is something the user asks for.
+    #[default]
     Solid,
+}
+
+/// Settings → Files and folders → "Disk format": whose drives get a "Format…" entry in their
+/// context menu. Formatting erases a device, so it stays off until the user asks for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum DiskFormat {
+    /// No "Format…" entry anywhere.
+    #[default]
+    Disabled,
+    /// USB sticks, SD cards and other removable storage.
+    UsbOnly,
+}
+
+/// Settings → Scrolling → "Scrolling speed": how far one turn of the wheel (or one swipe on a
+/// touchpad) moves the lists. The adjuster has one stop per variant; `Normal` is what the system
+/// does without us.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ScrollSpeed {
+    /// A little less than usual.
+    Slow,
+    /// What the system does.
+    #[default]
+    Normal,
+    /// Twice as much.
+    Fast,
+    /// Three times as much.
+    Faster,
+}
+
+impl ScrollSpeed {
+    /// The stops of the adjuster, slowest first.
+    pub const ALL: [ScrollSpeed; 4] = [ScrollSpeed::Slow, ScrollSpeed::Normal, ScrollSpeed::Fast, ScrollSpeed::Faster];
+
+    /// The multiplier handed to the platform layer (`1.0` leaves the scroll untouched).
+    pub fn multiplier(self) -> f32 {
+        match self {
+            ScrollSpeed::Slow => 0.7,
+            ScrollSpeed::Normal => 1.0,
+            ScrollSpeed::Fast => 2.0,
+            ScrollSpeed::Faster => 3.0,
+        }
+    }
 }
 
 /// Hızlı Bakış penceresinin arka planı.
@@ -177,6 +223,57 @@ pub struct MenuPrefs {
     pub terminal: bool,
     /// Shell extensions under "Show more options" (off = listed at the bottom of the menu).
     pub shell_submenu: bool,
+    // The rest of the menu, one switch each (Settings → General → Context menu). All on.
+    /// "Open in other pane", "Copy/Move to other pane" (dual pane only)
+    pub other_pane: bool,
+    /// "Mount" for a disk image
+    pub mount: bool,
+    /// "Open file location" for a search result
+    pub open_file_location: bool,
+    /// "Create link" (and "Paste as link" on the background)
+    pub create_link: bool,
+    pub duplicate: bool,
+    pub new_folder_with_selection: bool,
+    /// "Show disk usage" (selection and background)
+    pub disk_usage: bool,
+    /// "Add / edit alias"
+    pub alias: bool,
+    /// "Leave out of the search index"
+    pub index_excluded: bool,
+    /// "Rotate left / right" for images
+    pub rotate: bool,
+    /// "Set as desktop background"
+    pub wallpaper: bool,
+    /// "Install font"
+    pub font: bool,
+    /// "Change case" submenu
+    pub change_case: bool,
+    /// "Select the same type"
+    pub select_same_type: bool,
+    /// "Bulk rename…"
+    pub bulk_rename: bool,
+    /// "Open with" submenu (shell)
+    pub open_with: bool,
+    /// "Actions" submenu (service menus)
+    pub actions: bool,
+    /// Background: "Layout", "Sort", "Group by" submenus
+    pub layout_menu: bool,
+    pub sort_menu: bool,
+    pub group_menu: bool,
+    /// Background: "Paste as link"
+    pub paste_link: bool,
+    /// Background: "Run command here…"
+    pub run_command: bool,
+    /// Background: "Git" submenu
+    pub git: bool,
+    /// Background: "Show hidden items"
+    pub show_hidden: bool,
+    /// Drive menu: "Eject"
+    pub eject: bool,
+    /// Drive menu: "Unmount"
+    pub unmount: bool,
+    /// Drive menu: "Open in Disks / Partition Manager / GParted"
+    pub disk_tools: bool,
 }
 
 impl Default for MenuPrefs {
@@ -191,6 +288,33 @@ impl Default for MenuPrefs {
             shelf: true,
             terminal: true,
             shell_submenu: true,
+            other_pane: true,
+            mount: true,
+            open_file_location: true,
+            create_link: true,
+            duplicate: true,
+            new_folder_with_selection: true,
+            disk_usage: true,
+            alias: true,
+            index_excluded: true,
+            rotate: true,
+            wallpaper: true,
+            font: true,
+            change_case: true,
+            select_same_type: true,
+            bulk_rename: true,
+            open_with: true,
+            actions: true,
+            layout_menu: true,
+            sort_menu: true,
+            group_menu: true,
+            paste_link: true,
+            run_command: true,
+            git: true,
+            show_hidden: true,
+            eject: true,
+            unmount: true,
+            disk_tools: true,
         }
     }
 }
@@ -272,6 +396,8 @@ pub struct Settings {
     /// UI language (`system` follows the Windows UI language).
     pub language: Lang,
     pub default_view: DefaultView,
+    /// Which drives offer "Format…" (Settings → Files and folders → Disk format).
+    pub disk_format: DiskFormat,
     pub show_hidden: bool,
     pub preview_open: bool,
     pub sidebar_open: bool,
@@ -346,6 +472,8 @@ pub struct Settings {
     pub dual_pane_split: f32,
     pub menu: MenuPrefs,
     pub smooth_scroll: bool,
+    /// How far the wheel scrolls (Settings → Scrolling).
+    pub scroll_speed: ScrollSpeed,
 
     // ---- Appearance
     /// A scrollbar over the Details and Grid lists.
@@ -383,6 +511,12 @@ pub struct Settings {
     /// rather than where it is mounted (`/run/user/1000/kio-fuse-…/smb/nas/media`).
     pub address_shows_url: bool,
     pub show_thumbnails: bool,
+    /// Tabs, the window and the taskbar draw the desktop's own icons (the pictures the file list
+    /// uses); off: rfiles' bundled symbols, tinted with the accent.
+    pub desktop_icons: bool,
+    /// The same for the left bar: a pin, a drive or the trash drawn with the desktop's picture.
+    /// Tags keep rfiles' own symbol, since theirs is coloured by the tag.
+    pub sidebar_desktop_icons: bool,
     pub show_checkboxes: bool,
     pub single_click: ClickPref,
     pub open_folders_in_new_tab: bool,
@@ -435,6 +569,12 @@ pub struct Settings {
     pub web_search: WebSearch,
     /// Chrome's and Edge's bookmarks are searched too (read on this PC only).
     pub quick_search_bookmarks: bool,
+
+    /// Keys this build does not know about — written by another build, or by hand. Kept and
+    /// written back out, so a file survives being opened and saved by a build that has not
+    /// heard of them yet (an older rfiles used to drop every setting it did not recognise).
+    #[serde(flatten, default)]
+    extra: toml::map::Map<String, toml::Value>,
 }
 
 impl Default for Settings {
@@ -481,9 +621,11 @@ impl Default for Settings {
             dual_pane_split: 0.5,
             menu: MenuPrefs::default(),
             smooth_scroll: true,
+            scroll_speed: ScrollSpeed::Normal,
+            disk_format: DiskFormat::default(),
             show_scrollbar: true,
             animations: AnimPref::System,
-            backdrop: BackdropPref::Mica,
+            backdrop: BackdropPref::Solid,
             tint: None,
             background_image: None,
             background_opacity: 0.2,
@@ -502,6 +644,8 @@ impl Default for Settings {
             drive_names: DriveNames::Auto,
             address_shows_url: true,
             show_thumbnails: true,
+            desktop_icons: true,
+            sidebar_desktop_icons: true,
             show_checkboxes: false,
             single_click: ClickPref::Never,
             open_folders_in_new_tab: false,
@@ -529,6 +673,7 @@ impl Default for Settings {
             global_shortcut: false,
             web_search: WebSearch::Google,
             quick_search_bookmarks: true,
+            extra: Default::default(),
         }
     }
 }
@@ -584,6 +729,15 @@ pub fn theme_override() -> ThemePref {
         2 => ThemePref::Dark,
         _ => ThemePref::System,
     }
+}
+
+/// Tells the platform layer how far one wheel notch scrolls, so every list, preview and menu
+/// moves together (Settings → Scrolling → "Scrolling speed").
+fn set_scroll_speed(speed: ScrollSpeed) {
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    gpui_linux::set_scroll_speed(speed.multiplier());
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+    let _ = speed;
 }
 
 pub fn path() -> Option<PathBuf> {
@@ -681,6 +835,7 @@ impl Settings {
         crate::background::sync_tray(self.run_in_background);
         rf_core::format::set_date_format(&self.date_pattern, self.relative_dates);
         rf_core::format::set_decimal_sizes(self.decimal_sizes);
+        set_scroll_speed(self.scroll_speed);
         SOLID.store(self.backdrop == BackdropPref::Solid, Ordering::Relaxed);
         ANIM.store(self.animations as u8, Ordering::Relaxed);
         DRIVE_NAMES.store(self.drive_names as u8, Ordering::Relaxed);
@@ -751,6 +906,21 @@ pub fn update(cx: &mut App, f: impl FnOnce(&mut Settings)) {
 
 #[cfg(test)]
 mod tests {
+    /// A key this build has never heard of must survive being read and written back: an older
+    /// rfiles used to drop every setting it did not recognise, which is how a scroll speed chosen
+    /// in one build went missing after another one saved the file.
+    #[test]
+    fn unknown_settings_survive_a_round_trip() {
+        let s = super::Settings::parse_lenient("scroll_speed = \"faster\"\nfrom_the_future = 7\n").unwrap();
+        assert_eq!(s.scroll_speed, super::ScrollSpeed::Faster);
+        let once = toml::to_string(&s).unwrap();
+        assert!(once.contains("from_the_future"), "{once}");
+        // …and through a second build, and a third
+        let twice = toml::to_string(&super::Settings::parse_lenient(&once).unwrap()).unwrap();
+        assert!(twice.contains("from_the_future"), "{twice}");
+        assert!(twice.contains("faster"), "{twice}");
+    }
+
     #[test]
     fn old_date_choices_become_patterns() {
         let load = |text: &str| {

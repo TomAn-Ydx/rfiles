@@ -688,6 +688,9 @@ pub struct FolderView {
     /// Per-ancestor-column scroll handles, and which (dir, highlighted child) we already scrolled to.
     col_scrolls: std::collections::HashMap<PathBuf, UniformListScrollHandle>,
     col_scrolled: HashSet<(PathBuf, String)>,
+    /// File picked by a single press in a static column (while the single-click-open setting
+    /// says no): the column's path child stays highlighted, the picked file gets a mark too.
+    col_pick: std::collections::HashMap<PathBuf, String>,
     _git_task: Option<Task<()>>,
     /// When git status was last asked for, and a later ask waiting (changes coming in fast).
     git_last: Option<Instant>,
@@ -841,6 +844,7 @@ impl FolderView {
             col_key: None,
             col_scrolls: Default::default(),
             col_scrolled: HashSet::new(),
+            col_pick: Default::default(),
             _git_task: None,
             git_last: None,
             git_soon: None,
@@ -900,6 +904,28 @@ impl FolderView {
                     L::Folder
                 }
             }
+        }
+    }
+
+    /// Icon-theme names for the window and taskbar icon: the pictures the file list draws for
+    /// this very location, so the two never disagree. First one the theme has wins, exactly as
+    /// [`rf_linux::xdg_icons`] orders a lookup; the tab strip's Lucide glyph is the fallback.
+    pub fn theme_icon(&self) -> &'static [&'static str] {
+        match self.location() {
+            Location::Home => &["user-home", "folder"],
+            Location::Settings => &["preferences-system", "applications-system"],
+            Location::RecycleBin => &["user-trash", "user-trash-full"],
+            Location::Search { .. } => &["system-search", "edit-find"],
+            Location::Tag(_) => &["tag", "user-bookmarks"],
+            Location::DiskUsage(_) => &["drive-harddisk", "computer"],
+            // the home folder is a house, not a folder — in the tab and on the window too
+            Location::Path(p) if dirs::home_dir().is_some_and(|h| &h == p) => &["user-home", "folder-home"],
+            Location::Path(p) if rf_linux::network::server_root(p).is_some() => &["network-server", "folder-remote"],
+            // the archive itself or a folder inside it (name check only: no disk access here)
+            Location::Path(p) if crate::archive_view::is_browsable_path(p) => &["application-x-archive", "folder"],
+            Location::Path(p) if p.parent().is_none() => &["drive-harddisk", "computer"],
+            // what a folder row is drawn with, and so what the window icon should be
+            Location::Path(_) => &["folder"],
         }
     }
 
@@ -1205,11 +1231,21 @@ impl FolderView {
         let key = (cur.clone(), next_dir.clone());
         if self.col_key.as_ref() != Some(&key) {
             self.col_key = Some(key);
+            // Right-align the strip so the column you are in (and the next one) are on screen.
+            // Not `scroll_to_item`: gpui consumes that request in the next prepaint, where the
+            // strip's overflow axis is not known yet, so it is silently dropped and never
+            // re-issued. Setting the offset directly survives — the prepaint only clamps it.
             let n_cols = ancestors.len() + 1 + usize::from(next_dir.is_some());
-            self.col_scroll.scroll_to_item(n_cols.saturating_sub(1));
+            let content = COL_W * n_cols as f32;
+            let viewport = self.col_scroll.bounds().size.width;
+            let x = if content > viewport { viewport - content } else { Pixels::ZERO };
+            self.col_scroll.set_offset(point(x, Pixels::ZERO));
         }
 
         let entity = cx.entity();
+        // Settings → Layout → "Show scrollbar": overlay bars, shown whenever a column or the
+        // strip itself overflows — nothing is drawn when the content fits
+        let bars = cx.global::<crate::settings::Settings>().show_scrollbar;
         let mut strip = h_flex().id("columns").size_full().overflow_x_scroll().track_scroll(&self.col_scroll);
         for (k, (dir, on_path)) in ancestors.into_iter().enumerate() {
             let list = self.column_cache.get(&dir).cloned();
@@ -1222,7 +1258,7 @@ impl FolderView {
                     }
                 }
             }
-            strip = strip.child(static_column(("col-anc", k).into(), dir, list, Some(on_path), Some(handle), p, entity.clone()));
+            strip = strip.child(static_column(("col-anc", k).into(), dir, list, Some(on_path), handle, p, entity.clone(), bars));
         }
         let count = self.visible.len();
         strip = strip.child(
@@ -1232,18 +1268,28 @@ impl FolderView {
                 .h_full()
                 .border_r_1()
                 .border_color(p.divider)
+                .relative()
                 .child(
                     uniform_list("col-cur", count, cx.processor(|this, range, window, cx| this.render_col_rows(range, window, cx)))
                         .track_scroll(&self.scroll)
                         .size_full()
                         .p_1(),
-                ),
+                )
+                // last child: painted over the rows, so its clicks and drags come first
+                .when(bars, |d| d.child(Scrollbar::vertical(&self.scroll).id("col-cur-scrollbar").mode(ScrollbarMode::Always))),
         );
         if let Some(nd) = next_dir {
             let list = self.column_cache.get(&nd).cloned();
-            strip = strip.child(static_column("col-next".into(), nd, list, None, None, p, entity));
+            let handle = self.col_scrolls.entry(nd.clone()).or_insert_with(UniformListScrollHandle::new).clone();
+            strip = strip.child(static_column("col-next".into(), nd, list, None, handle, p, entity, bars));
         }
-        strip.into_any_element()
+        // the strip's own bar: the columns are wider than the window once the path is deep
+        div()
+            .relative()
+            .size_full()
+            .child(strip)
+            .when(bars, |d| d.child(Scrollbar::horizontal(&self.col_scroll).id("columns-hscrollbar").mode(ScrollbarMode::Always)))
+            .into_any_element()
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -2141,10 +2187,17 @@ impl FolderView {
                 s.default_view == crate::settings::DefaultView::Adaptive,
             ),
         };
-        self.view_mode = match l.view {
-            1 | 3 | 4 => ViewMode::Grid,
-            2 => ViewMode::Columns,
-            _ => ViewMode::Details,
+        // Columns view is how the user explores: navigating deeper or sideways (a column click,
+        // a breadcrumb, an F5) must not drop it back to the folder's remembered or default view.
+        let keep_columns = self.view_mode == ViewMode::Columns;
+        self.view_mode = if keep_columns {
+            ViewMode::Columns
+        } else {
+            match l.view {
+                1 | 3 | 4 => ViewMode::Grid,
+                2 => ViewMode::Columns,
+                _ => ViewMode::Details,
+            }
         };
         self.grid_style = match l.view {
             3 => GridStyle::Cards,
@@ -2159,7 +2212,8 @@ impl FolderView {
         if self.group == GroupBy::Tag {
             self.refresh_tag_snap(cx);
         }
-        self.adaptive_pending = adaptive;
+        // the adaptive grid switch must not yank a columns-view exploration either
+        self.adaptive_pending = adaptive && !keep_columns;
     }
 }
 
@@ -5154,25 +5208,33 @@ fn static_column(
     dir: PathBuf,
     list: Option<Arc<Vec<Entry>>>,
     highlight: Option<String>,
-    scroll: Option<UniformListScrollHandle>,
+    scroll: UniformListScrollHandle,
     p: &Palette,
     view: Entity<FolderView>,
+    bars: bool,
 ) -> impl IntoElement {
+    // worked out before `dir` is moved into the rows' closure
+    let bar_id = gpui_kit::ElementId::Name(format!("col-bar:{}", dir.display()).into());
     let body: AnyElement = match list {
         None => div().p_3().text_xs().text_color(p.text_tertiary).child(t!("Loading…")).into_any_element(),
         Some(list) if list.is_empty() => div().p_3().text_xs().text_color(p.text_tertiary).child(t!("Empty")).into_any_element(),
         Some(list) => {
             let n = list.len();
             let pal = *p;
-            uniform_list(id.clone(), n, move |range: std::ops::Range<usize>, _, _| {
+            uniform_list(id.clone(), n, move |range: std::ops::Range<usize>, _, cx| {
                 range
                     .map(|i| {
                         let e = &list[i];
-                        let on = highlight.as_deref() == Some(&*e.name);
+                        let on = highlight.as_deref() == Some(&*e.name)
+                            || view.read(cx).col_pick.get(&dir).is_some_and(|n| n == &*e.name);
                         let cat = icons::category(e);
+                        // the desktop theme's icon, like the current column draws; the plain
+                        // glyph is only the fallback for entries the theme has nothing for
+                        let images = view.read(cx).images.clone();
+                        let shell_icon = images.update(cx, |c, cx| c.icon(&dir, e, cx));
                         let target = dir.join(&*e.name);
                         let is_dir = e.is_dir();
-                        let view = view.clone();
+                        let view_down = view.clone();
                         h_flex()
                             .id(("scol", i))
                             .w_full()
@@ -5184,27 +5246,78 @@ fn static_column(
                             .text_sm()
                             .when(on, |d| d.bg(pal.hover).font_weight(FontWeight::MEDIUM))
                             .when(!on, |d| d.hover(|s| s.bg(pal.hover)).text_color(pal.text_secondary))
-                            .child(Icon::new(icons::icon_for(cat)).size(px(16.)).text_color(theme::kind_color(cat, pal.dark)))
+                            .child(match &shell_icon {
+                                Some(im) => img(im.clone()).size(px(16.)).flex_shrink_0().into_any_element(),
+                                None => Icon::new(icons::icon_for(cat)).size(px(16.)).text_color(theme::kind_color(cat, pal.dark)).into_any_element(),
+                            })
                             .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(SharedString::from(e.name.to_string())))
                             .when(is_dir, |d| d.child(Icon::new(L::ChevronRight).size(px(12.)).text_color(pal.text_tertiary)))
-                            .on_click(move |_, _, cx| {
-                                if is_dir {
-                                    view.update(cx, |v, cx| v.navigate(Location::Path(target.clone()), cx));
-                                } else {
-                                    open_in_background(target.clone(), cx);
+                            // Keep the press on this row: without it the event bubbles to the
+                            // list background, which clears the selection — the cursor goes with
+                            // it, the next column is dropped between press and release, and the
+                            // click below never fires (the column "goes blank" instead of opening)
+                            .on_mouse_down(MouseButton::Left, {
+                                let view = view_down.clone();
+                                let nav_target = target.clone();
+                                let pick_dir = dir.clone();
+                                let pick_name = e.name.to_string();
+                                move |ev: &MouseDownEvent, window, cx| {
+                                    view.update(cx, |v, cx| {
+                                        window.focus(&v.focus, cx);
+                                        cx.stop_propagation();
+                                        if is_dir {
+                                            // folders expand on the press — that is the column view
+                                            if ev.click_count == 1 && v.current_dir().as_deref() != Some(nav_target.as_path()) {
+                                                v.navigate(Location::Path(nav_target.clone()), cx);
+                                            }
+                                        } else {
+                                            // files obey Settings → "Open items with a single click";
+                                            // a lone press only picks the file in this column
+                                            let single = matches!(
+                                                cx.global::<crate::settings::Settings>().single_click,
+                                                crate::settings::ClickPref::Always
+                                            );
+                                            if ev.click_count >= 2 || single {
+                                                open_in_background(nav_target.clone(), cx);
+                                            } else {
+                                                v.col_pick.insert(pick_dir.clone(), pick_name.clone());
+                                                cx.notify();
+                                            }
+                                        }
+                                    });
+                                }
+                            })
+                            .on_mouse_down(MouseButton::Right, {
+                                let view = view_down;
+                                move |_, window, cx| {
+                                    view.update(cx, |v, cx| window.focus(&v.focus, cx));
+                                    cx.stop_propagation();
                                 }
                             })
                             .into_any_element()
                     })
                     .collect::<Vec<_>>()
             })
-            .when_some(scroll, |l, h| l.track_scroll(&h))
+            .track_scroll(&scroll)
             .size_full()
             .p_1()
             .into_any_element()
         }
     };
-    div().w(COL_W).flex_shrink_0().h_full().border_r_1().border_color(p.divider).child(body)
+    div()
+        .w(COL_W)
+        .flex_shrink_0()
+        .h_full()
+        .border_r_1()
+        .border_color(p.divider)
+        .relative()
+        .child(body)
+        // last: over the rows, so dragging the bar is not a click on a row
+        .when(bars, |d| {
+            d.child(
+                Scrollbar::vertical(&scroll).id(bar_id).mode(ScrollbarMode::Always),
+            )
+        })
 }
 
 const GRID_GAP: Pixels = px(4.);
@@ -5244,11 +5357,26 @@ pub(crate) fn open_in_background(path: PathBuf, cx: &mut App) {
         crate::archive_view::open_items(cx, vec![path]);
         return;
     }
-    std::thread::spawn(move || {
-        if let Err(e) = rf_linux::shell::open(&path) {
-            log::warn!("open {path:?}: {e}");
-        }
+    let work = cx.background_spawn({
+        let path = path.clone();
+        async move { rf_linux::shell::open(&path) }
     });
+    cx.spawn(async move |cx| {
+        if let Err(e) = work.await {
+            // The launch failed: say so instead of failing silently — a file whose app
+            // can't start would otherwise leave the user wondering. (Only a failure to
+            // *start* the app is catchable here; an app crashing right after its
+            // launch is out of a file manager's sight.)
+            log::warn!("open {path:?}: {e}");
+            cx.update(|cx| {
+                if let Some(win) = cx.active_window() {
+                    let title = t!("Couldn't open the file");
+                    crate::ops::alert_box(title.to_string(), format!("{}\n{e:#}", path.display()), win, cx);
+                }
+            });
+        }
+    })
+    .detach();
 }
 
 impl Render for FolderView {
@@ -5381,7 +5509,7 @@ impl Render for FolderView {
                 }
             }))
             .on_action(cx.listener(|this, _: &Properties, _, cx| this.properties(cx)))
-            .on_action(cx.listener(|this, _: &OpenWith, _, _| this.open_with()))
+            .on_action(cx.listener(|this, _: &OpenWith, _, cx| this.open_with(cx)))
             .on_action(cx.listener(|this, _: &CopyItems, window, cx| this.copy_to_clipboard(rf_linux::fileops::Transfer::Copy, window, cx)))
             .on_action(cx.listener(|this, _: &CutItems, window, cx| this.copy_to_clipboard(rf_linux::fileops::Transfer::Move, window, cx)))
             .on_action(cx.listener(|this, _: &PasteItems, window, cx| this.paste(window, cx)))

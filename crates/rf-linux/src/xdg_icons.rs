@@ -323,6 +323,78 @@ pub fn find_icon(name: &str, size: u32) -> Option<PathBuf> {
     found
 }
 
+/// The well-known folders, as `user-dirs.dirs` names them, and the theme names each may be
+/// drawn with — most specific first. KDE and GNOME both ship these; a theme that has none of
+/// them simply falls through to the plain folder.
+const USER_DIRS: [(&str, &[&str]); 8] = [
+    ("XDG_DESKTOP_DIR", &["user-desktop", "folder-desktop", "desktop"]),
+    ("XDG_DOWNLOAD_DIR", &["folder-download", "folder-downloads", "user-download"]),
+    ("XDG_DOCUMENTS_DIR", &["folder-documents", "user-documents"]),
+    ("XDG_MUSIC_DIR", &["folder-music", "user-music", "folder-sound"]),
+    ("XDG_PICTURES_DIR", &["folder-pictures", "folder-images", "user-pictures"]),
+    ("XDG_VIDEOS_DIR", &["folder-videos", "user-videos"]),
+    ("XDG_PUBLICSHARE_DIR", &["folder-publicshare", "folder-public", "user-publicshare"]),
+    ("XDG_TEMPLATES_DIR", &["folder-templates", "user-templates"]),
+];
+
+/// The folders `user-dirs.dirs` points at, with the names they may take. Read once; a folder
+/// the file points at the home directory itself is left out — that says nothing about a
+/// sub-folder, and a hand-edited `XDG_DOWNLOAD_DIR="$HOME/"` would otherwise turn Home into
+/// a download folder.
+fn user_dirs() -> &'static Vec<(PathBuf, &'static [&'static str])> {
+    static MAP: OnceLock<Vec<(PathBuf, &'static [&'static str])>> = OnceLock::new();
+    MAP.get_or_init(|| {
+        let Some(home) = dirs::home_dir() else { return Vec::new() };
+        let text = std::fs::read_to_string(home.join(".config/user-dirs.dirs")).unwrap_or_default();
+        USER_DIRS
+            .iter()
+            .filter_map(|(key, names)| {
+                let value = text.lines().find_map(|l| l.strip_prefix(key).map(|r| r.trim_start_matches('=').trim().trim_matches('"')))?;
+                let p = match value.strip_prefix("$HOME/") {
+                    Some(rest) => home.join(rest),
+                    None if value == "$HOME" => home.clone(),
+                    None => PathBuf::from(value),
+                };
+                (p != home).then_some((p, *names))
+            })
+            .collect()
+    })
+}
+
+/// The `Icon=` a folder's own `.directory` file asks for. This is the freedesktop way of giving
+/// one folder a picture of its own, and what makes a "Scripts" folder look unlike the next.
+fn directory_entry_icon(path: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(path.join(".directory")).ok()?;
+    let icon = text.lines().map(str::trim).find_map(|l| l.strip_prefix("Icon="))?.trim();
+    (!icon.is_empty()).then(|| icon.to_string())
+}
+
+/// The theme names a folder may be drawn with, most specific first: its own `.directory`
+/// entry, then the well-known folder it is (Downloads, Pictures, the trash, …), then the plain
+/// folder. The first name the theme actually has wins.
+pub fn directory_icon_names(path: &Path) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    // what the folder asks for comes first: a `.directory` is the user's own choice and is
+    // never overruled, home folder or not
+    if let Some(icon) = directory_entry_icon(path) {
+        names.push(icon);
+    }
+    if dirs::home_dir().is_some_and(|h| &h == path) {
+        names.extend(["user-home", "folder-home"].map(String::from));
+    }
+    for (dir, kind) in user_dirs() {
+        if dir == path {
+            names.extend(kind.iter().map(|n| (*n).to_string()));
+        }
+    }
+    if path.ends_with(".local/share/Trash") || path.ends_with(".Trash") {
+        names.extend(["user-trash", "user-trash-full", "trash"].map(String::from));
+    }
+    names.extend(["folder", "inode-directory"].map(String::from));
+    names.dedup();
+    names
+}
+
 /// The first of `names` the theme has, drawn at `size`.
 pub fn render_first(names: &[String], size: u32) -> Option<Bgra> {
     names.iter().find_map(|n| find_icon(n, size)).and_then(|p| render_file(&p, size))
@@ -368,6 +440,27 @@ fn render_svg(data: &[u8], size: u32) -> Option<Bgra> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A folder's own `.directory` entry is the picture it gets, ahead of anything generic.
+    #[test]
+    fn a_folders_directory_entry_names_it_first() {
+        let dir = std::env::temp_dir().join("rfiles-directory-icons");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(".directory"), "[Desktop Entry]\nIcon=folder-violet\n").unwrap();
+        let names = directory_icon_names(&dir);
+        assert_eq!(names.first().map(String::as_str), Some("folder-violet"), "{names:?}");
+        // and the plain folder is still there for a theme that has no violet one
+        assert!(names.contains(&"folder".to_string()), "{names:?}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A folder nobody has decorated still gets a folder.
+    #[test]
+    fn an_undecorated_folder_falls_back_to_the_plain_folder() {
+        let names = directory_icon_names(Path::new("/nowhere/at/all"));
+        assert!(names.contains(&"folder".to_string()), "{names:?}");
+        assert!(names.last().map(String::as_str) == Some("folder") || names.last().map(String::as_str) == Some("inode-directory"));
+    }
 
     #[test]
     fn mime_types_from_globs() {

@@ -5641,5 +5641,195 @@
  {
   "id": "399b3189",
   "en": "The incoming file is added under a name you type"
+ },
+ {
+  "id": "edc18ed8",
+  "en": "Slow",
+  "new": true
+ },
+ {
+  "id": "99f0d384",
+  "en": "Faster",
+  "new": true
+ },
+ {
+  "id": "586fb54f",
+  "en": "Scrolling speed",
+  "new": true
+ },
+ {
+  "id": "649e6096",
+  "en": "How far one turn of the wheel moves the lists, previews and menus.",
+  "new": true
+ },
+ {
+  "id": "f7f490d8",
+  "en": "Tags in the sidebar",
+  "new": true
+ },
+ {
+  "id": "6f724982",
+  "en": "The Tags section on the left bar, listing your tags.",
+  "new": true
+ },
+ {
+  "id": "8febf2f5",
+  "en": "Desktop icons",
+  "new": true
+ },
+ {
+  "id": "fa12caec",
+  "en": "Tabs, the window and the taskbar use the desktop's own icons — the same pictures the file list draws. Off: rfiles' own symbols.",
+  "new": true
+ },
+ {
+  "id": "94bce330",
+  "en": "Desktop icons in the side panel",
+  "new": true
+ },
+ {
+  "id": "74a55658",
+  "en": "The left bar's pins, drives and the trash use the desktop's own pictures. Tags keep rfiles' symbol, since theirs is coloured by the tag.",
+  "new": true
+ },
+ {
+  "id": "f695a55f",
+  "en": "Chosen by Btrfs",
+  "new": true
+ },
+ {
+  "id": "4c0a03e3",
+  "en": "No format tool installed",
+  "new": true
+ },
+ {
+  "id": "d2496a07",
+  "en": "Allocation unit",
+  "new": true
+ },
+ {
+  "id": "e386bce7",
+  "en": "Quick format",
+  "new": true
+ },
+ {
+  "id": "6cfb8a15",
+  "en": "This erases everything on {name} ({size}) and cannot be undone.",
+  "new": true
+ },
+ {
+  "id": "39e08eb8",
+  "en": "Erasing {device}…",
+  "new": true
+ },
+ {
+  "id": "632533ed",
+  "en": "Format complete",
+  "new": true
+ },
+ {
+  "id": "e5ec2e8b",
+  "en": "Format {name}",
+  "new": true
+ },
+ {
+  "id": "3f68bc20",
+  "en": "Volume label (optional)",
+  "new": true
+ },
+ {
+  "id": "4c7e3edf",
+  "en": "Disk format",
+  "new": true
+ },
+ {
+  "id": "5829bd5c",
+  "en": "Which drives get a \"Format…\" entry in their right-click menu",
+  "new": true
+ },
+ {
+  "id": "bfce9925",
+  "en": "Disabled",
+  "new": true
+ },
+ {
+  "id": "9fdc82f2",
+  "en": "USB storage only",
+  "new": true
+ },
+ {
+  "id": "cbaecd02",
+  "en": "Format…",
+  "new": true
+ },
+ {
+  "id": "6a902301",
+  "en": "rfiles formats with a mkfs tool per file system: dosfstools (FAT32), ntfs-3g (NTFS), exfatprogs (exFAT), btrfs-progs (Btrfs). Install one and try again.",
+  "new": true
+ },
+ {
+  "id": "c395a456",
+  "en": "Not installed: {list}",
+  "new": true
+ },
+ {
+  "id": "e862a136",
+  "en": "Creating the file system",
+  "new": true
+ },
+ {
+  "id": "b7920f59",
+  "en": "The format is still running — wait for it to finish.",
+  "new": true
+ },
+ {
+  "id": "35262484",
+  "en": "Filing",
+  "new": true
+ },
+ {
+  "id": "011cdb96",
+  "en": "Mount (disk images)",
+  "new": true
+ },
+ {
+  "id": "f1bf9b67",
+  "en": "Add / edit alias",
+  "new": true
+ },
+ {
+  "id": "8a225d64",
+  "en": "Rotate left / right",
+  "new": true
+ },
+ {
+  "id": "6eb75905",
+  "en": "Shell extensions",
+  "new": true
+ },
+ {
+  "id": "82a08be3",
+  "en": "List under \"Show more options\"",
+  "new": true
+ },
+ {
+  "id": "323e9458",
+  "en": "Background menu",
+  "new": true
+ },
+ {
+  "id": "b6b5540b",
+  "en": "Git",
+  "new": true
+ },
+ {
+  "id": "bf934f6f",
+  "en": "Disk tools (Disks, GParted…)",
+  "new": true
+ },
+ {
+  "id": "7dd33598",
+  "en": "Couldn't open the file",
+  "new": true
  }
 ]
