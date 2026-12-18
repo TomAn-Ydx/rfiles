@@ -21,9 +21,14 @@ pub fn open(view: WeakEntity<FolderView>, dual: bool, shelf: bool, pos: Point<Pi
     let owner = window.window_handle();
     let dual = Rc::new(Cell::new(dual));
     let shelf = Rc::new(Cell::new(shelf));
+    // drag state of the size slider: kept across re-renders (a re-render while dragging
+    // would otherwise reset it and stop the drag mid-way)
+    let drag = Rc::new(Cell::new(false));
+    let drag_frac0 = Rc::new(Cell::new(0.0f32));
+    let drag_x0 = Rc::new(Cell::new(0.0f32));
     let body: crate::flyout::Body = Rc::new(move |p, window, cx| {
         let Some(v) = view.upgrade() else { return div().into_any_element() };
-        render(&v, owner, dual.clone(), shelf.clone(), p, window, cx)
+        render(&v, owner, dual.clone(), shelf.clone(), drag.clone(), drag_frac0.clone(), drag_x0.clone(), p, window, cx)
     });
     crate::flyout::toggle("layout", pos, WIDTH, body, window, cx);
 }
@@ -36,7 +41,7 @@ fn divider(p: &Palette) -> Div {
     div().mt_2().h(px(1.)).w_full().bg(p.divider)
 }
 
-fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, shelf: Rc<Cell<bool>>, p: &Palette, _window: &mut Window, cx: &mut App) -> AnyElement {
+fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, shelf: Rc<Cell<bool>>, drag: Rc<Cell<bool>>, drag_frac0: Rc<Cell<f32>>, drag_x0: Rc<Cell<f32>>, p: &Palette, _window: &mut Window, cx: &mut App) -> AnyElement {
     let (mode, style, size, hidden) = {
         let r = v.read(cx);
         (r.view_mode, r.grid_style, r.layout_size(), r.filter.show_hidden)
@@ -100,6 +105,54 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
         .relative()
         .mx_4()
         .h(px(24.))
+        // dragging the knob (or the track) slides the size live, like Files': the knob
+        // travels 0.94 of the slider width over the full range
+        .when(enabled, |d| {
+            let drag = drag.clone();
+            let drag_frac0 = drag_frac0.clone();
+            let drag_x0 = drag_x0.clone();
+            let w = weak.clone();
+            d.on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, _, cx| {
+                let Some(e) = w.upgrade() else { return };
+                let cur = e.read(cx).layout_size().unwrap_or(1) as f32 / (STOPS - 1) as f32;
+                drag_frac0.set(cur);
+                drag_x0.set(f32::from(event.position.x));
+                drag.set(true);
+            })
+        })
+        .when(enabled, |d| {
+            let drag = drag.clone();
+            let drag_frac0 = drag_frac0.clone();
+            let drag_x0 = drag_x0.clone();
+            let w = weak.clone();
+            d.on_mouse_move(move |event: &MouseMoveEvent, window, cx| {
+                if !drag.get() {
+                    return;
+                }
+                let travel = (WIDTH - 32.) * 0.94;
+                let frac = (drag_frac0.get() + (f32::from(event.position.x) - drag_x0.get()) / travel).clamp(0.0, 1.0);
+                let idx = (frac * (STOPS - 1) as f32).round() as u8;
+                let changed = w.update(cx, |v, cx| {
+                    if v.layout_size() == Some(idx) {
+                        false
+                    } else {
+                        v.set_layout_size(idx, cx);
+                        true
+                    }
+                });
+                if changed.unwrap_or(false) {
+                    window.refresh();
+                }
+            })
+        })
+        .when(enabled, |d| {
+            let drag = drag.clone();
+            d.on_mouse_up(MouseButton::Left, move |_, _, _| drag.set(false))
+        })
+        .when(enabled, |d| {
+            let drag = drag.clone();
+            d.on_mouse_up_out(MouseButton::Left, move |_, _, _| drag.set(false))
+        })
         .child(
             // track, filled up to the knob
             div()
