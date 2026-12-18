@@ -87,11 +87,15 @@ fn trash_for(path: &Path) -> Result<TrashDir> {
     // the home trash's file system; on a new account the trash (even ~/.local/share) may not
     // exist yet: it will be created on the file system of its nearest existing folder
     let home_dev = nearest_dev(&home)?;
-    let item_dev = std::fs::symlink_metadata(path)?.dev();
+    // ~/Downloads can be a symlink to another drive (/data/Downloads): what decides the
+    // trash is the real place, not the link — the link's own path would match the wrong
+    // mount (/home) and aim at a trash nobody can write
+    let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let item_dev = std::fs::symlink_metadata(&real)?.dev();
     if item_dev == home_dev {
         return Ok(TrashDir { root: home, topdir: None });
     }
-    let (top, _, _) = crate::drives::mount_of(path).context("no mount found for the item")?;
+    let (top, _, _) = crate::drives::mount_of(&real).context("no mount found for the item")?;
     let uid = uid();
     // an admin-made shared .Trash: a real folder with the sticky bit
     let shared = top.join(".Trash");
@@ -370,3 +374,4 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
