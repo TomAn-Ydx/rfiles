@@ -1178,6 +1178,12 @@ fn layout(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 |s, v| s.default_view = v,
             ),
         ),
+        section(p, t!("Address bar buttons")),
+        card(p, L::SquareChevronRight, t!("Command palette"), None, sw("bar-btn-cmd", p, s.address_bar_buttons.command_palette, |s, v| s.address_bar_buttons.command_palette = v)),
+        card(p, L::Search, t!("Search"), None, sw("bar-btn-search", p, s.address_bar_buttons.search, |s, v| s.address_bar_buttons.search = v)),
+        card(p, L::Eye, t!("Hidden items"), None, sw("bar-btn-hidden", p, s.address_bar_buttons.hidden_items, |s, v| s.address_bar_buttons.hidden_items = v)),
+        card(p, L::Columns2, t!("Split view"), None, sw("bar-btn-split", p, s.address_bar_buttons.split_view, |s, v| s.address_bar_buttons.split_view = v)),
+        card(p, L::ArrowLeftRight, t!("Swap panes"), None, sw("bar-btn-swap", p, s.address_bar_buttons.swap_panes, |s, v| s.address_bar_buttons.swap_panes = v)),
         section(p, t!("Sort and group")),
         card(
             p,

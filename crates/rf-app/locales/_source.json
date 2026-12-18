@@ -5641,5 +5641,21 @@
  {
   "id": "399b3189",
   "en": "The incoming file is added under a name you type"
+ },
+ {
+  "id": "f015496b",
+  "en": "Address bar buttons"
+ },
+ {
+  "id": "d54729b1",
+  "en": "Command palette"
+ },
+ {
+  "id": "51499304",
+  "en": "Split view"
+ },
+ {
+  "id": "6aa77b35",
+  "en": "Swap panes"
  }
 ]
