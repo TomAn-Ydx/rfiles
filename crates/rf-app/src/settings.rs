@@ -330,6 +330,8 @@ pub struct ColumnPrefs {
     pub created: bool,
     pub kind: bool,
     pub size: bool,
+    /// Width (px) of the Name column; dragged on its header's right edge.
+    pub name_width: u16,
     /// Widths (px) of modified, created, type, size; dragged in the header.
     pub widths: [u16; 4],
     /// Files' "File tag", "Git status" and "Sync status" columns. Git shows only inside a
@@ -360,6 +362,7 @@ impl Default for ColumnPrefs {
             created: false,
             kind: true,
             size: true,
+            name_width: 180,
             widths: [150, 150, 150, 100],
             tags: true,
             git: true,
@@ -919,6 +922,18 @@ mod tests {
         let twice = toml::to_string(&super::Settings::parse_lenient(&once).unwrap()).unwrap();
         assert!(twice.contains("from_the_future"), "{twice}");
         assert!(twice.contains("faster"), "{twice}");
+    }
+
+    /// An old columns table (without `name_width`) must load with the default width and be
+    /// written back with it: the Name column's width is saved like the others now.
+    #[test]
+    fn name_width_defaults_and_round_trips() {
+        let s = super::Settings::parse_lenient("[columns]\nwidths = [150, 150, 150, 100]\n").unwrap();
+        assert_eq!(s.columns.name_width, 180);
+        let text = toml::to_string(&s).unwrap();
+        assert!(text.contains("name_width"), "{text}");
+        let back = super::Settings::parse_lenient(&text).unwrap();
+        assert_eq!(back.columns.name_width, 180);
     }
 
     #[test]
