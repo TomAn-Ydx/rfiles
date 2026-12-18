@@ -189,6 +189,12 @@ pub fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn"))
         .target(env_logger::Target::Stderr)
         .format_timestamp_millis()
+        // Two known-harmless startup complaints, silenced so a launch doesn't spam the
+        // terminal: gpui's virtual ".SystemUIFont" name has no fontconfig face on Linux
+        // (gpui falls back to the system font either way), and some system icon theme
+        // SVGs contain a broken circle that usvg skips. Everything else keeps the level.
+        .filter_module("usvg", log::LevelFilter::Error)
+        .filter_module("gpui::text_system", log::LevelFilter::Error)
         .init();
     start_mark("logging");
 
