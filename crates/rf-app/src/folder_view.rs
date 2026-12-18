@@ -5388,17 +5388,29 @@ pub(crate) fn open_in_background(path: PathBuf, cx: &mut App) {
                 // keep the chip until the app's own process shows up (bounded, so a
                 // missed match never sticks the chip forever). On a KIO failure there
                 // is nothing to watch — KIO's own error box is the feedback.
-                let (tx, rx) = futures::channel::oneshot::channel::<()>();
+                let (tx, rx) = futures::channel::oneshot::channel::<String>();
                 std::thread::spawn(move || {
                     let watch = match launched {
                         Some(mut child) => child.wait().map(|s| s.success()).unwrap_or(false),
                         None => true,
                     };
-                    if watch {
-                        if let Some(prog) = prog {
-                            rf_linux::shell::app_process_started(&prog, click, std::time::Duration::from_secs(10));
+                    // KIO's exit only says the desktop took over, not that the app came
+                    // up: watch for the app's own process, then give it a beat to prove it
+                    // stayed up — an app that dies right away (a missing library, a failed
+                    // GUI init) used to leave the user with silence. `xdg-open` is a script
+                    // that exits at once with nothing to watch; a KIO failure already has
+                    // KIO's own error box. The result: "" = fine, else the failure's text.
+                    let failed = if !watch {
+                        String::new()
+                    } else if let Some(prog) = prog.filter(|p| p != "xdg-open") {
+                        match rf_linux::shell::watch_app(&prog, click, std::time::Duration::from_secs(10), std::time::Duration::from_secs(2)) {
+                            rf_linux::shell::LaunchWatch::Started => String::new(),
+                            rf_linux::shell::LaunchWatch::NotStarted => t!("The app didn't start").to_string(),
+                            rf_linux::shell::LaunchWatch::Exited => t!("The app exited without opening the file").to_string(),
                         }
-                    }
+                    } else {
+                        String::new()
+                    };
                     // a handover this fast (KIO exits in ~0.2 s, the app's process a
                     // beat later) would flash the chip past human perception: keep it
                     // up long enough to be seen as "something is happening"
@@ -5407,10 +5419,19 @@ pub(crate) fn open_in_background(path: PathBuf, cx: &mut App) {
                         std::thread::sleep(d.min(std::time::Duration::from_millis(50)));
                     }
                     log::info!("chip min display over");
-                    let _ = tx.send(());
+                    let _ = tx.send(failed);
                 });
-                let _ = rx.await;
+                let failed = rx.await.unwrap_or_default();
                 cx.update(|cx| opening_remove(&path, cx));
+                if !failed.is_empty() {
+                    log::warn!("open {path:?}: {failed}");
+                    cx.update(|cx| {
+                        if let Some(win) = cx.active_window() {
+                            let title = t!("Couldn't open the file");
+                            crate::ops::alert_box(title.to_string(), format!("{}\n{failed}", path.display()), win, cx);
+                        }
+                    });
+                }
             }
             Err(e) => {
                 // without KIO the spawn error is all we get: show it ourselves

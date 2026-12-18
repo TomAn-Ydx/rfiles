@@ -915,18 +915,66 @@ fn invoke_shell(me: &Me, session: u64, id: u32, cx: &mut App) {
         if let Err(e) = &r {
             log::warn!("shell command: {e:#}");
         }
-        let _ = tx.send(r.ok());
+        let _ = tx.send(r);
     });
     let me = me.clone();
     cx.spawn(async move |cx| {
-        let outcome = rx.await;
-        let _ = me.update(cx, |v, cx| {
-            match outcome {
-                Ok(Some(MenuOutcome::Rename)) => {
+        match rx.await {
+            Ok(Ok(MenuOutcome::Rename)) => {
+                let _ = me.update(cx, |v, cx| {
                     v.request_rename();
                     cx.notify();
-                }
-                _ => {}
+                });
+            }
+            // a shell command that failed to run (no such app, a script's error):
+            // say so instead of leaving the click unanswered
+            Ok(Err(e)) => {
+                let _ = cx.update(|cx| {
+                    if let Some(win) = cx.active_window() {
+                        let title = t!("Shell command failed");
+                        crate::ops::alert_box(title.to_string(), format!("{e:#}"), win, cx);
+                    }
+                });
+            }
+            // an app launch (the "open" outcome): the menu entry says only that the
+            // command ran, not that the app came up — watch it (an app that dies
+            // right away used to leave the user with silence)
+            Ok(Ok(MenuOutcome::Invoked(verb))) if verb == "open" => watch_last_launch(&cx),
+            _ => {}
+        }
+    })
+    .detach();
+}
+
+/// Watches the app the last "Open with" launch started: its process must show up, and
+/// stay up for a beat — otherwise the error box says the launch failed.
+fn watch_last_launch(cx: &AsyncApp) {
+    let Some((prog, files, at)) = rf_linux::xdg_apps::take_last_launch() else { return };
+    // xdg-open is a script that exits at once; there is nothing meaningful to watch
+    if prog == "xdg-open" {
+        return;
+    }
+    let what = files.first().map(|p| p.display().to_string()).unwrap_or_default();
+    let (tx, rx) = oneshot::channel();
+    let log_prog = prog.clone();
+    std::thread::spawn(move || {
+        let outcome = rf_linux::shell::watch_app(&prog, at, std::time::Duration::from_secs(10), std::time::Duration::from_secs(2));
+        let _ = tx.send(outcome);
+    });
+    cx.spawn(async move |cx| {
+        let failed = match rx.await {
+            Ok(rf_linux::shell::LaunchWatch::Started) => None,
+            Ok(rf_linux::shell::LaunchWatch::NotStarted) => Some(t!("The app didn't start").to_string()),
+            Ok(rf_linux::shell::LaunchWatch::Exited) => Some(t!("The app exited without opening the file").to_string()),
+            Err(_) => None,
+        };
+        let Some(failed) = failed else { return };
+        log::warn!("open with {log_prog}: {failed} ({what})");
+        let _ = cx.update(|cx| {
+            if let Some(win) = cx.active_window() {
+                let title = t!("Couldn't open the file");
+                let msg = if what.is_empty() { failed } else { format!("{what}\n{failed}") };
+                crate::ops::alert_box(title.to_string(), msg, win, cx);
             }
         });
     })

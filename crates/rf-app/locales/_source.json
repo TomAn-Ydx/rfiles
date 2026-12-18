@@ -5836,5 +5836,25 @@
   "id": "24b03450",
   "en": "Opening {name}…",
   "new": true
+ },
+ {
+  "id": "79221a95",
+  "en": "Shell command failed",
+  "new": true
+ },
+ {
+  "id": "9fd2dd2b",
+  "en": "The app didn't start",
+  "new": true
+ },
+ {
+  "id": "1cf6fbe7",
+  "en": "The app exited without opening the file",
+  "new": true
+ },
+ {
+  "id": "a6442658",
+  "en": "Calculating",
+  "new": true
  }
 ]

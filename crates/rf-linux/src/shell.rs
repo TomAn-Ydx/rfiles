@@ -85,49 +85,96 @@ pub fn app_prog(path: &Path) -> Option<String> {
     Some("xdg-open".into())
 }
 
+/// One `/proc` scan: is there a process whose command name or executable basename is
+/// `name`, and (when `younger_than` is given) younger than that many seconds?
+fn process_seen(name: &str, younger_than: Option<f64>) -> bool {
+    let now = std::fs::read_to_string("/proc/uptime")
+        .ok()
+        .and_then(|s| s.split_whitespace().next().and_then(|v| v.parse::<f64>().ok()));
+    let Some(now) = now else { return false };
+    let Ok(rd) = std::fs::read_dir("/proc") else { return false };
+    for entry in rd.flatten() {
+        let pid = entry.file_name().to_string_lossy().to_string();
+        if !pid.starts_with(|c: char| c.is_ascii_digit()) {
+            continue;
+        }
+        // stat: "<pid> (<comm>) <state> …"; comm may hold spaces/parens, so
+        // split after the last ')'; starttime is field 22, i.e. index 19 after state
+        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else { continue };
+        let Some((_, rest)) = stat.rsplit_once(')') else { continue };
+        let Some(t) = rest.split_whitespace().nth(19) else { continue };
+        let Ok(t) = t.parse::<f64>() else { continue };
+        let start = t / 100.0;
+        let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).map(|c| c.trim().to_string()).unwrap_or_default();
+        let exe = std::fs::read_link(format!("/proc/{pid}/exe"))
+            .ok()
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+            .unwrap_or_default();
+        if (comm == name || exe == name) && younger_than.is_none_or(|y| now - start < y) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The command name to scan `/proc` for: the basename of `prog` (or `prog` itself when
+/// it is a bare name).
+fn proc_name(prog: &str) -> String {
+    Path::new(prog)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| prog.to_string())
+}
+
 /// Whether a process for `prog` (by command name or executable basename) started
 /// after `started` (the click that launched it). Polls until `timeout`; false when
 /// nothing shows up (the app never started, or runs where we cannot see it).
 pub fn app_process_started(prog: &str, started: std::time::Instant, timeout: std::time::Duration) -> bool {
-    let name = Path::new(prog)
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| prog.to_string());
+    let name = proc_name(prog);
     let deadline = std::time::Instant::now() + timeout;
     loop {
         // a match counts when the process is younger than the click (+1 s slack for
         // the gap between click and this scan)
         let younger_than = started.elapsed().as_secs_f64() + 1.0;
-        let now = std::fs::read_to_string("/proc/uptime")
-            .ok()
-            .and_then(|s| s.split_whitespace().next().and_then(|v| v.parse::<f64>().ok()));
-        if let (Some(now), Ok(rd)) = (now, std::fs::read_dir("/proc")) {
-            for entry in rd.flatten() {
-                let pid = entry.file_name().to_string_lossy().to_string();
-                if !pid.starts_with(|c: char| c.is_ascii_digit()) {
-                    continue;
-                }
-                // stat: "<pid> (<comm>) <state> …"; comm may hold spaces/parens, so
-                // split after the last ')'; starttime is field 22, i.e. index 19 after state
-                let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else { continue };
-                let Some((_, rest)) = stat.rsplit_once(')') else { continue };
-                let Some(t) = rest.split_whitespace().nth(19) else { continue };
-                let Ok(t) = t.parse::<f64>() else { continue };
-                let start = t / 100.0;
-                let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).map(|c| c.trim().to_string()).unwrap_or_default();
-                let exe = std::fs::read_link(format!("/proc/{pid}/exe"))
-                    .ok()
-                    .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
-                    .unwrap_or_default();
-                if (comm == name || exe == name) && now - start < younger_than {
-                    return true;
-                }
-            }
+        if process_seen(&name, Some(younger_than)) {
+            return true;
         }
         if std::time::Instant::now() > deadline {
             return false;
         }
         std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+}
+
+/// Whether a process for `prog` is running right now (any age).
+pub fn app_process_running(prog: &str) -> bool {
+    process_seen(&proc_name(prog), None)
+}
+
+/// What became of a launch once its process was looked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaunchWatch {
+    /// The app's process started and was still there after the settle beat.
+    Started,
+    /// No process for the app showed up before the timeout.
+    NotStarted,
+    /// The app's process started but died within the settle beat: it could not
+    /// bring itself up (a missing library, a failed GUI init, …).
+    Exited,
+}
+
+/// Watches the app a launch should have started: waits for its process to show up
+/// (`start_timeout`), then gives it `settle` to prove it stayed up — an app that
+/// dies right after spawning is a failed launch, not a silent success.
+pub fn watch_app(prog: &str, click: std::time::Instant, start_timeout: std::time::Duration, settle: std::time::Duration) -> LaunchWatch {
+    if !app_process_started(prog, click, start_timeout) {
+        return LaunchWatch::NotStarted;
+    }
+    std::thread::sleep(settle);
+    if app_process_running(prog) {
+        LaunchWatch::Started
+    } else {
+        LaunchWatch::Exited
     }
 }
 
@@ -198,3 +245,52 @@ pub fn suppress_critical_error_dialogs() {}
 /// Tells the shell (Explorer windows, desktop, file dialogs) that `dir`'s contents changed,
 /// the way the shell's own copy engine does when it finishes.
 pub fn notify_updated(_dir: &std::path::Path) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A private copy of `sleep`, named per test: the settle scan looks for any process
+    /// of that name, so parallel tests must not see each other's processes.
+    fn unique_sleep(tag: &str) -> std::path::PathBuf {
+        let dst = std::env::temp_dir().join(format!("rfiles-watch-{tag}-{}", std::process::id()));
+        std::fs::copy("/usr/bin/sleep", &dst).expect("copy sleep for the watch tests");
+        dst
+    }
+
+    #[test]
+    fn watch_app_sees_a_short_lived_process() {
+        // the process starts, is caught by the first polls, and dies before the
+        // settle beat is over: the watch must report it, not a silent success
+        let prog = unique_sleep("short");
+        let click = std::time::Instant::now();
+        std::process::Command::new(&prog).arg("0.4").spawn().unwrap();
+        assert_eq!(
+            watch_app(prog.to_str().unwrap(), click, std::time::Duration::from_secs(2), std::time::Duration::from_millis(500)),
+            LaunchWatch::Exited
+        );
+        let _ = std::fs::remove_file(&prog);
+    }
+
+    #[test]
+    fn watch_app_reports_an_app_that_never_starts() {
+        let click = std::time::Instant::now();
+        assert_eq!(
+            watch_app("rfiles-no-such-app-xyz", click, std::time::Duration::from_millis(600), std::time::Duration::from_millis(100)),
+            LaunchWatch::NotStarted
+        );
+    }
+
+    #[test]
+    fn watch_app_reports_a_staying_app() {
+        // outlives the settle beat (it dies on its own after 3 s)
+        let prog = unique_sleep("staying");
+        let click = std::time::Instant::now();
+        std::process::Command::new(&prog).arg("3").spawn().unwrap();
+        assert_eq!(
+            watch_app(prog.to_str().unwrap(), click, std::time::Duration::from_secs(2), std::time::Duration::from_millis(200)),
+            LaunchWatch::Started
+        );
+        let _ = std::fs::remove_file(&prog);
+    }
+}

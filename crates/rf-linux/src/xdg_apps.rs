@@ -485,11 +485,33 @@ pub fn command_lines(app: &App, files: &[PathBuf]) -> Vec<Vec<String>> {
     }
 }
 
+/// Launches started through [`launch`], oldest first: (program, files, when). The app
+/// layer watches the outcome of an "Open with" launch from here (did the app actually
+/// come up and stay up?); bounded so an unconsumed record cannot grow without end.
+static LAUNCHES: std::sync::Mutex<Vec<(String, Vec<PathBuf>, std::time::Instant)>> = std::sync::Mutex::new(Vec::new());
+
+/// The most recent app launch recorded by [`launch`] (its entry is removed).
+pub fn take_last_launch() -> Option<(String, Vec<PathBuf>, std::time::Instant)> {
+    LAUNCHES.lock().unwrap().pop()
+}
+
 /// Starts `app` on `files` (detached).
 pub fn launch(app: &App, files: &[PathBuf]) -> anyhow::Result<()> {
+    let mut prog: Option<String> = None;
     for line in command_lines(app, files) {
-        let Some((prog, args)) = line.split_first() else { continue };
-        crate::shell::spawn_detached(crate::sandbox::launch(prog).args(args)).map_err(|e| anyhow::anyhow!("{}: {e}", app.name))?;
+        let Some((p, args)) = line.split_first() else { continue };
+        if prog.is_none() {
+            prog = Some(p.clone());
+        }
+        crate::shell::spawn_detached(crate::sandbox::launch(p).args(args)).map_err(|e| anyhow::anyhow!("{}: {e}", app.name))?;
+    }
+    if let Some(p) = prog {
+        if let Ok(mut v) = LAUNCHES.lock() {
+            v.push((p, files.to_vec(), std::time::Instant::now()));
+            if v.len() > 8 {
+                v.remove(0);
+            }
+        }
     }
     Ok(())
 }
