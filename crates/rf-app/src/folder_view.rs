@@ -219,6 +219,16 @@ enum Row {
     Item(usize),
 }
 
+/// The first and last visible item of a group, for a click on its heading. A folded group keeps its count but has no
+/// item rows: it selects nothing, and never the next group's files.
+fn group_span(rows: &[Row], label: &str) -> Option<(usize, usize)> {
+    let header = rows.iter().position(|row| matches!(row, Row::Header(name, _) if name.as_ref() == label))?;
+    match &rows[header..] {
+        [Row::Header(_, count), Row::Item(first), ..] if *count > 0 => Some((*first, first + count - 1)),
+        _ => None,
+    }
+}
+
 /// What the user typed in Select by pattern, as a pattern list: `;` or `,` between patterns,
 /// and a part without `*` or `?` matching anywhere in the name ("2024" → "*2024*").
 fn pattern_spec(input: &str) -> String {
@@ -2014,6 +2024,31 @@ impl FolderView {
         cx.notify();
     }
 
+    /// A click on a group's heading selects its files (a folded group opens first).
+    fn select_group(&mut self, label: &str, cx: &mut Context<Self>) {
+        if self.collapsed.remove(label) {
+            self.rebuild_visible();
+        }
+        if let Some((first, last)) = group_span(&self.rows, label) {
+            self.select_range(first, last);
+            self.anchor = Some(first);
+        }
+        cx.notify();
+    }
+
+    /// The arrow of a group's heading: only it folds the group away, or brings it back.
+    fn group_arrow(&self, label: &SharedString, cx: &mut Context<Self>) -> Stateful<Div> {
+        let folded = self.collapsed.contains(label.as_ref());
+        let key = label.clone();
+        div()
+            .id("fold-group")
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_group(key.as_ref(), cx);
+            }))
+            .child(Icon::new(if folded { L::ChevronRight } else { L::ChevronDown }).size(px(12.)))
+    }
+
     fn toggle_group(&mut self, label: &str, cx: &mut Context<Self>) {
         if !self.collapsed.remove(label) {
             self.collapsed.insert(label.to_string());
@@ -2629,7 +2664,6 @@ impl FolderView {
                 None => (row * cols, cols, None),
                 Some(Some(GridUnit::Tiles { start, len, part })) => (start, len, Some(part)),
                 Some(Some(GridUnit::Header(label, n))) => {
-                    let folded = self.collapsed.contains(label.as_ref());
                     let key = label.to_string();
                     out.push(
                         h_flex()
@@ -2646,8 +2680,8 @@ impl FolderView {
                             .cursor_pointer()
                             .hover(|s| s.text_color(p.text))
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(cx.listener(move |this, _, _, cx| this.toggle_group(&key, cx)))
-                            .child(Icon::new(if folded { L::ChevronRight } else { L::ChevronDown }).size(px(12.)))
+                            .on_click(cx.listener(move |this, _, _, cx| this.select_group(&key, cx)))
+                            .child(self.group_arrow(&label, cx))
                             .child(crate::i18n::td(&label))
                             .child(div().text_color(p.text_tertiary).child(format!("{n}")))
                             .child(div().flex_1().mb(px(6.)).h(px(1.)).bg(p.divider))
@@ -4166,7 +4200,6 @@ impl FolderView {
                 match self.rows.get(r).cloned() {
                     Some(Row::Item(vi)) => vi,
                     Some(Row::Header(label, n)) => {
-                        let folded = self.collapsed.contains(label.as_ref());
                         let key = label.to_string();
                         out.push(
                             h_flex()
@@ -4183,8 +4216,8 @@ impl FolderView {
                                 .cursor_pointer()
                                 .hover(|s| s.text_color(p.text))
                                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .on_click(cx.listener(move |this, _, _, cx| this.toggle_group(&key, cx)))
-                                .child(Icon::new(if folded { L::ChevronRight } else { L::ChevronDown }).size(px(12.)))
+                                .on_click(cx.listener(move |this, _, _, cx| this.select_group(&key, cx)))
+                                .child(self.group_arrow(&label, cx))
                                 .child(crate::i18n::td(&label))
                                 .child(div().text_color(p.text_tertiary).child(format!("{n}")))
                                 .child(div().flex_1().h(px(1.)).bg(p.divider))
@@ -5678,6 +5711,19 @@ mod pattern_tests {
 #[cfg(test)]
 mod grid_units_tests {
     use super::{GridUnit, Row, grid_units};
+
+    #[test]
+    fn a_group_heading_selects_only_its_visible_files() {
+        let mut r = rows(&[("Today", 2)]);
+        r.push(Row::Header("Folded".to_string().into(), 5));
+        r.extend([Row::Header("Yesterday".to_string().into(), 2), Row::Item(2), Row::Item(3)]);
+        r.extend([Row::Header("Earlier".to_string().into(), 1), Row::Item(4)]);
+        assert_eq!(super::group_span(&r, "Today"), Some((0, 1)));
+        assert_eq!(super::group_span(&r, "Folded"), None);
+        assert_eq!(super::group_span(&r, "Yesterday"), Some((2, 3)));
+        assert_eq!(super::group_span(&r, "Earlier"), Some((4, 4)));
+        assert_eq!(super::group_span(&r, "Missing"), None);
+    }
 
     fn rows(groups: &[(&str, usize)]) -> Vec<Row> {
         let mut out = Vec::new();
