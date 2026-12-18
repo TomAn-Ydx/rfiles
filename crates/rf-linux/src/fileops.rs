@@ -151,6 +151,13 @@ pub fn new_folder(dir: &Path) -> anyhow::Result<PathBuf> {
     Ok(p)
 }
 
+/// A folder named `name` in `dir` ("name (2)", … when it is taken) — returns the created path.
+pub fn new_folder_named(dir: &Path, name: &str) -> anyhow::Result<PathBuf> {
+    let p = unique_name(dir, name, "");
+    std::fs::create_dir(&p)?;
+    Ok(p)
+}
+
 pub fn new_text_file(dir: &Path) -> anyhow::Result<PathBuf> {
     let p = unique_name(dir, "New Text Document", ".txt");
     std::fs::OpenOptions::new().write(true).create_new(true).open(&p)?;

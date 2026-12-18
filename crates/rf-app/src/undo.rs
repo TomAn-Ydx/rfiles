@@ -12,6 +12,8 @@ use rf_linux::fileops::Transfer;
 pub enum UndoOp {
     Renamed { from: PathBuf, to: PathBuf },
     Created { path: PathBuf },
+    /// Several items made at once ("Folders from a list").
+    CreatedAll { paths: Vec<PathBuf> },
     /// Symbolic links made: (target, link).
     Linked { pairs: Vec<(PathBuf, PathBuf)> },
     /// (source, result) pairs reported by the shell.
@@ -40,7 +42,7 @@ pub fn push(op: UndoOp) {
 pub fn undo(cx: &mut App) {
     let Some(op) = STACK.lock().pop() else { return };
     // creating an item can't be replayed (its contents may have changed), everything else can
-    if !matches!(op, UndoOp::Created { .. }) {
+    if !matches!(op, UndoOp::Created { .. } | UndoOp::CreatedAll { .. }) {
         REDO.lock().push(op.clone());
     }
     match op {
@@ -51,6 +53,7 @@ pub fn undo(cx: &mut App) {
             });
         }
         UndoOp::Created { path } => crate::status_center::delete_ex(cx, vec![path], false, false),
+        UndoOp::CreatedAll { paths } => crate::status_center::delete_ex(cx, paths, false, false),
         UndoOp::Linked { pairs } => crate::status_center::delete_ex(cx, pairs.into_iter().map(|(_, l)| l).collect(), false, false),
         UndoOp::Transferred { kind: Transfer::Copy, pairs } => {
             crate::status_center::delete_ex(cx, pairs.into_iter().map(|(_, dst)| dst).collect(), false, false)
@@ -99,7 +102,7 @@ pub fn redo(cx: &mut App) {
                 rf_linux::fileops::rename(&from, &name)
             });
         }
-        UndoOp::Created { .. } => {}
+        UndoOp::Created { .. } | UndoOp::CreatedAll { .. } => {}
         UndoOp::Linked { pairs } => {
             for (target, link) in pairs {
                 if let Err(e) = rf_linux::fileops::make_link(&target, &link) {

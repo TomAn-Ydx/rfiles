@@ -608,6 +608,7 @@ fn own_new_items(me: &Me) -> Vec<Item> {
     let mut v = vec![
         Item::action(t!("Folder"), MenuIcon::Tinted(L::Folder, crate::theme::kind_color(crate::icons::Category::Folder, true)), act(me, |v, _, cx| v.create_new(true, cx)))
             .hint("Ctrl+Shift+N"),
+        Item::action(t!("Folders from a list…"), icon(L::FolderPlus), act(me, |v, w, cx| v.create_many_folders(w, cx))),
         Item::action(t!("Text document"), icon(L::FileText), act(me, |v, _, cx| v.create_new(false, cx))),
     ];
     // the user's templates (~/Templates), as other file managers offer them

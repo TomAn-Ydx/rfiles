@@ -6,6 +6,7 @@ mod background;
 mod renamed;
 mod archive_view;
 mod folder_history;
+mod new_folders;
 mod bulk_rename;
 mod command_palette;
 mod conflict_dialog;

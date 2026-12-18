@@ -5762,5 +5762,29 @@
  {
   "id": "34ac2e17",
   "en": "Remove from recent folders"
+ },
+ {
+  "id": "08349049",
+  "en": "Folders from a list…"
+ },
+ {
+  "id": "0447c924",
+  "en": "Type one folder name on each line."
+ },
+ {
+  "id": "1552e42f",
+  "en": "Folders from a list"
+ },
+ {
+  "id": "72ae5068",
+  "en": "The folders are made in: {dir}"
+ },
+ {
+  "id": "5291675e",
+  "en": "One name on each line"
+ },
+ {
+  "id": "ec1b873c",
+  "en": "New folders"
  }
 ]
