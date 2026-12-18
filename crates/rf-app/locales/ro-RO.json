@@ -1413,5 +1413,7 @@
  "3cf6925b": "Un dosar deschis într-o filă nouă, Ctrl+T și butonul plus: fila se așază imediat după cea din față, nu la capăt",
  "b0b13f81": "Eliminare fixare",
  "d896e58e": "Mutare într-un folder",
- "6268d49f": "Alege un dosar…"
+ "6268d49f": "Alege un dosar…",
+ "22ba7ec6": "Calea fiecărui panou în vizualizarea dublă",
+ "b9e9501f": "Fiecare panou afișează calea dosarului său deasupra lui; bara de adrese afișează doar calea panoului activ"
 }

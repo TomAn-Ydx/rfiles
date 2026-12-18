@@ -1416,5 +1416,10 @@
  "d896e58e": "Klasöre taşı",
  "6268d49f": "Klasör seç…",
  "41bee00d": "Listenin başında üst klasör (..) satırı",
- "5c79be18": "Ayrıntılar ve Izgara görünümünde. Çift tıklamak ya da üzerindeyken Enter üst klasöre çıkar; seçilmez, sayılmaz, sürüklenmez."
+ "5c79be18": "Ayrıntılar ve Izgara görünümünde. Çift tıklamak ya da üzerindeyken Enter üst klasöre çıkar; seçilmez, sayılmaz, sürüklenmez.",
+ "22ba7ec6": "Çift bölmede her bölmenin yolu",
+ "b9e9501f": "Her bölmenin üstünde kendi klasörünün yolu durur; adres çubuğu yalnızca etkin bölmeninkini gösterir",
+ "b5ed07cc": "Çift bölmede her bölmenin Geri ve Yukarı düğmeleri",
+ "58f46c20": "Her bölmenin üstündeki şeritte yalnızca o bölmeyi yöneten küçük Geri ve Yukarı düğmeleri durur; bölme yolları kapalı olsa da şerit görünür.",
+ "42f35940": "Yukarı"
 }

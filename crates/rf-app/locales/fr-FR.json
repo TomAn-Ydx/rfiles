@@ -1413,5 +1413,7 @@
  "3cf6925b": "Un dossier ouvert dans un nouvel onglet, Ctrl+T et le bouton plus : l'onglet s'insère juste après celui qui est au premier plan, et non à la fin",
  "b0b13f81": "Détacher",
  "d896e58e": "Déplacer vers un dossier",
- "6268d49f": "Choisir un dossier…"
+ "6268d49f": "Choisir un dossier…",
+ "22ba7ec6": "Chemin de chaque volet en double volet",
+ "b9e9501f": "Chaque volet affiche le chemin de son propre dossier au-dessus de lui ; la barre d'adresse n'affiche que celui du volet actif"
 }

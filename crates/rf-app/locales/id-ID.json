@@ -1413,5 +1413,7 @@
  "3cf6925b": "Folder yang dibuka di tab baru, Ctrl+T, dan tombol plus: tab diletakkan tepat setelah tab di depannya, bukan di akhir",
  "b0b13f81": "Lepas sematan",
  "d896e58e": "Pindahkan ke folder",
- "6268d49f": "Pilih folder…"
+ "6268d49f": "Pilih folder…",
+ "22ba7ec6": "Jalur setiap panel pada tampilan dua panel",
+ "b9e9501f": "Setiap panel menampilkan jalur foldernya sendiri di atasnya; bilah alamat hanya menampilkan panel yang aktif"
 }

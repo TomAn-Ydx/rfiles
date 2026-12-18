@@ -1413,5 +1413,7 @@
  "3cf6925b": "Una cartella aperta in una nuova scheda, con Ctrl+T e il pulsante +: la scheda va subito dopo quella in primo piano, non in fondo",
  "b0b13f81": "Rimuovi",
  "d896e58e": "Sposta in una cartella",
- "6268d49f": "Scegli una cartella…"
+ "6268d49f": "Scegli una cartella…",
+ "22ba7ec6": "Percorso di ogni riquadro nel doppio riquadro",
+ "b9e9501f": "Ogni riquadro mostra sopra di sé il percorso della propria cartella; la barra degli indirizzi mostra solo quello del riquadro attivo"
 }

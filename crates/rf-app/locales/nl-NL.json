@@ -1413,5 +1413,7 @@
  "3cf6925b": "Een map in een nieuw tabblad, Ctrl+T en de plusknop: het tabblad komt direct na het voorste, niet aan het eind",
  "b0b13f81": "Losmaken",
  "d896e58e": "Naar een map verplaatsen",
- "6268d49f": "Map kiezen…"
+ "6268d49f": "Map kiezen…",
+ "22ba7ec6": "Pad van elk paneel in dubbel paneel",
+ "b9e9501f": "Elk paneel toont het pad van de eigen map erboven; de adresbalk toont alleen dat van het actieve paneel"
 }

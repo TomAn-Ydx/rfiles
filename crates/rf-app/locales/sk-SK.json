@@ -1413,5 +1413,7 @@
  "3cf6925b": "Priečinok otvorený v novej karte, Ctrl+T a tlačidlo plus: karta sa zaradí hneď za predchádzajúcu, nie na koniec",
  "b0b13f81": "Odopnúť",
  "d896e58e": "Presunúť do priečinka",
- "6268d49f": "Vybrať priečinok…"
+ "6268d49f": "Vybrať priečinok…",
+ "22ba7ec6": "Cesta každého panela",
+ "b9e9501f": "Každý panel zobrazuje nad sebou cestu svojho priečinka; adresný riadok zobrazuje iba cestu aktívneho panela"
 }

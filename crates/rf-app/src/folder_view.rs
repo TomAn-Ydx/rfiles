@@ -1123,6 +1123,21 @@ impl FolderView {
         }
     }
 
+    /// Goes up to `to`, a folder above the one shown (a step of a pane's path): as Up does, the folder that led
+    /// down from it gets selected (Settings → "Select the previous folder when going up").
+    pub fn go_up_to(&mut self, to: Location, cx: &mut Context<Self>) {
+        let from = self.location().clone();
+        if from == to {
+            return;
+        }
+        if cx.global::<crate::settings::Settings>().select_previous_on_up {
+            if let Some(name) = came_from_child(from.path(), to.path()) {
+                self.reselect = Some(name);
+            }
+        }
+        self.navigate(to, cx);
+    }
+
     fn ensure_column(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
         if self.column_cache.contains_key(&dir) || !self.column_pending.insert(dir.clone()) {
             return;

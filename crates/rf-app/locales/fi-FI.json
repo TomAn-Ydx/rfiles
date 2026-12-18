@@ -1413,5 +1413,7 @@
  "3cf6925b": "Uuteen välilehteen avattu kansio, Ctrl+T ja plus-painike: välilehti tulee heti edellisen jälkeen eikä loppuun",
  "b0b13f81": "Irrota",
  "d896e58e": "Siirrä kansioon",
- "6268d49f": "Valitse kansio…"
+ "6268d49f": "Valitse kansio…",
+ "22ba7ec6": "Kunkin ruudun polku kaksoisruudussa",
+ "b9e9501f": "Kumpikin ruutu näyttää oman kansionsa polun sen yläpuolella; osoiteriville tulee vain aktiivisen ruudun polku"
 }

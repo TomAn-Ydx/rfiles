@@ -1413,5 +1413,7 @@
  "3cf6925b": "Új lapon megnyitott mappa, Ctrl+T és a plusz gomb: a lap az előtte lévő után kerül, nem a sor végére",
  "b0b13f81": "Rögzítés feloldása",
  "d896e58e": "Áthelyezés mappába",
- "6268d49f": "Mappa kiválasztása…"
+ "6268d49f": "Mappa kiválasztása…",
+ "22ba7ec6": "Az egyes panelek elérési útja kettős panelben",
+ "b9e9501f": "Minden panel a saját mappájának elérési útját mutatja felette; a címsor csak az aktív panelét"
 }

@@ -1416,5 +1416,7 @@
  "3cf6925b": "Ein Ordner in einem neuen Reiter, Strg+T und die Plus-Schaltfläche: Der Reiter erscheint direkt nach dem vorderen, nicht am Ende",
  "b0b13f81": "Lösen",
  "d896e58e": "In einen Ordner verschieben",
- "6268d49f": "Ordner auswählen…"
+ "6268d49f": "Ordner auswählen…",
+ "22ba7ec6": "Pfad jedes Bereichs in der Zweifachansicht",
+ "b9e9501f": "Jeder Bereich zeigt den Pfad seines Ordners darüber; die Adressleiste zeigt nur den Pfad des aktiven Bereichs"
 }

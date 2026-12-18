@@ -1413,5 +1413,7 @@
  "3cf6925b": "Una carpeta oberta en una pestanya nova, Ctrl+T i el botó més: la pestanya va just després de la que hi ha davant, no al final",
  "b0b13f81": "Deixa de fixar",
  "d896e58e": "Mou a una carpeta",
- "6268d49f": "Tria una carpeta…"
+ "6268d49f": "Tria una carpeta…",
+ "22ba7ec6": "Ruta de cada panell en el doble panell",
+ "b9e9501f": "Cada panell mostra la ruta de la seva carpeta a sobre; la barra d’adreces només mostra la del panell actiu"
 }

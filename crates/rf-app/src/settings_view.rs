@@ -746,6 +746,20 @@ fn general(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<
             |s, v| s.dual_pane_vertical = v,
         ),
     ));
+    v.push(card(
+        p,
+        L::FolderOpen,
+        t!("Each pane's path in dual pane"),
+        Some(t!("Each pane shows its own folder's path above it; the address bar shows only the active pane's")),
+        sw("dual-paths", p, s.dual_pane_paths, |s, v| s.dual_pane_paths = v),
+    ));
+    v.push(card(
+        p,
+        L::ArrowLeft,
+        t!("Back and Up buttons on each pane (dual pane)"),
+        Some(t!("The strip above each pane has small Back and Up buttons that act on that pane only; the strip shows even with the pane paths off.")),
+        sw("pane-nav-buttons", p, s.pane_nav_buttons, |s, v| s.pane_nav_buttons = v),
+    ));
 
     v.push(section(p, t!("Context menu")));
     let m = s.menu.clone();

@@ -398,6 +398,12 @@ pub struct Settings {
     pub dual_pane_new_tabs: bool,
     /// Dual pane side by side (true) or stacked (false).
     pub dual_pane_vertical: bool,
+    /// In dual pane, each pane shows its own folder's path above it, every folder of it a step to click: the address bar
+    /// shows only the active pane's.
+    pub dual_pane_paths: bool,
+    /// In dual pane, the strip above each pane also has that pane's own Back and Up buttons (they act on that pane,
+    /// whichever is in front). Off by default.
+    pub pane_nav_buttons: bool,
     /// The first pane's share of a split tab (drag the divider; a double click halves it).
     pub dual_pane_split: f32,
     pub menu: MenuPrefs,
@@ -541,6 +547,8 @@ impl Default for Settings {
             reuse_existing_tab: false,
             dual_pane_new_tabs: false,
             dual_pane_vertical: true,
+            dual_pane_paths: true,
+            pane_nav_buttons: false,
             dual_pane_split: 0.5,
             menu: MenuPrefs::default(),
             smooth_scroll: true,

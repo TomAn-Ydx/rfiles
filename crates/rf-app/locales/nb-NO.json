@@ -1413,5 +1413,7 @@
  "3cf6925b": "En mappe som åpnes i en ny fane, Ctrl+T og pluss-knappen: fanen kommer rett etter den som er foran, ikke sist",
  "b0b13f81": "Løsne",
  "d896e58e": "Flytt til en mappe",
- "6268d49f": "Velg en mappe…"
+ "6268d49f": "Velg en mappe…",
+ "22ba7ec6": "Hver rutes bane i delt visning",
+ "b9e9501f": "Hver rute viser sin egen mappes bane over seg; adresselinjen viser bare den aktive rutens"
 }

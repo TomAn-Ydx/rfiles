@@ -3739,7 +3739,89 @@ impl Render for Workspace {
             Some(right) => {
                 let side_by_side = cx.global::<crate::settings::Settings>().dual_pane_vertical;
                 let share = self.split;
+                let (show_paths, pane_buttons) = {
+                    let s = cx.global::<crate::settings::Settings>();
+                    (s.dual_pane_paths, s.pane_nav_buttons)
+                };
                 let pane = |view: Entity<FolderView>, is_right: bool, active: bool, cx: &mut Context<Self>| {
+                    // The pane's own folder above it: the address bar shows only the active pane's. Each folder of the path
+                    // is a step to click, as in the address bar; a place without a path is its name alone. With
+                    // `pane_nav_buttons` the strip also has this pane's own Back and Up (drawn then even with the paths off).
+                    let path_strip = (show_paths || pane_buttons).then(|| {
+                        let v = view.read(cx);
+                        let (can_back, can_up) = (v.history.can_back(), v.location().parent().is_some());
+                        let steps = pane_path_steps(v.location().path().filter(|_| show_paths));
+                        let title = (show_paths && steps.is_empty()).then(|| v.title(cx));
+                        let last = steps.len().saturating_sub(1);
+                        let color = if active { p.text } else { p.text_secondary };
+                        let nav_button = |id: &'static str, icon: L, enabled: bool, tip: &'static str, go: fn(&mut FolderView, &mut Context<FolderView>), cx: &mut Context<Self>| {
+                            let view = view.clone();
+                            div()
+                                .id((id, usize::from(is_right)))
+                                .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip).build(w, cx))
+                                .size(px(20.))
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(3.))
+                                .text_color(if enabled { p.text } else { p.text_tertiary })
+                                .when(enabled, |d| {
+                                    d.cursor_pointer().hover(|s| s.bg(p.hover)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                        cx.stop_propagation();
+                                        // the pane the button is on is the one in front from now on
+                                        this.set_active_pane(is_right, cx);
+                                        view.update(cx, |v, cx| go(v, cx));
+                                    }))
+                                })
+                                .child(Icon::new(icon).size(px(14.)))
+                        };
+                        let buttons = pane_buttons.then(|| {
+                            h_flex()
+                                .flex_none()
+                                .gap_0p5()
+                                .mr_1()
+                                .child(nav_button("pane-back", L::ArrowLeft, can_back, t!("Back"), |v, cx| v.back(cx), cx))
+                                .child(nav_button("pane-up", L::ArrowUp, can_up, t!("Up"), |v, cx| v.up(cx), cx))
+                        });
+                        div()
+                            .flex_none()
+                            .h(px(24.))
+                            .px_2()
+                            .flex()
+                            .items_center()
+                            .border_b_1()
+                            .border_color(p.divider)
+                            .text_xs()
+                            .text_color(color)
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .children(buttons)
+                            .when_some(title, |d, t| d.px_3().text_ellipsis().child(t))
+                            .children(steps.into_iter().enumerate().map(|(i, (name, dir))| {
+                                let view = view.clone();
+                                h_flex()
+                                    .flex_none()
+                                    .items_center()
+                                    .when(i > 0, |d| d.child(div().px_0p5().text_color(p.text_tertiary).child("›")))
+                                    .child(
+                                        div()
+                                            .id(("pane-step", usize::from(is_right) * 4096 + i))
+                                            .px_1()
+                                            .rounded(px(3.))
+                                            .when(i == last, |d| d.font_weight(FontWeight::MEDIUM))
+                                            .when(i < last, |d| d.cursor_pointer().hover(|s| s.bg(p.hover)))
+                                            .child(name)
+                                            .when(i < last, |d| {
+                                                d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                                    this.set_active_pane(is_right, cx);
+                                                    view.update(cx, |v, cx| v.go_up_to(Location::Path(dir.clone()), cx));
+                                                }))
+                                            }),
+                                    )
+                            }))
+                    });
+                    let has_strip = path_strip.is_some();
                     div()
                         // the first pane takes its share, the second the rest
                         .when(is_right, |d| d.flex_1())
@@ -3753,7 +3835,8 @@ impl Render for Workspace {
                         .capture_any_mouse_down(cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                             this.set_active_pane(is_right, cx)
                         }))
-                        .child(view)
+                        .when_some(path_strip, |d, strip| d.flex().flex_col().child(strip).child(div().flex_1().min_h_0().child(view.clone())))
+                        .when(!has_strip, |d| d.child(view.clone()))
                         .when(active, |d| {
                             d.child(div().absolute().top_0().left_0().right_0().h(px(2.)).bg(p.accent))
                         })
@@ -4294,5 +4377,49 @@ mod pinned_tab_tests {
         let s = Settings { session_tab_marks: marks.clone(), ..Default::default() };
         let back: Settings = toml::from_str(&toml::to_string_pretty(&s).unwrap()).unwrap();
         assert_eq!(back.session_tab_marks, marks);
+    }
+}
+
+/// The steps of a pane's path strip, root first: each folder with where a click on it goes. A deep path keeps its
+/// root and its last three folders; the ones between fold into "…", which goes to the last of them (the strip is a
+/// pane wide, and its end, the folder shown, must not be the part cut off).
+fn pane_path_steps(path: Option<&Path>) -> Vec<(String, PathBuf)> {
+    let Some(path) = path else { return Vec::new() };
+    let mut steps: Vec<(String, PathBuf)> = path.ancestors().map(|a| (rf_core::history::display_name(a), a.to_path_buf())).collect();
+    steps.reverse();
+    if steps.len() > 5 {
+        let n = steps.len();
+        let mut kept = vec![steps[0].clone(), ("…".to_string(), steps[n - 4].1.clone())];
+        kept.extend(steps[n - 3..].iter().cloned());
+        kept
+    } else {
+        steps
+    }
+}
+
+#[cfg(test)]
+mod pane_path_tests {
+    use super::pane_path_steps;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn a_short_path_has_every_folder_as_a_step() {
+        let steps = pane_path_steps(Some(Path::new("/home/me/docs")));
+        let dirs: Vec<PathBuf> = steps.iter().map(|s| s.1.clone()).collect();
+        assert_eq!(dirs, ["/", "/home", "/home/me", "/home/me/docs"].map(PathBuf::from));
+    }
+
+    #[test]
+    fn a_deep_path_folds_its_middle_into_one_step() {
+        let steps = pane_path_steps(Some(Path::new("/a/b/c/d/e/f")));
+        assert_eq!(steps.len(), 5);
+        assert_eq!(steps[0].1, PathBuf::from("/"));
+        assert_eq!(steps[1], ("…".to_string(), PathBuf::from("/a/b/c")));
+        assert_eq!(steps[4].1, PathBuf::from("/a/b/c/d/e/f"));
+    }
+
+    #[test]
+    fn a_place_without_a_path_has_no_steps() {
+        assert!(pane_path_steps(None).is_empty());
     }
 }

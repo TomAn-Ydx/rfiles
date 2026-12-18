@@ -1413,5 +1413,7 @@
  "3cf6925b": "Folder na binuksan sa bagong tab, Ctrl+T at ang plus button: ang tab ay ilalagay pagkatapos ng nasa harap, hindi sa dulo",
  "b0b13f81": "I-unpin",
  "d896e58e": "Ilipat sa isang folder",
- "6268d49f": "Pumili ng folder…"
+ "6268d49f": "Pumili ng folder…",
+ "22ba7ec6": "Path ng bawat pane sa dual pane",
+ "b9e9501f": "Ipinapakita ng bawat pane ang sarili nitong path ng folder sa itaas; ang address bar ay nagpapakita lamang ng path ng aktibong pane"
 }

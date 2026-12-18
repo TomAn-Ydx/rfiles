@@ -1413,5 +1413,7 @@
  "3cf6925b": "En mapp som öppnas i en ny flik, Ctrl+T och plusknappen: fliken hamnar direkt efter den som är framför, inte sist",
  "b0b13f81": "Lossa",
  "d896e58e": "Flytta till en mapp",
- "6268d49f": "Välj en mapp…"
+ "6268d49f": "Välj en mapp…",
+ "22ba7ec6": "Varje rutas sökväg i dubbel panel",
+ "b9e9501f": "Varje ruta visar sin egen mapps sökväg ovanför sig; adressfältet visar bara den aktiva rutans"
 }

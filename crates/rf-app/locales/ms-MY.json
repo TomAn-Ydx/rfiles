@@ -1413,5 +1413,7 @@
  "3cf6925b": "Folder yang dibuka dalam tab baharu, Ctrl+T dan butang tambah: tab diletakkan betul-betul selepas tab di hadapan, bukan di hujung",
  "b0b13f81": "Nyahsemat",
  "d896e58e": "Alih ke folder",
- "6268d49f": "Pilih folder…"
+ "6268d49f": "Pilih folder…",
+ "22ba7ec6": "Laluan setiap anak tetingkap dalam dwi anak tetingkap",
+ "b9e9501f": "Setiap anak tetingkap memaparkan laluan folder sendiri di atasnya; bar alamat hanya memaparkan laluan anak tetingkap aktif"
 }

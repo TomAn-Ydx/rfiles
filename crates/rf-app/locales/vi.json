@@ -1413,5 +1413,7 @@
  "3cf6925b": "Thư mục mở trong thẻ mới, Ctrl+T và nút dấu cộng: thẻ nằm ngay sau thẻ đang mở, không phải ở cuối",
  "b0b13f81": "Bỏ ghim",
  "d896e58e": "Chuyển vào thư mục",
- "6268d49f": "Chọn thư mục…"
+ "6268d49f": "Chọn thư mục…",
+ "22ba7ec6": "Đường dẫn của mỗi ngăn trong chế độ hai ngăn",
+ "b9e9501f": "Mỗi ngăn hiển thị đường dẫn thư mục của chính nó ở phía trên; thanh địa chỉ chỉ hiển thị đường dẫn của ngăn đang hoạt động"
 }

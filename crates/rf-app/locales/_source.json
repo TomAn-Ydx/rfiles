@@ -5695,5 +5695,28 @@
   "id": "5c79be18",
   "en": "In the Details and Grid views. A double-click, or Enter while it has the keyboard, goes up a folder; it is never selected, counted or dragged.",
   "new": true
+ },
+ {
+  "id": "22ba7ec6",
+  "en": "Each pane's path in dual pane"
+ },
+ {
+  "id": "b9e9501f",
+  "en": "Each pane shows its own folder's path above it; the address bar shows only the active pane's"
+ },
+ {
+  "id": "b5ed07cc",
+  "en": "Back and Up buttons on each pane (dual pane)",
+  "new": true
+ },
+ {
+  "id": "58f46c20",
+  "en": "The strip above each pane has small Back and Up buttons that act on that pane only; the strip shows even with the pane paths off.",
+  "new": true
+ },
+ {
+  "id": "42f35940",
+  "en": "Up",
+  "new": true
  }
 ]

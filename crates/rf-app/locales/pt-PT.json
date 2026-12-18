@@ -1413,5 +1413,7 @@
  "3cf6925b": "Uma pasta aberta num novo separador, Ctrl+T e o botão +: o separador fica logo a seguir ao da frente, e não no fim",
  "b0b13f81": "Desafixar",
  "d896e58e": "Mover para uma pasta",
- "6268d49f": "Escolher uma pasta…"
+ "6268d49f": "Escolher uma pasta…",
+ "22ba7ec6": "Caminho de cada painel no painel duplo",
+ "b9e9501f": "Cada painel mostra o caminho da sua pasta acima de si; a barra de endereços mostra apenas o do painel ativo"
 }
