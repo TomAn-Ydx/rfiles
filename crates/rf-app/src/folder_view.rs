@@ -1225,6 +1225,16 @@ impl FolderView {
             strip = strip.child(static_column(("col-anc", k).into(), dir, list, Some(on_path), Some(handle), p, entity.clone()));
         }
         let count = self.visible.len();
+        // nothing to list: why, where the rows would be
+        let note = (count == 0).then(|| {
+            if self.loading {
+                (self.load_started.elapsed() >= SLOW_LOAD).then(|| t!("Loading…").to_string())
+            } else if self.filter.query.is_empty() {
+                Some(t!("This folder is empty").to_string())
+            } else {
+                Some(t!("No matching items").to_string())
+            }
+        });
         strip = strip.child(
             div()
                 .w(COL_W)
@@ -1232,6 +1242,8 @@ impl FolderView {
                 .h_full()
                 .border_r_1()
                 .border_color(p.divider)
+                .relative()
+                .when_some(note.flatten(), |d, n| d.child(div().absolute().p_3().text_xs().text_color(p.text_tertiary).child(n)))
                 .child(
                     uniform_list("col-cur", count, cx.processor(|this, range, window, cx| this.render_col_rows(range, window, cx)))
                         .track_scroll(&self.scroll)
@@ -4543,11 +4555,14 @@ impl FolderView {
         let empty = count == 0 && self.rows.is_empty();
         // Details and Grid get a scrollbar over the list (Columns has one list per column).
         let mut list_body = false;
+        // Columns keep their place for an empty folder (and a slow one): the open folder's column
+        // says so, the others stay
+        let columns = self.view_mode == ViewMode::Columns && self.current_dir().is_some() && !self.is_search();
         let body: AnyElement = if let Some(err) = &self.error {
             empty_state(p, L::TriangleAlert, crate::i18n::td(err), t!("Couldn't open folder")).into_any_element()
-        } else if empty && self.loading && self.load_started.elapsed() >= SLOW_LOAD {
+        } else if !columns && empty && self.loading && self.load_started.elapsed() >= SLOW_LOAD {
             empty_state(p, L::LoaderCircle, t!("Loading…").to_string(), "").into_any_element()
-        } else if empty && !self.loading {
+        } else if !columns && empty && !self.loading {
             if let Location::Search { root, query } = self.location().clone() {
                 self.empty_search(p, root, query, cx)
             } else {
