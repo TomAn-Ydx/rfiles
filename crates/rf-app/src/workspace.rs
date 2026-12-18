@@ -179,12 +179,6 @@ pub struct Workspace {
     tree_icons: std::collections::HashMap<PathBuf, Vec<String>>,
     /// Window width from the last frame (breadcrumb collapsing).
     viewport_w: f32,
-    /// Drag-resize detection: the last size rendered at, and when the size last changed.
-    last_viewport: Option<Size<Pixels>>,
-    last_size_change: Option<std::time::Instant>,
-    /// While now is before this, the folder panes render blank (`pane_content`).
-    resize_until: Option<std::time::Instant>,
-    resize_gen: u64,
     last_session: Vec<String>,
     _bulk_sub: Option<Subscription>,
     _palette_sub: Option<Subscription>,
@@ -540,10 +534,6 @@ impl Workspace {
             drag_hover_tab: None,
             sidebar_ext_drag: false,
             viewport_w: 1300.,
-            last_viewport: None,
-            last_size_change: None,
-            resize_until: None,
-            resize_gen: 0,
             last_session: Vec::new(),
             _bulk_sub: None,
             _palette_sub: None,
@@ -578,50 +568,6 @@ impl Workspace {
     fn toggle_preview(&mut self, cx: &mut Context<Self>) {
         let v = !self.preview_open;
         crate::settings::update(cx, |s| s.preview_open = v);
-    }
-
-    /// Drag-resize detection, called on every render with the current window size: a window
-    /// whose size changes again within `GAP` is being dragged, so the folder panes go blank
-    /// (`pane_content`) until `IDLE` after the last change. A single step (a maximize, a
-    /// sidebar toggle) never trips it — only repeated changes do.
-    fn track_resize(&mut self, size: Size<Pixels>, cx: &mut Context<Self>) {
-        use std::time::{Duration, Instant};
-        const GAP: Duration = Duration::from_millis(250);
-        const IDLE: Duration = Duration::from_millis(150);
-        let now = Instant::now();
-        if self.last_viewport == Some(size) {
-            return;
-        }
-        let dragging = self.resize_until.is_some_and(|t| now < t)
-            || self.last_size_change.is_some_and(|t| now.saturating_duration_since(t) < GAP);
-        self.last_viewport = Some(size);
-        self.last_size_change = Some(now);
-        if !dragging {
-            return;
-        }
-        self.resize_until = Some(now + IDLE);
-        self.resize_gen += 1;
-        let generation = self.resize_gen;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(IDLE).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.resize_gen != generation {
-                    return;
-                }
-                this.resize_until = None;
-                cx.notify();
-            });
-        });
-    }
-
-    /// The folder pane's content — or a blank of the same size while the window is being
-    /// drag-resized: the full list is heavy enough that every drag frame lagged behind the
-    /// pointer, and nothing in it changes during a drag anyway.
-    fn pane_content(&self, view: Entity<FolderView>, p: &Palette) -> AnyElement {
-        if self.resize_until.is_some_and(|t| std::time::Instant::now() < t) {
-            return div().size_full().bg(p.content_bg).into_any_element();
-        }
-        view.into_any_element()
     }
 
     pub(crate) fn active_view(&self) -> Entity<FolderView> {
@@ -3605,9 +3551,7 @@ impl Render for Workspace {
                 }
             }
         }
-        let viewport = window.viewport_size();
-        self.viewport_w = f32::from(viewport.width);
-        self.track_resize(viewport, cx);
+        self.viewport_w = f32::from(window.viewport_size().width);
         let titlebar = self.render_titlebar(&p, cx);
         let toolbar = self.render_toolbar(&p, cx);
         let commandbar = self.render_commandbar(&p, cx);
@@ -3686,7 +3630,7 @@ impl Render for Workspace {
         }
         let tab_state = self.tabs[self.active].clone();
         let content: AnyElement = match &tab_state.right {
-            None => div().size_full().child(self.pane_content(tab_state.left.clone(), &p)).into_any_element(),
+            None => div().size_full().child(tab_state.left.clone()).into_any_element(),
             Some(right) => {
                 let side_by_side = cx.global::<crate::settings::Settings>().dual_pane_vertical;
                 let share = self.split;
@@ -3704,7 +3648,7 @@ impl Render for Workspace {
                         .capture_any_mouse_down(cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                             this.set_active_pane(is_right, cx)
                         }))
-                        .child(self.pane_content(view, &p))
+                        .child(view)
                         .when(active, |d| {
                             d.child(div().absolute().top_0().left_0().right_0().h(px(2.)).bg(p.accent))
                         })
