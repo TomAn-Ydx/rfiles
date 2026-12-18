@@ -1346,6 +1346,13 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     ));
     v.push(card(p, L::FileType, t!("Show file extensions"), None, sw("ext", p, s.show_extensions, |s, v| s.show_extensions = v)));
     v.push(card(p, L::Image, t!("Show thumbnails"), None, sw("thumbs", p, s.show_thumbnails, |s, v| s.show_thumbnails = v)));
+    v.push(card(
+        p,
+        L::HardDrive,
+        t!("Size under the name in the grid"),
+        Some(t!("Each item's size under it; a folder's when its size is known")),
+        sw("tile-size-line", p, s.tile_size_line, |s, v| s.tile_size_line = v),
+    ));
     v.push(card(p, L::SquareCheck, t!("Show checkboxes when selecting"), None, sw("checkboxes", p, s.show_checkboxes, |s, v| s.show_checkboxes = v)));
     // Linux has no drive letters: people name drives differently
     v.push(card(

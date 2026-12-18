@@ -5734,5 +5734,13 @@
  {
   "id": "f01bec6b",
   "en": "The one not in use"
+ },
+ {
+  "id": "341b3248",
+  "en": "Size under the name in the grid"
+ },
+ {
+  "id": "6a369181",
+  "en": "Each item's size under it; a folder's when its size is known"
  }
 ]

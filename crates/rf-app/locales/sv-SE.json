@@ -1419,5 +1419,7 @@
  "9ea0299f": "Fönsterruta som stängs när dubbla rutor stängs av",
  "4b1a9652": "Den högra",
  "79bfc85d": "Den vänstra",
- "f01bec6b": "Den som inte används"
+ "f01bec6b": "Den som inte används",
+ "341b3248": "Storlek under namnet i rutnätet",
+ "6a369181": "Varje objekts storlek under det; en mapps när storleken är känd"
 }

@@ -1419,5 +1419,7 @@
  "9ea0299f": "Panel, který se zavře po vypnutí dvou panelů",
  "4b1a9652": "Pravý",
  "79bfc85d": "Levý",
- "f01bec6b": "Ten, který se nepoužívá"
+ "f01bec6b": "Ten, který se nepoužívá",
+ "341b3248": "Velikost pod názvem v mřížce",
+ "6a369181": "Velikost každé položky pod ní; u složky, když je známa"
 }

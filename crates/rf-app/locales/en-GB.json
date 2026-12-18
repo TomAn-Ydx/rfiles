@@ -1419,5 +1419,7 @@
  "9ea0299f": "Pane that closes when dual pane is switched off",
  "4b1a9652": "The right one",
  "79bfc85d": "The left one",
- "f01bec6b": "The one not in use"
+ "f01bec6b": "The one not in use",
+ "341b3248": "Size under the name in the grid",
+ "6a369181": "Each item's size under it; a folder's when its size is known"
 }

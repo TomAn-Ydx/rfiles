@@ -1419,5 +1419,7 @@
  "9ea0299f": "Panel que se cierra al desactivar el panel doble",
  "4b1a9652": "El derecho",
  "79bfc85d": "El izquierdo",
- "f01bec6b": "El que no se usa"
+ "f01bec6b": "El que no se usa",
+ "341b3248": "Tamaño bajo el nombre en la cuadrícula",
+ "6a369181": "El tamaño de cada elemento debajo; el de una carpeta cuando se conoce"
 }

@@ -1422,5 +1422,7 @@
  "9ea0299f": "Bereich, der beim Ausschalten der Zweiteilung schließt",
  "4b1a9652": "Der rechte",
  "79bfc85d": "Der linke",
- "f01bec6b": "Der nicht benutzte"
+ "f01bec6b": "Der nicht benutzte",
+ "341b3248": "Größe unter dem Namen im Raster",
+ "6a369181": "Die Größe jedes Elements darunter; die eines Ordners, wenn sie bekannt ist"
 }

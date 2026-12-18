@@ -382,6 +382,9 @@ pub struct Settings {
     /// The one-time move from "details" to "adaptive" (0.3.3) has been made.
     pub adaptive_offered: bool,
     pub show_extensions: bool,
+    /// A line with the size under each tile's name in the grid (off). A folder's size when it is known (Calculate folder
+    /// sizes, or measured by hand).
+    pub tile_size_line: bool,
     /// Custom shortcuts: keystroke → action, e.g. `"ctrl-k" = "NewFolder"` (names as in the
     /// command palette's actions; `rfiles::` prefix optional). Applied at startup.
     pub keybindings: std::collections::BTreeMap<String, String>,
@@ -549,6 +552,7 @@ impl Default for Settings {
             star_asked: false,
             adaptive_offered: false,
             show_extensions: true,
+            tile_size_line: false,
             keybindings: Default::default(),
             window: None,
             date_format: DatePref::Application,
@@ -628,6 +632,13 @@ static SOLID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new
 static ANIM: AtomicU8 = AtomicU8::new(0);
 
 static DRIVE_NAMES: AtomicU8 = AtomicU8::new(0);
+
+static TILE_SIZE_LINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A grid tile has a line with the item's size under its name (`Settings::tile_size_line`).
+pub fn tile_size_line() -> bool {
+    TILE_SIZE_LINE.load(Ordering::Relaxed)
+}
 
 static ADDRESS_URL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
@@ -772,6 +783,7 @@ impl Settings {
         ANIM.store(self.animations as u8, Ordering::Relaxed);
         DRIVE_NAMES.store(self.drive_names as u8, Ordering::Relaxed);
         ADDRESS_URL.store(self.address_shows_url, Ordering::Relaxed);
+        TILE_SIZE_LINE.store(self.tile_size_line, Ordering::Relaxed);
         THEME.store(
             match self.theme {
                 ThemePref::System => 0,

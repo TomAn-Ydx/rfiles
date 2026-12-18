@@ -2473,7 +2473,7 @@ impl FolderView {
     }
     fn grid_row_h(&self) -> Pixels {
         match self.grid_style {
-            GridStyle::Tiles => px(GRID_SIZES[self.grid_size as usize].1),
+            GridStyle::Tiles => px(GRID_SIZES[self.grid_size as usize].1 + if crate::settings::tile_size_line() { TILE_SIZE_LINE } else { 0. }),
             GridStyle::Cards => px(84.),
             GridStyle::List => px(32.),
         }
@@ -2800,9 +2800,26 @@ impl FolderView {
             f.push(format::datetime(e.modified_ms));
             f
         });
+        // Settings › "Size under the name in the grid": a file's size, a folder's when it has been measured
+        let size_line = (style == GridStyle::Tiles && crate::settings::tile_size_line())
+            .then(|| {
+                if !e.is_dir() {
+                    return Some(format::size(e.size));
+                }
+                let path = self.path_of(ei)?;
+                matches!(self.folder_sizes.get(&path), Some(DirSize::Done(_))).then(|| format::size(e.size))
+            })
+            .flatten()
+            .map(|s| div().w_full().text_xs().line_height(px(TILE_SIZE_LINE)).text_center().text_color(p.text_tertiary).whitespace_nowrap().child(s));
         let name_text = SharedString::from(shown_name(e, show_ext));
         let base = match style {
-            GridStyle::Tiles => v_flex().p_1().gap_1().items_center().child(div().size(visual_px + px(4.)).flex().items_center().justify_center().child(visual)).child(label),
+            GridStyle::Tiles => v_flex()
+                .p_1()
+                .gap_1()
+                .items_center()
+                .child(div().size(visual_px + px(4.)).flex().items_center().justify_center().child(visual))
+                .child(label)
+                .children(size_line),
             GridStyle::Cards => h_flex()
                 .px_2()
                 .gap_3()
@@ -5373,6 +5390,9 @@ const GRID_GAP: Pixels = px(4.);
 const LIST_PAD_TOP: f32 = 8.;
 const LIST_PAD_LEFT: f32 = 6.;
 /// Grid sizes (Ctrl+= / Ctrl+-): tile width, row height, thumbnail pixels.
+/// The height of the size line under a grid tile's name (Settings › "Size under the name in the grid").
+const TILE_SIZE_LINE: f32 = 16.;
+
 const GRID_SIZES: [(f32, f32, u32); 5] = [(76., 94., 64), (92., 112., 80), (124., 150., 128), (172., 204., 192), (236., 276., 272)];
 const DEFAULT_GRID_SIZE: u8 = 2;
 /// Details row heights for the "Size" slider (30 = the classic one).
