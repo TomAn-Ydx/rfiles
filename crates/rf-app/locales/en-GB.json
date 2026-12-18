@@ -1421,5 +1421,6 @@
  "79bfc85d": "The left one",
  "f01bec6b": "The one not in use",
  "341b3248": "Size under the name in the grid",
- "6a369181": "Each item's size under it; a folder's when its size is known"
+ "6a369181": "Each item's size under it; a folder's when its size is known",
+ "c5e435b1": "Toggle single-click to open"
 }

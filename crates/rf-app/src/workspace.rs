@@ -4106,6 +4106,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|_, _: &ToggleFullscreen, window, _| window.toggle_fullscreen()))
             .on_action(cx.listener(|this, _: &ToggleAlwaysOnTop, window, _| this.toggle_always_on_top(window)))
             .on_action(cx.listener(|this, _: &ToggleCompactOverlay, window, cx| this.toggle_compact(window, cx)))
+            .on_action(cx.listener(|_, _: &ToggleSingleClick, _, cx| {
+                crate::settings::update(cx, |s| s.single_click = next_click_pref(s.single_click));
+            }))
             .on_action(cx.listener(|this, _: &GoToFolderAlias, window, cx| {
                 // Files: the address box opens with "@" and lists the aliases
                 this.begin_address_edit(window, cx);
@@ -4457,5 +4460,25 @@ mod dual_close_tests {
     #[test]
     fn older_settings_keep_closing_the_right_pane() {
         assert_eq!(crate::settings::Settings::default().dual_pane_close, C::Right);
+    }
+}
+
+/// Switches between double-click (`Never`) and single-click (`Always`) opening, for the command and its shortcut.
+fn next_click_pref(now: crate::settings::ClickPref) -> crate::settings::ClickPref {
+    use crate::settings::ClickPref as C;
+    match now {
+        C::Never => C::Always,
+        C::Folders | C::Always => C::Never,
+    }
+}
+
+#[cfg(test)]
+mod single_click_tests {
+    #[test]
+    fn toggle_single_click_switches_between_never_and_always() {
+        use crate::settings::ClickPref;
+        assert_eq!(super::next_click_pref(ClickPref::Never), ClickPref::Always);
+        assert_eq!(super::next_click_pref(ClickPref::Always), ClickPref::Never);
+        assert_eq!(super::next_click_pref(ClickPref::Folders), ClickPref::Never);
     }
 }

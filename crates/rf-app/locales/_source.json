@@ -5742,5 +5742,9 @@
  {
   "id": "6a369181",
   "en": "Each item's size under it; a folder's when its size is known"
+ },
+ {
+  "id": "c5e435b1",
+  "en": "Toggle single-click to open"
  }
 ]
