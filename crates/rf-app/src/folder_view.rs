@@ -3716,13 +3716,14 @@ impl FolderView {
     fn render_header(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let w = self.col_widths(cx);
         let search = self.is_search();
-        // drag handle on a column's left edge: dragging left widens it (the sideways room shrinks)
+        // drag handle on a column's right edge: dragging right widens it (the sideways room
+        // shrinks); the handle belongs to the column it stands on, as in a table
         let order = col_order(&cx.global::<crate::settings::Settings>().columns.order);
         let handle = |ix: usize, cx: &mut Context<Self>| {
             div()
                 .id(("col-resize", ix))
                 .absolute()
-                .left(px(-4.))
+                .right(px(-4.))
                 .top_0()
                 .h_full()
                 .w(px(8.))
@@ -3740,33 +3741,6 @@ impl FolderView {
                         }
                         let cur = this.col_widths(cx)[ix];
                         this.col_drag = Some((ix, f32::from(ev.position.x), cur));
-                    }),
-                )
-                .on_drag(ColumnResize, |_, _, _, cx| cx.new(|_| ColumnGhost))
-        };
-        // the Name column's handle stands on its right edge: dragging right widens it, and a
-        // double click fits it to the widest name
-        let name_handle = |cx: &mut Context<Self>| {
-            div()
-                .id(("col-resize", 14_usize))
-                .absolute()
-                .right(px(-4.))
-                .top_0()
-                .h_full()
-                .w(px(8.))
-                .cursor_col_resize()
-                .child(div().mx_auto().w(px(1.)).h_full().bg(p.divider))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        if ev.click_count == 2 {
-                            this.col_drag = None;
-                            this.fit_column(14, window, cx);
-                            return;
-                        }
-                        let cur = this.col_widths(cx)[14];
-                        this.col_drag = Some((14, f32::from(ev.position.x), cur));
                     }),
                 )
                 .on_drag(ColumnResize, |_, _, _, cx| cx.new(|_| ColumnGhost))
@@ -3832,14 +3806,14 @@ impl FolderView {
                 let mut w = this.col_widths(cx);
                 // the columns after Name scroll sideways: a column may grow past the pane's
                 // edge; the Name handle stands on its right edge, so dragging right widens it
+                // every handle stands on its column's right edge: dragging right widens it
                 let dx = f32::from(e.event.position.x) - sx;
-                let nx = if ix == 14 { sw + dx } else { sw - dx };
-                w[ix] = nx.clamp(70., 1000.).round();
+                w[ix] = (sw + dx).clamp(70., 1000.).round();
                 this.col_live = Some(w);
                 this.schedule_col_save(cx);
                 cx.notify();
             }))
-            .child(col("h-name", t!("Name"), SortKey::Name, px(w[14]), false, cx).relative().child(name_handle(cx)))
+            .child(col("h-name", t!("Name"), SortKey::Name, px(w[14]), false, cx).relative().child(handle(14, cx)))
             // the columns after Name: clipped to what the pane shows and scrolled sideways as the
             // rows are (Name stands still)
             .child(div().h_full().flex().flex_shrink(1.).min_w_0().overflow_hidden().child(h_flex().h_full().flex_shrink_0().relative().left(px(-self.h_off)).children({
