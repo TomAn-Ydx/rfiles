@@ -1408,5 +1408,8 @@
  "63d94479": "Sous un autre nom",
  "fc1fadef": "Sous un autre nom…",
  "399b3189": "Le fichier entrant est ajouté sous un nom que vous saisissez",
- "f015496b": "Boutons de la barre d'adresse"
+ "f015496b": "Boutons de la barre d'adresse",
+ "62979dc7": "Les nouveaux onglets s'ouvrent à côté de l'onglet courant",
+ "3cf6925b": "Un dossier ouvert dans un nouvel onglet, Ctrl+T et le bouton plus : l'onglet s'insère juste après celui qui est au premier plan, et non à la fin",
+ "b0b13f81": "Détacher"
 }

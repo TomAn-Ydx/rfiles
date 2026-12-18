@@ -1408,5 +1408,8 @@
  "63d94479": "Under another name",
  "fc1fadef": "Under another name…",
  "399b3189": "The incoming file is added under a name you type",
- "f015496b": "Address bar buttons"
+ "f015496b": "Address bar buttons",
+ "62979dc7": "New tabs open beside the current one",
+ "3cf6925b": "A folder opened in a new tab, Ctrl+T and the plus button: the tab goes right after the one in front, not to the end",
+ "b0b13f81": "Unpin"
 }

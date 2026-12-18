@@ -716,6 +716,20 @@ fn general(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<
         cx,
     ));
     v.push(card(p, L::SquarePlus, t!("Always switch to the newly opened tab"), None, sw("focus-tab", p, s.focus_new_tab, |s, v| s.focus_new_tab = v)));
+    v.push(card(
+        p,
+        L::ArrowRight,
+        t!("New tabs open beside the current one"),
+        Some(t!("A folder opened in a new tab, Ctrl+T and the plus button: the tab goes right after the one in front, not to the end")),
+        sw("tabs-beside", p, s.new_tabs_beside, |s, v| s.new_tabs_beside = v),
+    ));
+    v.push(card(
+        p,
+        L::ArrowRight,
+        t!("Switch to the tab that already shows a folder instead of opening another"),
+        None,
+        sw("reuse-tab", p, s.reuse_existing_tab, |s, v| s.reuse_existing_tab = v),
+    ));
 
     v.push(section(p, t!("Dual pane")));
     v.push(card(p, L::Columns2, t!("Open new tabs in dual pane"), None, sw("dual-new", p, s.dual_pane_new_tabs, |s, v| s.dual_pane_new_tabs = v)));

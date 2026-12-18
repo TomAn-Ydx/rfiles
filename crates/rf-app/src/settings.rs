@@ -386,6 +386,10 @@ pub struct Settings {
     pub startup_pages: Vec<String>,
     /// Switch to tabs opened with Ctrl+click / middle click / "Open in new tab".
     pub focus_new_tab: bool,
+    /// A new tab stands right after the one in front instead of at the end of the row.
+    pub new_tabs_beside: bool,
+    /// A folder asked for in a new tab that a tab already shows switches to that tab instead.
+    pub reuse_existing_tab: bool,
     /// New tabs start split in two panes.
     pub dual_pane_new_tabs: bool,
     /// Dual pane side by side (true) or stacked (false).
@@ -526,6 +530,8 @@ impl Default for Settings {
             startup: StartupPref::Continue,
             startup_pages: Vec::new(),
             focus_new_tab: false,
+            new_tabs_beside: false,
+            reuse_existing_tab: false,
             dual_pane_new_tabs: false,
             dual_pane_vertical: true,
             dual_pane_split: 0.5,
