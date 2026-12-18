@@ -337,7 +337,17 @@ fn transfer_inner(
     let arrived = Arc::new(std::sync::Mutex::new(Vec::<std::path::PathBuf>::new()));
     let landed = arrived.clone();
     let top = dest.clone();
-    let on_done: Option<OnDone> = after.map(|f| -> OnDone { Box::new(move |_, cx: &mut App| f(std::mem::take(&mut *arrived.lock().unwrap()), cx)) });
+    // a tag follows its item to where a move takes it (it followed a rename only): what is tagged is looked up here,
+    // before the move; where each went is read from the engine's pairs on the worker, and the tags move when it is done
+    let tagged = if kind == Transfer::Move { crate::tags::under(cx, &sources) } else { Vec::new() };
+    let tag_moves = Arc::new(std::sync::Mutex::new(Vec::<(std::path::PathBuf, std::path::PathBuf)>::new()));
+    let tags_went = tag_moves.clone();
+    let on_done: Option<OnDone> = Some(Box::new(move |_, cx: &mut App| {
+        crate::tags::follow(cx, &std::mem::take(&mut *tag_moves.lock().unwrap()));
+        if let Some(f) = after {
+            f(std::mem::take(&mut *arrived.lock().unwrap()), cx);
+        }
+    }));
     start_with(cx, title, move |t| {
         t.set_verify(verify);
         t.limit.store(limit, Ordering::Relaxed);
@@ -348,6 +358,7 @@ fn transfer_inner(
             fileops::transfer_tracked(kind, &sources, &dest, t.clone())
         };
         let pairs = t.results.lock().unwrap().clone();
+        *tags_went.lock().unwrap() = rf_core::tags::moved_to(&tagged, &pairs);
         // what now sits directly in the destination: the new item, or the folder a merge went into
         let mut tops: Vec<std::path::PathBuf> = Vec::new();
         for (_, dst) in &pairs {
@@ -489,6 +500,20 @@ pub fn extract_to(cx: &mut App, archives: Vec<std::path::PathBuf>, to: ExtractTo
 
 /// Asks for a folder (the desktop's folder dialog) and extracts the archives there: one
 /// archive as is, several each the "smart" way (its own folder, unless it already is one).
+/// Asks for a folder (the desktop's folder chooser) and moves the items there.
+pub fn move_pick(cx: &mut App, sources: Vec<std::path::PathBuf>) {
+    let (tx, rx) = futures::channel::oneshot::channel::<Option<std::path::PathBuf>>();
+    let title = t!("Move to a folder").to_string();
+    rf_linux::sta::run(move |owner| {
+        let _ = tx.send(rf_linux::dialogs::pick(owner, &title, rf_linux::dialogs::Pick::Folder));
+    });
+    cx.spawn(async move |cx| {
+        let Ok(Some(dest)) = rx.await else { return };
+        cx.update(|cx| transfer(cx, Transfer::Move, sources, dest));
+    })
+    .detach();
+}
+
 pub fn extract_pick(cx: &mut App, archives: Vec<std::path::PathBuf>) {
     if archives.is_empty() {
         return;

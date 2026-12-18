@@ -168,8 +168,18 @@ pub fn run(cx: &mut gpui_kit::App, job: impl FnOnce() + Send + 'static) {
 }
 
 /// Quits and starts the installed version once this one has gone (DirectLook quits too, so
-/// the next Space starts the new one).
+/// the next Space starts the new one). Every window's open tabs are saved first: quitting closes
+/// no window, and a session is otherwise saved only when its window closes, so the window came
+/// back without the folders that were open (ported from upstream rustyfiles e157064d, issue
+/// 3684). Deferred, so the window whose button was pressed isn't busy when it is asked.
 pub fn restart(cx: &mut gpui_kit::App) {
+    cx.defer(|cx| {
+        crate::workspace::save_all_sessions(cx);
+        restart_now(cx);
+    });
+}
+
+fn restart_now(cx: &mut gpui_kit::App) {
     rf_linux::single_instance::send_to(&crate::look::ipc::app_name(), &crate::look::ipc::Msg::Quit.encode());
     let started = match rf_linux::sandbox::flatpak_id() {
         // on the host: wait for this sandbox to end, then run the app again

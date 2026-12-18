@@ -59,6 +59,7 @@ fn commands() -> Vec<Cmd> {
         cmd!("Full screen", "F11", L::Maximize, ToggleFullscreen),
         cmd!("Always on top", "", L::Pin, ToggleAlwaysOnTop),
         cmd!("Compact overlay", "", L::PictureInPicture2, ToggleCompactOverlay),
+        cmd!("Toggle single-click to open", "", L::MousePointerClick, ToggleSingleClick),
         cmd!("Go to folder alias", "@", L::AtSign, GoToFolderAlias),
         cmd!("Rotate right", "", L::RotateCw, RotateRight),
         cmd!("Rotate left", "", L::RotateCcw, RotateLeft),

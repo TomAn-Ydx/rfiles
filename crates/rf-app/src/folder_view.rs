@@ -219,6 +219,16 @@ enum Row {
     Item(usize),
 }
 
+/// The first and last visible item of a group, for a click on its heading. A folded group keeps its count but has no
+/// item rows: it selects nothing, and never the next group's files.
+fn group_span(rows: &[Row], label: &str) -> Option<(usize, usize)> {
+    let header = rows.iter().position(|row| matches!(row, Row::Header(name, _) if name.as_ref() == label))?;
+    match &rows[header..] {
+        [Row::Header(_, count), Row::Item(first), ..] if *count > 0 => Some((*first, first + count - 1)),
+        _ => None,
+    }
+}
+
 /// What the user typed in Select by pattern, as a pattern list: `;` or `,` between patterns,
 /// and a part without `*` or `?` matching anywhere in the name ("2024" → "*2024*").
 fn pattern_spec(input: &str) -> String {
@@ -625,6 +635,13 @@ pub struct FolderView {
     pub filter: Filter,
     pub(crate) selected: HashSet<u32>,
     cursor: Option<usize>,
+    /// The keyboard is on the ".." row (Settings → `parent_row`): Up from the first item, or a
+    /// click on it, put it there. It counts only while no item is selected or has the cursor (see
+    /// `parent_row_focused`), so any click or move onto an item ends it.
+    parent_focus: bool,
+    /// The height of the ".." row drawn above the list in this frame (zero without it): the
+    /// selection box is drawn that much lower, where the list's own rows begin.
+    parent_row_h: Pixels,
     anchor: Option<usize>,
     pub loading: bool,
     pub error: Option<String>,
@@ -796,6 +813,8 @@ impl FolderView {
             },
             selected: HashSet::new(),
             cursor: None,
+            parent_focus: false,
+            parent_row_h: px(0.),
             anchor: None,
             loading: false,
             error: None,
@@ -1114,6 +1133,21 @@ impl FolderView {
         }
     }
 
+    /// Goes up to `to`, a folder above the one shown (a step of a pane's path): as Up does, the folder that led
+    /// down from it gets selected (Settings → "Select the previous folder when going up").
+    pub fn go_up_to(&mut self, to: Location, cx: &mut Context<Self>) {
+        let from = self.location().clone();
+        if from == to {
+            return;
+        }
+        if cx.global::<crate::settings::Settings>().select_previous_on_up {
+            if let Some(name) = came_from_child(from.path(), to.path()) {
+                self.reselect = Some(name);
+            }
+        }
+        self.navigate(to, cx);
+    }
+
     fn ensure_column(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
         if self.column_cache.contains_key(&dir) || !self.column_pending.insert(dir.clone()) {
             return;
@@ -1125,7 +1159,19 @@ impl FolderView {
         let d2 = dir.clone();
         let work = cx.background_spawn(async move {
             let mut v = Vec::new();
-            let _ = rf_linux::list_dir(&d2, 4096, &|| false, &mut |b| v.extend(b));
+            // a folder inside an archive is not on disk: its column lists the archive's entries as the main list does
+            // (switching to Columns inside an archive left the side columns empty)
+            match crate::archive_view::split(&d2) {
+                Some((archive, inner)) => {
+                    if crate::archive_view::password_gate(&archive).is_none() {
+                        let (archive, inner) = crate::archive_view::resolved(archive, inner);
+                        v = crate::archive_view::list_inside(&archive, &inner).unwrap_or_default();
+                    }
+                }
+                None => {
+                    let _ = rf_linux::list_dir(&d2, 4096, &|| false, &mut |b| v.extend(b));
+                }
+            }
             v.retain(|e| show_hidden || !e.is_hidden());
             let spec = SortSpec::default();
             v.sort_by(|a, b| spec.compare(a, b));
@@ -1255,7 +1301,13 @@ impl FolderView {
             let list = self.column_cache.get(&nd).cloned();
             strip = strip.child(static_column("col-next".into(), nd, list, None, None, p, entity));
         }
-        strip.into_any_element()
+        // the columns pass the window's width: a bar to scroll through them
+        div()
+            .relative()
+            .size_full()
+            .child(strip)
+            .child(Scrollbar::horizontal(&self.col_scroll).id("columns-hscrollbar").mode(ScrollbarMode::Scrolling))
+            .into_any_element()
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -1360,6 +1412,10 @@ impl FolderView {
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
+        // (the ".." row of the folder that goes does not keep the keyboard in the next one)
+        self.parent_focus = false;
+        // (the sidebar's recent folders: Settings → Sidebar sections → Recent folders)
+        crate::folder_history::record(self.location());
         self.apply_folder_layout(cx);
         self.images.update(cx, |c, _| c.cancel_pending());
         self.git = None;
@@ -1670,17 +1726,25 @@ impl FolderView {
                     // but every open/copy would fail later)
                     Some((archive, inner)) => match crate::archive_view::password_gate(&archive) {
                         Some(wrong) => Err(format!("{}{}{}", crate::archive_view::PASSWORD_MARK, wrong as u8, archive.display())),
-                        None => crate::archive_view::list_inside(&archive, &inner)
-                            .map(|es| {
-                                let n = es.len();
-                                all.extend(es.iter().cloned());
-                                let _ = tx2.unbounded_send(Msg::Batch(es));
-                                n
-                            })
-                            .map_err(|e| match crate::archive_view::password_problem(&e) {
-                                Some(wrong) => format!("{}{}{}", crate::archive_view::PASSWORD_MARK, wrong as u8, archive.display()),
-                                None => format!("{e:#}"),
-                            }),
+                        // an archive inside the archive is read from its copy, and asks for its own password when it
+                        // has one
+                        None => {
+                            let (archive, inner) = crate::archive_view::resolved(archive, inner);
+                            match crate::archive_view::password_gate(&archive) {
+                                Some(wrong) => Err(format!("{}{}{}", crate::archive_view::PASSWORD_MARK, wrong as u8, archive.display())),
+                                None => crate::archive_view::list_inside(&archive, &inner)
+                                    .map(|es| {
+                                        let n = es.len();
+                                        all.extend(es.iter().cloned());
+                                        let _ = tx2.unbounded_send(Msg::Batch(es));
+                                        n
+                                    })
+                                    .map_err(|e| match crate::archive_view::password_problem(&e) {
+                                        Some(wrong) => format!("{}{}{}", crate::archive_view::PASSWORD_MARK, wrong as u8, archive.display()),
+                                        None => format!("{e:#}"),
+                                    }),
+                            }
+                        }
                     },
                     None => rf_linux::list_dir(&path, 512, &|| cancel.load(Ordering::Relaxed), &mut |b| {
                         all.extend(b.iter().cloned());
@@ -1986,6 +2050,31 @@ impl FolderView {
         }
         self.rebuild_visible();
         cx.notify();
+    }
+
+    /// A click on a group's heading selects its files (a folded group opens first).
+    fn select_group(&mut self, label: &str, cx: &mut Context<Self>) {
+        if self.collapsed.remove(label) {
+            self.rebuild_visible();
+        }
+        if let Some((first, last)) = group_span(&self.rows, label) {
+            self.select_range(first, last);
+            self.anchor = Some(first);
+        }
+        cx.notify();
+    }
+
+    /// The arrow of a group's heading: only it folds the group away, or brings it back.
+    fn group_arrow(&self, label: &SharedString, cx: &mut Context<Self>) -> Stateful<Div> {
+        let folded = self.collapsed.contains(label.as_ref());
+        let key = label.clone();
+        div()
+            .id("fold-group")
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_group(key.as_ref(), cx);
+            }))
+            .child(Icon::new(if folded { L::ChevronRight } else { L::ChevronDown }).size(px(12.)))
     }
 
     fn toggle_group(&mut self, label: &str, cx: &mut Context<Self>) {
@@ -2412,7 +2501,7 @@ impl FolderView {
     }
     fn grid_row_h(&self) -> Pixels {
         match self.grid_style {
-            GridStyle::Tiles => px(GRID_SIZES[self.grid_size as usize].1),
+            GridStyle::Tiles => px(GRID_SIZES[self.grid_size as usize].1 + if crate::settings::tile_size_line() { TILE_SIZE_LINE } else { 0. }),
             GridStyle::Cards => px(84.),
             GridStyle::List => px(32.),
         }
@@ -2603,7 +2692,6 @@ impl FolderView {
                 None => (row * cols, cols, None),
                 Some(Some(GridUnit::Tiles { start, len, part })) => (start, len, Some(part)),
                 Some(Some(GridUnit::Header(label, n))) => {
-                    let folded = self.collapsed.contains(label.as_ref());
                     let key = label.to_string();
                     out.push(
                         h_flex()
@@ -2620,8 +2708,8 @@ impl FolderView {
                             .cursor_pointer()
                             .hover(|s| s.text_color(p.text))
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(cx.listener(move |this, _, _, cx| this.toggle_group(&key, cx)))
-                            .child(Icon::new(if folded { L::ChevronRight } else { L::ChevronDown }).size(px(12.)))
+                            .on_click(cx.listener(move |this, _, _, cx| this.select_group(&key, cx)))
+                            .child(self.group_arrow(&label, cx))
                             .child(crate::i18n::td(&label))
                             .child(div().text_color(p.text_tertiary).child(format!("{n}")))
                             .child(div().flex_1().mb(px(6.)).h(px(1.)).bg(p.divider))
@@ -2740,9 +2828,26 @@ impl FolderView {
             f.push(format::datetime(e.modified_ms));
             f
         });
+        // Settings › "Size under the name in the grid": a file's size, a folder's when it has been measured
+        let size_line = (style == GridStyle::Tiles && crate::settings::tile_size_line())
+            .then(|| {
+                if !e.is_dir() {
+                    return Some(format::size(e.size));
+                }
+                let path = self.path_of(ei)?;
+                matches!(self.folder_sizes.get(&path), Some(DirSize::Done(_))).then(|| format::size(e.size))
+            })
+            .flatten()
+            .map(|s| div().w_full().text_xs().line_height(px(TILE_SIZE_LINE)).text_center().text_color(p.text_tertiary).whitespace_nowrap().child(s));
         let name_text = SharedString::from(shown_name(e, show_ext));
         let base = match style {
-            GridStyle::Tiles => v_flex().p_1().gap_1().items_center().child(div().size(visual_px + px(4.)).flex().items_center().justify_center().child(visual)).child(label),
+            GridStyle::Tiles => v_flex()
+                .p_1()
+                .gap_1()
+                .items_center()
+                .child(div().size(visual_px + px(4.)).flex().items_center().justify_center().child(visual))
+                .child(label)
+                .children(size_line),
             GridStyle::Cards => h_flex()
                 .px_2()
                 .gap_3()
@@ -3011,11 +3116,82 @@ impl FolderView {
         cx.notify();
     }
 
+    /// Whether the list shows the ".." row now (Settings → `parent_row`; Details and Grid, the
+    /// Columns view has its own parents).
+    pub(crate) fn has_parent_row(&self, cx: &App) -> bool {
+        self.view_mode != ViewMode::Columns && shows_parent_row(cx.global::<crate::settings::Settings>().parent_row, self.location())
+    }
+
+    /// The keyboard is on the ".." row: put there by Up or a click, and no item has been selected
+    /// or given the cursor since.
+    fn parent_row_focused(&self, cx: &App) -> bool {
+        self.parent_focus && self.cursor.is_none() && self.selected.is_empty() && self.renaming.is_none() && self.has_parent_row(cx)
+    }
+
+    /// The keyboard goes onto the ".." row. It is never selected: the items are let go.
+    fn focus_parent_row(&mut self, cx: &mut Context<Self>) {
+        self.selected.clear();
+        self.cursor = None;
+        self.parent_focus = true;
+        cx.notify();
+    }
+
+    /// Total Commander's ".." row (Settings → `parent_row`, off by default): the folder above,
+    /// over the list's items and outside their order, so it stays first whatever the sort. It is
+    /// no item: Select All, the item count, a drag, a copy and the item menus never see it. A
+    /// double click on it (one click with "open with a single click" for folders), or Enter while
+    /// the keyboard is on it, is Up. Sets `parent_row_h` for the selection box either way.
+    fn render_parent_row(&mut self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.has_parent_row(cx) {
+            self.parent_row_h = px(0.);
+            return None;
+        }
+        let h = if self.view_mode == ViewMode::Details { self.row_h() } else { px(28.) };
+        self.parent_row_h = h;
+        let focused = self.parent_row_focused(cx);
+        Some(
+            h_flex()
+                .id("parent-row")
+                .flex_shrink_0()
+                .h(h)
+                .mx(px(6.))
+                .px(px(4.))
+                .gap_2()
+                .items_center()
+                .rounded(theme::RADIUS_SM)
+                .text_sm()
+                .text_color(p.text)
+                .cursor_pointer()
+                .when(focused, |d| d.bg(p.selection))
+                .when(!focused, |d| d.hover(|s| s.bg(p.hover)))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                        // (the list's own press would clear the selection and start a selection box)
+                        cx.stop_propagation();
+                        window.focus(&this.focus, cx);
+                        let single = matches!(cx.global::<crate::settings::Settings>().single_click, crate::settings::ClickPref::Folders | crate::settings::ClickPref::Always);
+                        if ev.click_count >= 2 || single {
+                            this.up(cx);
+                        } else {
+                            this.focus_parent_row(cx);
+                        }
+                    }),
+                )
+                // (no item menu: the row is no file; nor the folder's own menu)
+                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                .child(Icon::new(L::FolderUp).size(px(16.)).text_color(p.accent).flex_shrink_0())
+                .child("..")
+                .into_any_element(),
+        )
+    }
+
     fn render_marquee(&self, p: &Palette) -> Option<AnyElement> {
         let m = self.marquee.as_ref()?;
         let off = self.scroll.0.borrow().base_handle.offset();
         let x0 = m.start.x.min(m.cur.x) + off.x;
-        let y0 = m.start.y.min(m.cur.y) + off.y;
+        // (over the ".." row the list's rows begin that much lower)
+        let y0 = m.start.y.min(m.cur.y) + off.y + self.parent_row_h;
         let w = (m.start.x - m.cur.x).abs();
         let h = (m.start.y - m.cur.y).abs();
         if w < px(3.) && h < px(3.) {
@@ -4069,7 +4245,6 @@ impl FolderView {
                 match self.rows.get(r).cloned() {
                     Some(Row::Item(vi)) => vi,
                     Some(Row::Header(label, n)) => {
-                        let folded = self.collapsed.contains(label.as_ref());
                         let key = label.to_string();
                         out.push(
                             h_flex()
@@ -4086,8 +4261,8 @@ impl FolderView {
                                 .cursor_pointer()
                                 .hover(|s| s.text_color(p.text))
                                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .on_click(cx.listener(move |this, _, _, cx| this.toggle_group(&key, cx)))
-                                .child(Icon::new(if folded { L::ChevronRight } else { L::ChevronDown }).size(px(12.)))
+                                .on_click(cx.listener(move |this, _, _, cx| this.select_group(&key, cx)))
+                                .child(self.group_arrow(&label, cx))
                                 .child(crate::i18n::td(&label))
                                 .child(div().text_color(p.text_tertiary).child(format!("{n}")))
                                 .child(div().flex_1().h(px(1.)).bg(p.divider))
@@ -4664,6 +4839,7 @@ impl FolderView {
         .absolute()
         .size_full();
         let header = (self.view_mode == ViewMode::Details).then(|| self.render_header(p, cx));
+        let parent_row = self.render_parent_row(p, cx);
         v_flex()
             .size_full()
             .relative()
@@ -4739,6 +4915,7 @@ impl FolderView {
                             this.drop_into(dir, paths, cx);
                         }
                     }))
+                    .children(parent_row)
                     .child(body)
                     // last child: painted over the list, so its clicks and drags come first. Shown
                     // while scrolling and fading out after, like File Explorer's on Windows 11,
@@ -5178,6 +5355,7 @@ fn static_column(
     p: &Palette,
     view: Entity<FolderView>,
 ) -> impl IntoElement {
+    let (drop_dir, over_dir) = (dir.clone(), dir.clone());
     let body: AnyElement = match list {
         None => div().p_3().text_xs().text_color(p.text_tertiary).child(t!("Loading…")).into_any_element(),
         Some(list) if list.is_empty() => div().p_3().text_xs().text_color(p.text_tertiary).child(t!("Empty")).into_any_element(),
@@ -5233,7 +5411,25 @@ fn static_column(
             .into_any_element()
         }
     };
-    div().w(COL_W).flex_shrink_0().h_full().border_r_1().border_color(p.divider).child(body)
+    // Files dropped on the column's own space, or on one of its files, go into this column's folder, as in Finder.
+    // Without this the drop reached the list around all the columns, which hands it to the current column's folder: for
+    // a file dragged from there, the folder it came from, so nothing happened.
+    let (drop_color, drop_border) = (p.selection, p.accent);
+    div()
+        .id(ElementId::Name(format!("col-drop-{}", drop_dir.display()).into()))
+        .w(COL_W)
+        .flex_shrink_0()
+        .h_full()
+        .border_r_1()
+        .border_color(p.divider)
+        .drag_over::<ExternalPaths>(move |s, paths, _, _| {
+            if rf_linux::dnd::is_invalid_drop(paths.paths(), &over_dir) { s } else { s.bg(drop_color).border_1().border_color(drop_border) }
+        })
+        .on_drop(move |paths: &ExternalPaths, _, cx| {
+            cx.stop_propagation();
+            crate::workspace::drop_files(paths, drop_dir.clone(), cx);
+        })
+        .child(body)
 }
 
 const GRID_GAP: Pixels = px(4.);
@@ -5241,6 +5437,9 @@ const GRID_GAP: Pixels = px(4.);
 const LIST_PAD_TOP: f32 = 8.;
 const LIST_PAD_LEFT: f32 = 6.;
 /// Grid sizes (Ctrl+= / Ctrl+-): tile width, row height, thumbnail pixels.
+/// The height of the size line under a grid tile's name (Settings › "Size under the name in the grid").
+const TILE_SIZE_LINE: f32 = 16.;
+
 const GRID_SIZES: [(f32, f32, u32); 5] = [(76., 94., 64), (92., 112., 80), (124., 150., 128), (172., 204., 192), (236., 276., 272)];
 const DEFAULT_GRID_SIZE: u8 = 2;
 /// Details row heights for the "Size" slider (30 = the classic one).
@@ -5339,8 +5538,23 @@ impl Render for FolderView {
             .key_context(FOLDER_CTX)
             .track_focus(&self.focus)
             .size_full()
-            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_cursor(this.row_step(), false, cx)))
-            .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.move_cursor(-this.row_step(), false, cx)))
+            .on_action(cx.listener(|this, _: &SelectNext, _, cx| {
+                // (from the ".." row the keyboard comes down onto the first item)
+                this.parent_focus = false;
+                this.move_cursor(this.row_step(), false, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SelectPrev, _, cx| {
+                // Settings → "parent_row": Up from the first row goes onto the ".." row, as in
+                // Total Commander, and Up there stays there
+                if this.parent_row_focused(cx) {
+                    return;
+                }
+                if this.renaming.is_none() && this.has_parent_row(cx) && this.cursor.is_some_and(|c| (c as isize) < this.row_step().max(1)) {
+                    this.focus_parent_row(cx);
+                    return;
+                }
+                this.move_cursor(-this.row_step(), false, cx)
+            }))
             .on_action(cx.listener(|this, _: &ExtendNext, _, cx| this.move_cursor(this.row_step(), true, cx)))
             .on_action(cx.listener(|this, _: &ExtendPrev, _, cx| this.move_cursor(-this.row_step(), true, cx)))
             .on_action(cx.listener(|this, _: &SelectLeft, _, cx| match this.view_mode {
@@ -5395,6 +5609,9 @@ impl Render for FolderView {
             .on_action(cx.listener(|this, _: &OpenSelected, window, cx| {
                 if this.renaming.is_some() {
                     this.commit_rename(window, cx)
+                } else if this.parent_row_focused(cx) {
+                    // Enter on the ".." row is Up
+                    this.up(cx)
                 } else {
                     this.open_selected(cx)
                 }
@@ -5562,6 +5779,19 @@ mod pattern_tests {
 mod grid_units_tests {
     use super::{GridUnit, Row, grid_units};
 
+    #[test]
+    fn a_group_heading_selects_only_its_visible_files() {
+        let mut r = rows(&[("Today", 2)]);
+        r.push(Row::Header("Folded".to_string().into(), 5));
+        r.extend([Row::Header("Yesterday".to_string().into(), 2), Row::Item(2), Row::Item(3)]);
+        r.extend([Row::Header("Earlier".to_string().into(), 1), Row::Item(4)]);
+        assert_eq!(super::group_span(&r, "Today"), Some((0, 1)));
+        assert_eq!(super::group_span(&r, "Folded"), None);
+        assert_eq!(super::group_span(&r, "Yesterday"), Some((2, 3)));
+        assert_eq!(super::group_span(&r, "Earlier"), Some((4, 4)));
+        assert_eq!(super::group_span(&r, "Missing"), None);
+    }
+
     fn rows(groups: &[(&str, usize)]) -> Vec<Row> {
         let mut out = Vec::new();
         let mut vi = 0;
@@ -5689,5 +5919,31 @@ mod drag_edge_tests {
         assert!(super::drag_edge_speed(2., h).abs() > super::drag_edge_speed(40., h).abs(), "faster nearer the edge");
         assert_eq!(super::drag_edge_speed(60., h), 0., "outside the band");
         assert_eq!(super::drag_edge_speed(50., 100.), 0., "a short list keeps a middle that takes a drop");
+    }
+}
+
+/// Whether a list shows the ".." row (Settings → `parent_row`, a Total Commander habit): in a
+/// real folder, whose Up goes somewhere (`/` goes to Home, as the Up button does). Not in search
+/// results, the Trash or Home, where Up is no step to a folder above.
+fn shows_parent_row(on: bool, loc: &Location) -> bool {
+    on && matches!(loc, Location::Path(_)) && loc.parent().is_some()
+}
+
+#[cfg(test)]
+mod parent_row_tests {
+    use super::shows_parent_row;
+    use rf_core::Location;
+    use std::path::PathBuf;
+
+    #[test]
+    fn the_parent_row_is_shown_only_in_a_folder_with_somewhere_to_go_up_to() {
+        let folder = Location::Path(PathBuf::from("/home/me/Documents"));
+        assert!(shows_parent_row(true, &folder));
+        assert!(!shows_parent_row(false, &folder), "off by default: the setting decides");
+        assert!(shows_parent_row(true, &Location::Path(PathBuf::from("/"))), "the root goes up to Home");
+        assert!(!shows_parent_row(true, &Location::Home));
+        assert!(!shows_parent_row(true, &Location::RecycleBin));
+        let search = Location::Search { root: PathBuf::from("/home"), query: "x".into() };
+        assert!(!shows_parent_row(true, &search), "search results are no folder");
     }
 }

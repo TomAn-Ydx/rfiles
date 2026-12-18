@@ -6703,6 +6703,7 @@ dependencies = [
  "hadris-iso",
  "hadris-storage",
  "hadris-udf",
+ "libc",
  "lzma-rust2 0.25.0",
  "oem_cp",
  "rarchive",

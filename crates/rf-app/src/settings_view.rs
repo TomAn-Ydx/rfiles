@@ -716,9 +716,39 @@ fn general(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<
         cx,
     ));
     v.push(card(p, L::SquarePlus, t!("Always switch to the newly opened tab"), None, sw("focus-tab", p, s.focus_new_tab, |s, v| s.focus_new_tab = v)));
+    v.push(card(
+        p,
+        L::ArrowRight,
+        t!("New tabs open beside the current one"),
+        Some(t!("A folder opened in a new tab, Ctrl+T and the plus button: the tab goes right after the one in front, not to the end")),
+        sw("tabs-beside", p, s.new_tabs_beside, |s, v| s.new_tabs_beside = v),
+    ));
+    v.push(card(
+        p,
+        L::ArrowRight,
+        t!("Switch to the tab that already shows a folder instead of opening another"),
+        None,
+        sw("reuse-tab", p, s.reuse_existing_tab, |s, v| s.reuse_existing_tab = v),
+    ));
 
     v.push(section(p, t!("Dual pane")));
     v.push(card(p, L::Columns2, t!("Open new tabs in dual pane"), None, sw("dual-new", p, s.dual_pane_new_tabs, |s, v| s.dual_pane_new_tabs = v)));
+    {
+        use crate::settings::DualPaneClose as C;
+        v.push(card(
+            p,
+            L::PanelRightClose,
+            t!("Pane that closes when dual pane is switched off"),
+            None,
+            dropdown(
+                "dual-close",
+                p,
+                s.dual_pane_close,
+                vec![(C::Right, t!("The right one").into()), (C::Left, t!("The left one").into()), (C::Inactive, t!("The one not in use").into())],
+                |s, v| s.dual_pane_close = v,
+            ),
+        ));
+    }
     v.push(card(
         p,
         L::SquareSplitHorizontal,
@@ -731,6 +761,20 @@ fn general(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<
             vec![(true, t!("Side by side").into()), (false, t!("Stacked").into())],
             |s, v| s.dual_pane_vertical = v,
         ),
+    ));
+    v.push(card(
+        p,
+        L::FolderOpen,
+        t!("Each pane's path in dual pane"),
+        Some(t!("Each pane shows its own folder's path above it; the address bar shows only the active pane's")),
+        sw("dual-paths", p, s.dual_pane_paths, |s, v| s.dual_pane_paths = v),
+    ));
+    v.push(card(
+        p,
+        L::ArrowLeft,
+        t!("Back and Up buttons on each pane (dual pane)"),
+        Some(t!("The strip above each pane has small Back and Up buttons that act on that pane only; the strip shows even with the pane paths off.")),
+        sw("pane-nav-buttons", p, s.pane_nav_buttons, |s, v| s.pane_nav_buttons = v),
     ));
 
     v.push(section(p, t!("Context menu")));
@@ -745,7 +789,7 @@ fn general(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<
         None,
         move || {
             type Set = fn(&mut Settings, bool);
-            let rows: [(&str, bool, Set); 8] = [
+            let rows: [(&str, bool, Set); 9] = [
                 (t!("Open in new tab"), m.open_in_new_tab, |s, v| s.menu.open_in_new_tab = v),
                 (t!("Open in new window"), m.open_in_new_window, |s, v| s.menu.open_in_new_window = v),
                 (t!("Copy item path"), m.copy_path, |s, v| s.menu.copy_path = v),
@@ -754,6 +798,7 @@ fn general(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<
                 (t!("Tags"), m.tags, |s, v| s.menu.tags = v),
                 (t!("Add to shelf"), m.shelf, |s, v| s.menu.shelf = v),
                 (t!("Open in terminal"), m.terminal, |s, v| s.menu.terminal = v),
+                (t!("Move to a folder"), m.move_to, |s, v| s.menu.move_to = v),
             ];
             rows.into_iter()
                 .enumerate()
@@ -1077,6 +1122,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     v.push(card(p, L::PanelRight, t!("Preview pane"), Some("Alt+P"), sw("preview", p, s.preview_open, |s, v| s.preview_open = v)));
     let hidden = s.sidebar_hidden.clone();
     let tree = s.sidebar_tree;
+    let recent = s.sidebar_recent;
     let pp = *p;
     v.push(expander(
         "sidebar",
@@ -1088,6 +1134,21 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         move || {
             let shown = |k: &str| !hidden.iter().any(|h| h == k);
             vec![
+                sub(
+                    &pp,
+                    t!("Recent folders"),
+                    Some(t!("The folders visited last, in a section of their own under the pinned ones")),
+                    dropdown("sb-recent", &pp, recent, vec![(0, t!("Off").to_string()), (5, "5".to_string()), (10, "10".to_string())], |s, v| s.sidebar_recent = v),
+                ),
+                sub(
+                    &pp,
+                    t!("Folder history"),
+                    None,
+                    button("sb-recent-clear", &pp, t!("Clear"), |_, cx| {
+                        crate::folder_history::forget(None);
+                        cx.refresh_windows();
+                    }),
+                ),
                 sub(&pp, t!("Drives"), None, switch("sb-drives", &pp, shown("drives"), {
                     let on = shown("drives");
                     move |_, cx| settings::update(cx, |s| show_section(s, "drives", !on))
@@ -1301,6 +1362,13 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     ));
     v.push(card(p, L::FileType, t!("Show file extensions"), None, sw("ext", p, s.show_extensions, |s, v| s.show_extensions = v)));
     v.push(card(p, L::Image, t!("Show thumbnails"), None, sw("thumbs", p, s.show_thumbnails, |s, v| s.show_thumbnails = v)));
+    v.push(card(
+        p,
+        L::HardDrive,
+        t!("Size under the name in the grid"),
+        Some(t!("Each item's size under it; a folder's when its size is known")),
+        sw("tile-size-line", p, s.tile_size_line, |s, v| s.tile_size_line = v),
+    ));
     v.push(card(p, L::SquareCheck, t!("Show checkboxes when selecting"), None, sw("checkboxes", p, s.show_checkboxes, |s, v| s.show_checkboxes = v)));
     // Linux has no drive letters: people name drives differently
     v.push(card(
@@ -1364,6 +1432,14 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     v.push(card(p, L::TriangleAlert, t!("Warn when the extension changes"), None, sw("ext-warn", p, s.warn_extension_change, |s, v| s.warn_extension_change = v)));
     v.push(card(p, L::MousePointer, t!("Select on hover"), None, sw("hover-sel", p, s.select_on_hover, |s, v| s.select_on_hover = v)));
     v.push(card(p, L::ArrowUp, t!("Double-click empty space to go up a folder"), None, sw("dbl-up", p, s.double_click_up, |s, v| s.double_click_up = v)));
+    // (Total Commander's ".." row, off by default)
+    v.push(card(
+        p,
+        L::FolderUp,
+        t!("Parent folder (..) row at the top of the list"),
+        Some(t!("In the Details and Grid views. A double-click, or Enter while it has the keyboard, goes up a folder; it is never selected, counted or dragged.")),
+        sw("parent-row", p, s.parent_row, |s, v| s.parent_row = v),
+    ));
     v.push(card(p, L::FolderUp, t!("Select the previous folder when going up"), None, sw("prev-sel", p, s.select_previous_on_up, |s, v| s.select_previous_on_up = v)));
     v.push(card(
         p,
@@ -2303,11 +2379,12 @@ fn pick_into(_window: &mut Window, cx: &mut App, title: &str, target: PickTarget
                     if let Ok(new) = Settings::parse_lenient_pub(text.trim_start_matches('\u{feff}')) {
                         // keep this machine's window placement and session
                         settings::update(cx, |s| {
-                            let (window, tabs, active) = (s.window, s.session_tabs.clone(), s.session_active);
+                            let (window, tabs, active, marks) = (s.window, s.session_tabs.clone(), s.session_active, s.session_tab_marks.clone());
                             *s = new;
                             s.window = window;
                             s.session_tabs = tabs;
                             s.session_active = active;
+                            s.session_tab_marks = marks;
                         });
                     }
                 }
