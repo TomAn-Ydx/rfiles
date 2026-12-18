@@ -131,13 +131,45 @@ pub fn tool(prog: impl AsRef<OsStr>, envs: &[(&str, &str)]) -> Command {
     c
 }
 
+/// The session's live X11 cookie when ours is stale: rfiles started from a terminal
+/// that predates a session/X restart carries an `XAUTHORITY` whose file is gone, and
+/// the X apps it launches (VLC & co) then die at startup — "Authorization required".
+/// `systemctl --user show-environment` carries the session's current value. Cached;
+/// `None` when there is nothing to fix (the file exists, or no better one is known).
+pub fn stale_xauthority() -> Option<&'static std::ffi::OsStr> {
+    static FIX: std::sync::OnceLock<Option<std::ffi::OsString>> = std::sync::OnceLock::new();
+    FIX.get_or_init(|| {
+        let cur = std::env::var_os("XAUTHORITY")?;
+        if Path::new(&cur).exists() {
+            return None;
+        }
+        let out = std::process::Command::new("systemctl")
+            .args(["--user", "show-environment"])
+            .output()
+            .ok()?;
+        for line in String::from_utf8_lossy(&out.stdout).lines() {
+            if let Some(v) = line.strip_prefix("XAUTHORITY=") {
+                if !v.is_empty() && Path::new(v).exists() {
+                    return Some(v.into());
+                }
+            }
+        }
+        None
+    })
+    .as_deref()
+}
+
 /// An app or terminal that outlives rfiles: always the host's inside Flatpak.
 pub fn launch(prog: impl AsRef<OsStr>) -> Command {
     let prog = prog.as_ref();
     if is_flatpak() && on_host(prog) {
         return host_command(prog, &[], false);
     }
-    Command::new(prog)
+    let mut c = Command::new(prog);
+    if let Some(x) = stale_xauthority() {
+        c.env("XAUTHORITY", x);
+    }
+    c
 }
 
 /// The start of a desktop entry's `Exec=` that runs `exe` (rfiles or directlook) from the
