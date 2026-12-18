@@ -2526,6 +2526,7 @@ impl Workspace {
     fn render_commandbar(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let tab = self.active_tab().read(cx);
         let in_folder = tab.location().path().is_some();
+        let in_archive = tab.location().path().is_some_and(|p| crate::archive_view::open_archive_by_name(p).is_some());
         let (sel, _, _) = tab.selection_summary();
         let has_sel = sel > 0;
         // a phone's folder is read-only here: changing commands are greyed out, not refused later
@@ -2608,6 +2609,14 @@ impl Workspace {
             .child(cmd("cb-props", L::Wrench, "Properties  (Alt+Enter)", in_folder, cx, |this, _, cx| {
                 this.with_tab(cx, |v, cx| if v.selection_paths().is_empty() { v.folder_properties(cx) } else { v.properties(cx) })
             }))
+            // inside an archive opened like a folder: a way to extract it, whatever is selected in it (its members are
+            // no files to extract one by one)
+            .when(in_archive, |d| {
+                d.child(sep()).child(drop("cb-extract", L::FolderOutput, Some("Extract"), "Extract", true, cx, |this, cx| {
+                    let place = this.active_tab().read(cx).location().path().map(Path::to_path_buf).unwrap_or_default();
+                    crate::ctx_menu::BarMenu::Extract(crate::archive_view::open_archive_by_name(&place).unwrap_or(place))
+                }))
+            })
             .child(div().flex_1())
             .child(
                 div()

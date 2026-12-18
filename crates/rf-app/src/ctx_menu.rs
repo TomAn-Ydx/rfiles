@@ -297,27 +297,7 @@ impl FolderView {
             ));
         }
         if mp.compress && !items.is_empty() && items.iter().all(|p| rf_archive::is_supported(p) && crate::archive_view::split_inside(p).is_none()) {
-            use crate::status_center::{ExtractTo, extract_pick, extract_to};
-            let act = |label: String, ic: L, to: ExtractTo| {
-                let list = items.to_vec();
-                Item::action(label, icon(ic), move |_, cx| extract_to(cx, list.clone(), to.clone()))
-            };
-            let named = if items.len() == 1 {
-                format!("{} {}/", t!("Extract to folder:"), crate::ops::archive_stem(&items[0]))
-            } else {
-                t!("Extract each to its own folder").to_string()
-            };
-            let pick = items.to_vec();
-            v.push(Item::sub(
-                t!("Extract"),
-                icon(L::FolderOutput),
-                vec![
-                    act(t!("Extract here").to_string(), L::FolderDown, ExtractTo::Here),
-                    act(t!("Extract smartly").to_string(), L::Zap, ExtractTo::Smart),
-                    act(named, L::FolderInput, ExtractTo::Named),
-                    Item::action(t!("Extract to…"), icon(L::FolderSearch), move |_, cx| extract_pick(cx, pick.clone())),
-                ],
-            ));
+            v.push(Item::sub(t!("Extract"), icon(L::FolderOutput), extract_items(items)));
         }
         if mp.tags {
             v.push(Item::sub(t!("Tags"), icon(L::Tag), tag_items(me, items, cx)));
@@ -544,9 +524,32 @@ fn group_items(me: &Me, group: GroupBy) -> Vec<Item> {
     ]
 }
 
+/// Extract here / smartly / to a folder named after it / to… for archive files on the disk.
+fn extract_items(items: &[PathBuf]) -> Vec<Item> {
+    use crate::status_center::{ExtractTo, extract_pick, extract_to};
+    let act = |label: String, ic: L, to: ExtractTo| {
+        let list = items.to_vec();
+        Item::action(label, icon(ic), move |_, cx| extract_to(cx, list.clone(), to.clone()))
+    };
+    let named = if items.len() == 1 {
+        format!("{} {}/", t!("Extract to folder:"), crate::ops::archive_stem(&items[0]))
+    } else {
+        t!("Extract each to its own folder").to_string()
+    };
+    let pick = items.to_vec();
+    vec![
+        act(t!("Extract here").to_string(), L::FolderDown, ExtractTo::Here),
+        act(t!("Extract smartly").to_string(), L::Zap, ExtractTo::Smart),
+        act(named, L::FolderInput, ExtractTo::Named),
+        Item::action(t!("Extract to…"), icon(L::FolderSearch), move |_, cx| extract_pick(cx, pick.clone())),
+    ]
+}
+
 /// Drop-down menus of the command bar.
 pub enum BarMenu {
     New,
+    /// Inside an archive opened like a folder: extracting that archive (its file on the disk).
+    Extract(PathBuf),
     Sort,
     /// Layout + view toggles; the flags are workspace state shown as check marks.
     View { dual: bool, shelf: bool },
@@ -578,6 +581,7 @@ impl FolderView {
                 .detach();
                 return;
             }
+            BarMenu::Extract(archive) => extract_items(&[archive]),
             BarMenu::Sort => {
                 // Files' layout: Sort ▸ / Group ▸, then the folder/file order; these apply to
                 // this folder only (each folder remembers its own) unless "sync" is on
