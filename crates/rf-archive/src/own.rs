@@ -223,6 +223,44 @@ impl Drop for DiskSink<'_> {
 /// Extracts with rarchive: members decode in parallel (low priority, so the machine stays
 /// responsive) and go straight to their files; this thread reports progress and relays
 /// cancellation.
+/// Free bytes on the file system holding `dir` that this user may write (`None` where unknown: the check is then
+/// skipped).
+fn free_bytes(dir: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+        return None;
+    }
+    Some((st.f_bavail as u64).saturating_mul(st.f_frsize as u64))
+}
+
+/// `Err` with what is needed and what there is when the unpacked size is known to be more than the free space.
+fn room(need: u64, free: Option<u64>) -> Result<()> {
+    let Some(free) = free.filter(|&f| need > f) else { return Ok(()) };
+    let gb = |n: u64| format!("{:.2} GB", n as f64 / (1u64 << 30) as f64);
+    Err(anyhow::anyhow!("Not enough space: the archive unpacks to {}, and the destination has {} free.", gb(need), gb(free)))
+}
+
+#[cfg(test)]
+mod room_tests {
+    use super::room;
+
+    #[test]
+    fn refuses_only_when_it_is_known_not_to_fit() {
+        assert!(room(10, Some(9)).is_err());
+        assert!(room(10, Some(10)).is_ok());
+        assert!(room(10, None).is_ok(), "unknown free space: go ahead as before");
+        let e = room(9 << 30, Some(8 << 30)).unwrap_err().to_string();
+        assert!(e.contains("9.00 GB") && e.contains("8.00 GB"), "{e}");
+    }
+
+    #[test]
+    fn the_temp_folder_has_a_known_free_space() {
+        assert!(super::free_bytes(&std::env::temp_dir()).is_some());
+    }
+}
+
 pub(crate) fn extract(
     a: rarchive::Archive,
     dest: &Path,
@@ -239,6 +277,9 @@ pub(crate) fn extract(
         }
     }
     std::fs::create_dir_all(dest).with_context(|| format!("Couldn't create the folder: {}", dest.display()))?;
+    // an archive that unpacks to more than the drive holds failed half way with "could not write": say it before the
+    // first byte
+    room(total, free_bytes(dest))?;
     let sh = Shared {
         dest,
         only,
