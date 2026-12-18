@@ -3535,6 +3535,8 @@ impl Render for Workspace {
                 .top_0()
                 .left_0()
                 .h_full()
+                .flex()
+                .flex_col()
                 .w(px(self.sidebar_w))
                 .bg(self.rail_peek_bg.unwrap_or(Hsla { a: 1., ..p.content_bg }))
                 .border_r_1()
@@ -3927,9 +3929,14 @@ impl Render for Workspace {
                         this.set_pane_width(true, w, cx);
                     }))
                     .children(sidebar.map(|s| {
+                        // a flex column, not a plain block: the sidebar's own height has to be
+                        // definite for its overflow_y_scroll to engage — as a block parent the
+                        // column grew to its content and long lists were clipped silently
                         div()
                             .id("sidebar-slot")
                             .h_full()
+                            .flex()
+                            .flex_col()
                             .relative()
                             .flex_shrink_0()
                             .child(s)
