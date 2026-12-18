@@ -1360,6 +1360,20 @@ pub(super) fn read_fd_with_timeout(
 #[cfg(any(feature = "wayland", feature = "x11"))]
 pub(super) const DEFAULT_CURSOR_ICON_NAME: &str = "left_ptr";
 
+/// Forced cursor-shape override (wp_cursor_shape discriminant; 0 = none):
+/// while set, every cursor-shape request sends this shape instead of the one
+/// mapped from the style. Used for the "opening …" busy cursor: the theme's
+/// animated wait cursor signals a launch in flight, like Dolphin's.
+pub static FORCED_SHAPE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Sets or clears the busy-cursor override above (`true` = show the theme's
+/// wait cursor). Callers that may overlap (several launches at once) should
+/// keep their own count and only clear at zero. Ignored on X11 for now.
+pub fn set_busy_cursor(busy: bool) {
+    // 6 = wp_cursor_shape_device_v1::Shape::Wait
+    FORCED_SHAPE.store(if busy { 6 } else { 0 }, std::sync::atomic::Ordering::Relaxed);
+}
+
 #[cfg(any(feature = "wayland", feature = "x11"))]
 pub(super) fn cursor_style_to_icon_names(style: CursorStyle) -> &'static [&'static str] {
     // Based on cursor names from chromium:

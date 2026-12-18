@@ -75,6 +75,17 @@ use wayland_protocols::{
     wp::cursor_shape::v1::client::{wp_cursor_shape_device_v1, wp_cursor_shape_manager_v1},
     xdg::dialog::v1::client::xdg_wm_dialog_v1::{self, XdgWmDialogV1},
 };
+use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::Shape;
+
+/// [`to_shape`], with the forced busy override applied when one is set, so a
+/// launch in flight shows the theme's animated wait cursor.
+fn shape_for(style: CursorStyle) -> Shape {
+    match FORCED_SHAPE.load(std::sync::atomic::Ordering::Relaxed) {
+        6 => Shape::Wait,
+        5 => Shape::Progress,
+        _ => to_shape(style),
+    }
+}
 use wayland_protocols::{
     wp::fractional_scale::v1::client::{wp_fractional_scale_manager_v1, wp_fractional_scale_v1},
     xdg::dialog::v1::client::xdg_dialog_v1::XdgDialogV1,
@@ -90,10 +101,11 @@ use super::{
 };
 
 use crate::linux::{
-    DOUBLE_CLICK_INTERVAL, LinuxCommon, LinuxKeyboardLayout, PIPE_READ_TIMEOUT, SCROLL_LINES,
-    capslock_from_xkb, cursor_style_to_icon_names, get_xkb_compose_state, is_within_click_distance,
-    keystroke_from_xkb, keystroke_underlying_dead_key, modifiers_from_xkb, new_xkb_context,
-    open_uri_internal, read_fd_with_timeout, reveal_path_internal,
+    DOUBLE_CLICK_INTERVAL, FORCED_SHAPE, LinuxCommon, LinuxKeyboardLayout, PIPE_READ_TIMEOUT,
+    SCROLL_LINES, capslock_from_xkb, cursor_style_to_icon_names, get_xkb_compose_state,
+    is_within_click_distance, keystroke_from_xkb, keystroke_underlying_dead_key,
+    modifiers_from_xkb, new_xkb_context, open_uri_internal, read_fd_with_timeout,
+    reveal_path_internal,
     wayland::{
         clipboard::{Clipboard, DataOffer, FILE_LIST_MIME_TYPE, TEXT_MIME_TYPES},
         cursor::Cursor,
@@ -411,6 +423,9 @@ pub(crate) struct WaylandClientState {
     keyboard_focused_window: Option<WaylandWindowStatePtr>,
     loop_handle: LoopHandle<'static, ()>,
     cursor_style: Option<CursorStyle>,
+    /// The forced-shape override in effect when the cursor was last sent, so a
+    /// toggle of it is noticed and re-sent (see [`WaylandClientState::set_cursor_style`]).
+    last_forced_shape: u8,
     cursor_hidden_window: Option<WaylandWindowStatePtr>,
     clipboard: Clipboard,
     data_offers: Vec<DataOffer<WlDataOffer>>,
@@ -855,7 +870,7 @@ impl WaylandClientState {
         };
         let serial = self.serial_tracker.get(SerialKind::MouseEnter);
         if let Some(cursor_shape_device) = &self.cursor_shape_device {
-            cursor_shape_device.set_shape(serial.as_raw(), to_shape(style));
+            cursor_shape_device.set_shape(serial.as_raw(), shape_for(style));
             return;
         }
         let Some(focused_window) = self.mouse_focused_window.clone() else {
@@ -1134,6 +1149,7 @@ impl WaylandConnection {
             loop_handle: handle.clone(),
             enter_token: None,
             cursor_style: None,
+            last_forced_shape: 0,
             cursor_hidden_window: None,
             clipboard: Clipboard::new(conn.clone(), handle.clone()),
             data_offers: Vec::new(),
@@ -1360,7 +1376,10 @@ impl WaylandConnection {
     pub(crate) fn set_cursor_style(&self, style: CursorStyle) {
         let mut state = self.0.borrow_mut();
 
-        let need_update = state.cursor_style != Some(style)
+        // a change of the forced busy override must re-send even when the style
+        // itself did not change, so toggling it takes effect on the next frame
+        let forced = FORCED_SHAPE.load(std::sync::atomic::Ordering::Relaxed);
+        let need_update = (state.cursor_style != Some(style) || state.last_forced_shape != forced)
             && (state.mouse_focused_window.is_none()
                 || state
                     .mouse_focused_window
@@ -1372,6 +1391,7 @@ impl WaylandConnection {
         }
 
         state.cursor_style = Some(style);
+        state.last_forced_shape = forced;
 
         // Don't clobber the invisible cursor; restore reads back from `cursor_style`.
         if state.cursor_hidden_window.is_some() {
@@ -1380,7 +1400,7 @@ impl WaylandConnection {
 
         let serial = state.serial_tracker.get(SerialKind::MouseEnter);
         if let Some(cursor_shape_device) = &state.cursor_shape_device {
-            cursor_shape_device.set_shape(serial.as_raw(), to_shape(style));
+            cursor_shape_device.set_shape(serial.as_raw(), shape_for(style));
         } else if let Some(focused_window) = &state.mouse_focused_window {
             // cursor-shape-v1 isn't supported, set the cursor using a surface.
             let wl_pointer = state
@@ -2432,7 +2452,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                     state.restore_cursor_after_hide();
                     if let Some(style) = state.cursor_style {
                         if let Some(cursor_shape_device) = &state.cursor_shape_device {
-                            cursor_shape_device.set_shape(serial, to_shape(style));
+                            cursor_shape_device.set_shape(serial, shape_for(style));
                         } else {
                             let scale = window.primary_output_scale();
                             state.cursor.set_icon(
@@ -2492,7 +2512,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
 
                             if let Some(cursor_shape_device) = &state.cursor_shape_device {
                                 cursor_shape_device
-                                    .set_shape(serial.as_raw(), to_shape(default_style));
+                                    .set_shape(serial.as_raw(), shape_for(default_style));
                             } else {
                                 // cursor-shape-v1 isn't supported, set the cursor using a surface.
                                 let wl_pointer = state

@@ -5426,12 +5426,27 @@ pub(crate) fn open_in_background(path: PathBuf, cx: &mut App) {
 /// Launches in flight, by file name: the status bar chip reads this on every frame.
 static OPENING: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
 
+/// How many launches are in flight right now; the busy cursor follows it.
+static BUSY_LAUNCHES: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
 pub(crate) fn opening_names() -> Vec<std::path::PathBuf> {
     OPENING.lock().map(|v| v.clone()).unwrap_or_default()
 }
 
 fn opening_add(path: &std::path::Path, cx: &mut App) {
     log::info!("OPENING add {path:?}");
+    // the theme's animated wait cursor while launches are in flight (Dolphin-style);
+    // ref-counted so overlapping launches clear it only when the last one finishes
+    if BUSY_LAUNCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
+        gpui_linux::set_busy_cursor(true);
+        // with the pointer at rest nothing else would re-send the shape: nudge the
+        // window so the busy cursor reaches the screen on the next frame
+        if let Some(handle) = cx.active_window() {
+            let _ = handle.update(cx, |_, window, _| {
+                window.set_window_cursor_style(CursorStyle::Arrow);
+            });
+        }
+    }
     if let Ok(mut v) = OPENING.lock() {
         if !v.iter().any(|p| p.as_path() == path) {
             v.push(path.to_path_buf());
@@ -5442,6 +5457,23 @@ fn opening_add(path: &std::path::Path, cx: &mut App) {
 
 fn opening_remove(path: &std::path::Path, cx: &mut App) {
     log::info!("OPENING remove {path:?}");
+    if BUSY_LAUNCHES.fetch_sub(1, std::sync::atomic::Ordering::Relaxed) == 1 {
+        gpui_linux::set_busy_cursor(false);
+        if let Some(handle) = cx.active_window() {
+            let _ = handle.update(cx, |_, window, _| {
+                window.set_window_cursor_style(CursorStyle::Arrow);
+            });
+        }
+        // the chip's frame loop just stopped; a couple of extra frames make sure
+        // the cursor goes back to normal even if the pointer never moves again
+        cx.spawn(async move |cx| {
+            for _ in 0..4 {
+                cx.background_executor().timer(std::time::Duration::from_millis(60)).await;
+                let _ = cx.update(|cx| refresh_windows(cx));
+            }
+        })
+        .detach();
+    }
     if let Ok(mut v) = OPENING.lock() {
         v.retain(|p| p != path);
     }
