@@ -2928,6 +2928,32 @@ impl Workspace {
             })
     }
 
+    /// A section's heading in the sidebar that folds the section shut with a click and opens it again with the next. The
+    /// chevron on its right says which it is; the choice is kept in the settings file (`sidebar_folded`). On the rail the
+    /// heading is a bare divider: nothing to click there.
+    fn sidebar_fold(&self, heading: Div, key: &'static str, folded: bool, rail: bool, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        if rail {
+            return heading.into_any_element();
+        }
+        let group: SharedString = format!("sb-fold-{key}").into();
+        let hover_text = p.text_secondary;
+        div()
+            .id(ElementId::Name(group.clone()))
+            .group(group.clone())
+            .cursor_pointer()
+            .child(
+                heading
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_1()
+                    .group_hover(group, move |s| s.text_color(hover_text))
+                    .child(Icon::new(if folded { L::ChevronRight } else { L::ChevronDown }).size(px(12.)).flex_shrink_0().text_color(p.text_tertiary)),
+            )
+            .on_click(cx.listener(move |_, _, _, cx| crate::settings::update(cx, |s| s.toggle_sidebar_section(key))))
+            .into_any_element()
+    }
+
     fn render_sidebar(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let cur = self.active_tab().read(cx).location().clone();
         let places = self.places.read(cx);
@@ -2954,6 +2980,10 @@ impl Workspace {
                 .text_color(p.text_tertiary)
                 .child(t)
         };
+        // a section folded with a click on its heading shows the heading alone; not on the rail, whose headings are bare
+        // dividers with nothing to click on: there every section stays open
+        let folded_keys = cx.global::<crate::settings::Settings>().sidebar_folded.clone();
+        let folded = |k: &str| !rail && folded_keys.iter().any(|f| f == k);
         // the "drop here to pin" row lives as long as a file drag does
         if !cx.has_active_drag() {
             self.sidebar_ext_drag = false;
@@ -3006,11 +3036,13 @@ impl Workspace {
             div()
                 .id("sb-pin-header")
                 .rounded(theme::RADIUS_SM)
-                .child(header(t!("Pinned")))
+                .child(self.sidebar_fold(header(t!("Pinned")), "pinned", folded("pinned"), rail, p, cx))
                 .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(drop_bg))
                 .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.pin_dropped(paths, cx))),
         );
         let accent = p.accent;
+        // (folded, no pins are drawn: a folder dropped on the heading is still pinned, at the end)
+        let pinned = if folded("pinned") { Vec::new() } else { pinned };
         for (i, f) in pinned.into_iter().enumerate() {
             let loc = Location::Path(f.path.clone());
             let active = cur == loc;
@@ -3068,8 +3100,9 @@ impl Workspace {
         let drives = if shown("drives") { drives } else { Vec::new() };
         let devices = if shown("drives") { self.places.read(cx).devices.clone() } else { Vec::new() };
         if !drives.is_empty() || !devices.is_empty() {
-            col = col.child(header(t!("Drives")));
+            col = col.child(self.sidebar_fold(header(t!("Drives")), "drives", folded("drives"), rail, p, cx));
         }
+        let (drives, devices) = if folded("drives") { (Vec::new(), Vec::new()) } else { (drives, devices) };
         for (i, d) in drives.into_iter().enumerate() {
             let loc = Location::Path(d.root.clone());
             let active = cur == loc;
@@ -3125,7 +3158,9 @@ impl Workspace {
         }
         let cloud = self.places.read(cx).cloud.clone();
         if !cloud.is_empty() && shown("cloud") {
-            col = col.child(header(t!("Cloud and Linux")));
+            col = col.child(self.sidebar_fold(header(t!("Cloud and Linux")), "cloud", folded("cloud"), rail, p, cx));
+        }
+        if !cloud.is_empty() && shown("cloud") && !folded("cloud") {
             for (i, c) in cloud.into_iter().enumerate() {
                 let loc = Location::Path(c.path.clone());
                 let active = cur == loc;
@@ -3143,7 +3178,9 @@ impl Workspace {
             .cloned()
             .collect();
         if (!network.is_empty() || !shares.is_empty() || !servers.is_empty()) && shown("network") {
-            col = col.child(header(t!("Network")));
+            col = col.child(self.sidebar_fold(header(t!("Network")), "network", folded("network"), rail, p, cx));
+        }
+        if (!network.is_empty() || !shares.is_empty() || !servers.is_empty()) && shown("network") && !folded("network") {
             let offline = self.places.read(cx).offline.clone();
             for (i, d) in shares.into_iter().enumerate() {
                 let loc = Location::Path(d.root.clone());
@@ -3181,8 +3218,9 @@ impl Workspace {
         }
         let tag_defs = if shown("tags") { cx.global::<crate::tags::Tags>().0.defs.clone() } else { Vec::new() };
         if !tag_defs.is_empty() {
-            col = col.child(header(t!("Tags")));
+            col = col.child(self.sidebar_fold(header(t!("Tags")), "tags", folded("tags"), rail, p, cx));
         }
+        let tag_defs = if folded("tags") { Vec::new() } else { tag_defs };
         for d in tag_defs {
             let loc = Location::Tag(d.id);
             let active = cur == loc;

@@ -343,6 +343,10 @@ pub struct Settings {
     pub sidebar_width: f32,
     /// Sidebar sections the user turned off ("drives", "cloud", "network", "tags").
     pub sidebar_hidden: Vec<String>,
+    /// Sidebar sections folded shut with a click on their heading ("pinned", "drives", "cloud", "network", "tags"): the
+    /// heading stays, the rows under it go. Not a choice of Settings but where the user left the sidebar, kept across starts.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sidebar_folded: Vec<String>,
     /// Pinned folders and drives open into their subfolders in the sidebar.
     pub sidebar_tree: bool,
     /// The List layout fills each column from top to bottom and scrolls sideways, as
@@ -532,6 +536,7 @@ impl Default for Settings {
             sidebar_rail: false,
             sidebar_width: 232.,
             sidebar_hidden: Vec::new(),
+            sidebar_folded: Vec::new(),
             sidebar_tree: false,
             list_columns_first: false,
             expand_folders: true,
@@ -686,6 +691,45 @@ pub fn theme_override() -> ThemePref {
 
 pub fn path() -> Option<PathBuf> {
     app_dir().map(|d| d.join("settings.toml"))
+}
+
+impl Settings {
+    /// Whether a sidebar section is folded shut (`sidebar_folded`).
+    pub(crate) fn sidebar_section_folded(&self, key: &str) -> bool {
+        self.sidebar_folded.iter().any(|k| k == key)
+    }
+
+    /// Folds a sidebar section shut, or opens a folded one again (a click on its heading).
+    pub(crate) fn toggle_sidebar_section(&mut self, key: &str) {
+        if self.sidebar_section_folded(key) {
+            self.sidebar_folded.retain(|k| k != key);
+        } else {
+            self.sidebar_folded.push(key.to_string());
+        }
+    }
+}
+
+#[cfg(test)]
+mod sidebar_fold_tests {
+    use super::Settings;
+
+    /// A click on a sidebar section's heading folds it, a second click opens it; the other sections stay as they were,
+    /// and the state survives the settings file. A file from before folding has every section open.
+    #[test]
+    fn a_sidebar_section_folds_and_opens_again_and_is_kept() {
+        let mut s = Settings::default();
+        assert!(!s.sidebar_section_folded("drives"), "every section starts open");
+        assert!(!toml::to_string_pretty(&s).unwrap().contains("sidebar_folded"), "default settings must not gain keys");
+        s.toggle_sidebar_section("drives");
+        s.toggle_sidebar_section("tags");
+        assert!(s.sidebar_section_folded("drives") && s.sidebar_section_folded("tags"));
+        assert!(!s.sidebar_section_folded("pinned"), "folding one section leaves the others open");
+        let back: Settings = toml::from_str(&toml::to_string_pretty(&s).unwrap()).unwrap();
+        assert!(back.sidebar_section_folded("drives") && back.sidebar_section_folded("tags"), "kept across a restart");
+        s.toggle_sidebar_section("drives");
+        assert!(!s.sidebar_section_folded("drives"), "a second click opens it again");
+        assert_eq!(s.sidebar_folded, ["tags"], "opened, it leaves nothing behind");
+    }
 }
 
 impl Settings {
