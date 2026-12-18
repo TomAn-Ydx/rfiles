@@ -446,6 +446,9 @@ pub struct Settings {
     pub warn_extension_change: bool,
     pub select_on_hover: bool,
     pub double_click_up: bool,
+    /// A ".." row first in the file list, the folder above, as in Total Commander: a double click
+    /// or Enter on it goes up. It is no item (nothing selects, counts, drags or deletes it). Off.
+    pub parent_row: bool,
     pub select_previous_on_up: bool,
     pub decimal_sizes: bool,
     pub calculate_folder_sizes: bool,
@@ -569,6 +572,7 @@ impl Default for Settings {
             warn_extension_change: true,
             select_on_hover: false,
             double_click_up: true,
+            parent_row: false,
             select_previous_on_up: true,
             decimal_sizes: false,
             calculate_folder_sizes: false,

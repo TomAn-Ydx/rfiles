@@ -1379,6 +1379,14 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     v.push(card(p, L::TriangleAlert, t!("Warn when the extension changes"), None, sw("ext-warn", p, s.warn_extension_change, |s, v| s.warn_extension_change = v)));
     v.push(card(p, L::MousePointer, t!("Select on hover"), None, sw("hover-sel", p, s.select_on_hover, |s, v| s.select_on_hover = v)));
     v.push(card(p, L::ArrowUp, t!("Double-click empty space to go up a folder"), None, sw("dbl-up", p, s.double_click_up, |s, v| s.double_click_up = v)));
+    // (Total Commander's ".." row, off by default)
+    v.push(card(
+        p,
+        L::FolderUp,
+        t!("Parent folder (..) row at the top of the list"),
+        Some(t!("In the Details and Grid views. A double-click, or Enter while it has the keyboard, goes up a folder; it is never selected, counted or dragged.")),
+        sw("parent-row", p, s.parent_row, |s, v| s.parent_row = v),
+    ));
     v.push(card(p, L::FolderUp, t!("Select the previous folder when going up"), None, sw("prev-sel", p, s.select_previous_on_up, |s, v| s.select_previous_on_up = v)));
     v.push(card(
         p,

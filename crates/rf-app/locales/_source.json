@@ -5685,5 +5685,15 @@
  {
   "id": "6268d49f",
   "en": "Choose a folder…"
+ },
+ {
+  "id": "41bee00d",
+  "en": "Parent folder (..) row at the top of the list",
+  "new": true
+ },
+ {
+  "id": "5c79be18",
+  "en": "In the Details and Grid views. A double-click, or Enter while it has the keyboard, goes up a folder; it is never selected, counted or dragged.",
+  "new": true
  }
 ]

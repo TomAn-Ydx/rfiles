@@ -1414,5 +1414,7 @@
  "a15ba37a": "Klasör zaten bir sekmede açıksa yenisini açmak yerine o sekmeye geç",
  "b0b13f81": "Sabitlemeyi kaldır",
  "d896e58e": "Klasöre taşı",
- "6268d49f": "Klasör seç…"
+ "6268d49f": "Klasör seç…",
+ "41bee00d": "Listenin başında üst klasör (..) satırı",
+ "5c79be18": "Ayrıntılar ve Izgara görünümünde. Çift tıklamak ya da üzerindeyken Enter üst klasöre çıkar; seçilmez, sayılmaz, sürüklenmez."
 }
