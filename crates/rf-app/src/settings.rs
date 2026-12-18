@@ -296,6 +296,19 @@ impl Default for AddressBarButtons {
     }
 }
 
+/// A tab of the saved session that is pinned or has a name of its own. Kept apart from
+/// `session_tabs` (a list of places) so a settings file from before tabs could be pinned or named
+/// still loads: it simply has none.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SessionTabMark {
+    /// The tab it belongs to: an index into `session_tabs`.
+    pub tab: usize,
+    pub pinned: bool,
+    /// The name the user gave the tab ("" = none, the folder's name shows).
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -329,6 +342,8 @@ pub struct Settings {
     /// Last session's tab locations ("" = Home).
     pub session_tabs: Vec<String>,
     pub session_active: usize,
+    /// The tabs of the last session that were pinned or named (see [`SessionTabMark`]).
+    pub session_tab_marks: Vec<SessionTabMark>,
     /// User pins. `None` = the default known folders.
     pub pinned: Option<Vec<PathBuf>>,
     /// Folder aliases: `@name` in the address box (Files' folder aliases).
@@ -491,6 +506,7 @@ impl Default for Settings {
             restore_session: true,
             session_tabs: Vec::new(),
             session_active: 0,
+            session_tab_marks: Vec::new(),
             pinned: None,
             folder_aliases: Default::default(),
             run_in_background: false,

@@ -89,9 +89,19 @@ struct Tab {
     /// The tab's terminal pane (F4, "Run command here"): kept, shell and all, while hidden.
     terminal: Option<Entity<crate::terminal_pane::TerminalPane>>,
     term_open: bool,
+    /// Pinned: at the left end, narrow (icon only), no close button, and no close command closes
+    /// it until it is unpinned.
+    pinned: bool,
+    /// A name the user gave the tab. It shows instead of the folder's name and stays when the tab
+    /// goes to another folder (as browsers keep a tab's name).
+    name: Option<String>,
 }
 
 impl Tab {
+    fn new(left: Entity<FolderView>) -> Self {
+        Self { left, right: None, right_active: false, terminal: None, term_open: false, pinned: false, name: None }
+    }
+
     /// The pane that has focus (toolbar, sidebar and status bar act on it).
     fn view(&self) -> &Entity<FolderView> {
         match (&self.right, self.right_active) {
@@ -178,6 +188,22 @@ pub struct Workspace {
 pub struct OpenWorkspaces(Vec<(AnyWindowHandle, WeakEntity<Workspace>)>);
 impl Global for OpenWorkspaces {}
 
+/// Writes the open tabs of every main window, the active one last (one session is kept: the
+/// window in front is the one that comes back). For a quit that closes no window, such as the
+/// restart into an update.
+pub fn save_all_sessions(cx: &mut App) {
+    let mut list = cx.try_global::<OpenWorkspaces>().map(|g| g.0.clone()).unwrap_or_default();
+    let front = cx.active_window().map(|w| w.window_id());
+    list.sort_by_key(|(h, _)| Some(h.window_id()) == front);
+    for (handle, ws) in list {
+        let Some(ws) = ws.upgrade() else { continue };
+        let _ = handle.update(cx, |_, window, cx| {
+            let wb = window.window_bounds();
+            ws.update(cx, |w, cx| w.save_session(Some(wb), cx));
+        });
+    }
+}
+
 /// Every window lets go of the drive mounted at `root` before it is unmounted.
 pub fn release_mount(root: &std::path::Path, cx: &mut App) {
     let list = cx.try_global::<OpenWorkspaces>().map(|g| g.0.clone()).unwrap_or_default();
@@ -208,6 +234,57 @@ pub const SELECT_HERE_PREFIX: &str = "\u{1}select-here:";
 
 /// How a tab is kept in the saved session: a folder's path, a search's folder, the Recycle Bin;
 /// other places come back as Home ("").
+/// The tabs that are pinned or named, as the session keeps them. `tabs` is each tab's (pinned, name).
+fn tab_marks(tabs: &[(bool, Option<String>)]) -> Vec<crate::settings::SessionTabMark> {
+    tabs.iter()
+        .enumerate()
+        .filter(|(_, (pinned, name))| *pinned || name.is_some())
+        .map(|(tab, (pinned, name))| crate::settings::SessionTabMark { tab, pinned: *pinned, name: name.clone().unwrap_or_default() })
+        .collect()
+}
+
+/// What the marks of a session give back for `tabs` tabs: each tab's (pinned, name). A mark of a
+/// tab that is not there is dropped, a blank name is no name, and only the tabs from the left end
+/// on that are all marked pinned stay pinned: pinned tabs are a group at the left end.
+fn marks_to_restore(marks: &[crate::settings::SessionTabMark], tabs: usize) -> Vec<(bool, Option<String>)> {
+    let mut out: Vec<(bool, Option<String>)> = vec![(false, None); tabs];
+    for m in marks.iter().filter(|m| m.tab < tabs) {
+        let name = m.name.trim();
+        out[m.tab] = (m.pinned, (!name.is_empty()).then(|| name.to_string()));
+    }
+    let mut run = true;
+    for t in out.iter_mut() {
+        run &= t.0;
+        t.0 = run;
+    }
+    out
+}
+
+/// Where tab `ix` ends up when it is pinned or unpinned: the end of the pinned group when pinned,
+/// the start of the unpinned tabs when unpinned. Both are the number of OTHER pinned tabs.
+fn pin_destination(pinned: &[bool], ix: usize) -> usize {
+    pinned.iter().enumerate().filter(|(i, p)| **p && *i != ix).count()
+}
+
+/// Where a dragged tab may be dropped: pinned tabs stay among the pinned ones, the others behind
+/// them (a drop on the wrong side goes to the nearest place on the right one).
+fn drag_destination(pinned: &[bool], from: usize, to: usize) -> usize {
+    let group = pinned.iter().filter(|p| **p).count();
+    let last = pinned.len().saturating_sub(1);
+    if pinned.get(from).copied().unwrap_or(false) { to.min(group.saturating_sub(1)) } else { to.clamp(group.min(last), last) }
+}
+
+/// The tabs "Close other tabs" closes with `keep` in front: all but `keep`, and pinned tabs stay.
+fn others_to_close(pinned: &[bool], keep: usize) -> Vec<usize> {
+    (0..pinned.len()).filter(|i| *i != keep && !pinned[*i]).collect()
+}
+
+/// The tabs "Close tabs to the right / left" of `ix` closes; pinned tabs stay.
+fn side_to_close(pinned: &[bool], ix: usize, right: bool) -> Vec<usize> {
+    let range = if right { ix + 1..pinned.len() } else { 0..ix.min(pinned.len()) };
+    range.filter(|i| !pinned[*i]).collect()
+}
+
 fn session_text(loc: &Location) -> String {
     match loc {
         Location::Path(p) => rf_core::history::redact_credentials(&p.to_string_lossy()),
@@ -533,6 +610,7 @@ impl Workspace {
                     let loc = if t.is_empty() { Location::Home } else { parse_launch(t).0 };
                     this.open_tab(loc, window, cx);
                 }
+                this.apply_marks(&prefs.session_tab_marks);
                 let a = prefs.session_active.min(this.tabs.len() - 1);
                 this.activate(a, window, cx);
             }
@@ -572,9 +650,11 @@ impl Workspace {
             .map(|t| session_text(t.left.read(cx).location()))
             .collect();
         let active = self.active;
+        let marks = self.marks_now();
         cx.update_global::<crate::settings::Settings, _>(|s, _| {
             s.session_tabs = tabs;
             s.session_active = active;
+            s.session_tab_marks = marks;
             if placement.is_some() {
                 s.window = placement;
             }
@@ -663,7 +743,7 @@ impl Workspace {
 
     pub fn open_tab(&mut self, loc: Location, window: &mut Window, cx: &mut Context<Self>) {
         let view = self.new_view(loc, window, cx);
-        self.tabs.push(Tab { left: view.clone(), right: None, right_active: false, terminal: None, term_open: false });
+        self.tabs.push(Tab::new(view.clone()));
         let ix = self.tabs.len() - 1;
         // Settings → Appearance → Animations: the "+" grows into the new tab, then a new "+"
         // slides out from behind it. Purely visual: the tab is already open and usable.
@@ -769,6 +849,11 @@ impl Workspace {
     }
 
     fn close_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        // a pinned tab is closed only after it is unpinned (Ctrl+W, a middle click and the menu
+        // all come through here)
+        if self.tabs.get(ix).is_some_and(|t| t.pinned) {
+            return;
+        }
         // the active index may stay the same while the tab under it changes: re-scroll
         self.tab_scrolled_to = None;
         if self.tabs.len() <= 1 {
@@ -787,33 +872,58 @@ impl Workspace {
 
     fn close_other_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let keep = self.active;
-        for i in (0..self.tabs.len()).rev() {
-            if i != keep {
-                let tab = self.tabs.remove(i);
-                self.closed.push(tab.view().read(cx).location().clone());
-            }
+        let keep_left = self.tabs[keep].left.clone();
+        for i in others_to_close(&self.pinned_flags(), keep).into_iter().rev() {
+            let tab = self.tabs.remove(i);
+            self.closed.push(tab.view().read(cx).location().clone());
         }
         self.tab_scrolled_to = None;
-        self.activate(0, window, cx);
+        // (the pinned tabs that stay are in front of it)
+        let ix = self.tabs.iter().position(|t| t.left == keep_left).unwrap_or(0);
+        self.activate(ix, window, cx);
+    }
+
+    /// Each tab's pinned flag, in order.
+    fn pinned_flags(&self) -> Vec<bool> {
+        self.tabs.iter().map(|t| t.pinned).collect()
+    }
+
+    /// The pinned and named tabs as the session keeps them.
+    fn marks_now(&self) -> Vec<crate::settings::SessionTabMark> {
+        tab_marks(&self.tabs.iter().map(|t| (t.pinned, t.name.clone())).collect::<Vec<_>>())
+    }
+
+    /// Pins and names the tabs as the session recorded (see [`marks_to_restore`]).
+    fn apply_marks(&mut self, marks: &[crate::settings::SessionTabMark]) {
+        let n = self.tabs.len();
+        for (t, (pinned, name)) in self.tabs.iter_mut().zip(marks_to_restore(marks, n)) {
+            t.pinned = pinned;
+            t.name = name;
+        }
     }
 
     /// Closes every tab and leaves one at Home (the closed ones can be reopened, Ctrl+Shift+T).
     fn close_all_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let old = self.tabs.len();
         self.open_tab(Location::Home, window, cx);
-        // (the new tab is the last one)
+        let home = self.tabs.last().map(|t| t.left.clone());
+        // (the new tab is the last one; pinned tabs stay)
         for i in (0..old.min(self.tabs.len().saturating_sub(1))).rev() {
+            if self.tabs[i].pinned {
+                continue;
+            }
             let tab = self.tabs.remove(i);
             self.closed.push(tab.view().read(cx).location().clone());
         }
         self.tab_scrolled_to = None;
-        self.activate(0, window, cx);
+        let ix = self.tabs.iter().position(|t| Some(&t.left) == home.as_ref()).unwrap_or(0);
+        self.activate(ix, window, cx);
     }
 
     /// Closes the tabs that show what another tab shows (see [`duplicate_tabs`]). They can be
     /// reopened as any closed tab.
     fn close_duplicate_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let gone = duplicate_tabs(&self.tab_keys(cx), self.active);
+        let gone = self.duplicates_to_close(cx);
         if gone.is_empty() {
             return;
         }
@@ -827,24 +937,34 @@ impl Workspace {
         self.activate(ix, window, cx);
     }
 
+    /// The duplicate tabs that "Close duplicate tabs" closes (a pinned one stays).
+    fn duplicates_to_close(&self, cx: &App) -> Vec<usize> {
+        duplicate_tabs(&self.tab_keys(cx), self.active).into_iter().filter(|i| !self.tabs[*i].pinned).collect()
+    }
+
     /// What each tab shows: its left pane's place and its right pane's, if it has one.
     fn tab_keys(&self, cx: &App) -> Vec<(Location, Option<Location>)> {
         self.tabs.iter().map(|t| (t.left.read(cx).location().clone(), t.right.as_ref().map(|r| r.read(cx).location().clone()))).collect()
     }
 
     fn close_tabs_to_side(&mut self, ix: usize, right: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let range: Vec<usize> = if right { (ix + 1..self.tabs.len()).collect() } else { (0..ix).collect() };
-        for i in range.into_iter().rev() {
+        let Some(keep_left) = self.tabs.get(ix).map(|t| t.left.clone()) else { return };
+        for i in side_to_close(&self.pinned_flags(), ix, right).into_iter().rev() {
             let tab = self.tabs.remove(i);
             self.closed.push(tab.view().read(cx).location().clone());
         }
-        let ix = if right { ix } else { 0 };
         self.tab_scrolled_to = None;
-        self.activate(ix.min(self.tabs.len() - 1), window, cx);
+        let ix = self.tabs.iter().position(|t| t.left == keep_left).unwrap_or(0);
+        self.activate(ix, window, cx);
     }
 
     fn move_tab(&mut self, from: usize, to: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if from == to || from >= self.tabs.len() || to >= self.tabs.len() {
+        if from >= self.tabs.len() || to >= self.tabs.len() {
+            return;
+        }
+        // pinned tabs stay at the left end: a tab dropped across that line goes to its own side
+        let to = drag_destination(&self.pinned_flags(), from, to);
+        if from == to {
             return;
         }
         let active_left = self.tabs[self.active].left.clone();
@@ -853,6 +973,53 @@ impl Workspace {
         self.active = self.tabs.iter().position(|t| t.left == active_left).unwrap_or(0);
         let _ = window;
         cx.notify();
+    }
+
+    /// Pins tab `ix` (it moves behind the other pinned tabs) or unpins it (it moves in front of the
+    /// unpinned ones).
+    fn set_tab_pinned(&mut self, ix: usize, pin: bool, cx: &mut Context<Self>) {
+        if ix >= self.tabs.len() || self.tabs[ix].pinned == pin {
+            return;
+        }
+        let to = pin_destination(&self.pinned_flags(), ix);
+        let active_left = self.tabs[self.active].left.clone();
+        let mut tab = self.tabs.remove(ix);
+        tab.pinned = pin;
+        self.tabs.insert(to, tab);
+        self.active = self.tabs.iter().position(|t| t.left == active_left).unwrap_or(0);
+        self.tab_scrolled_to = None;
+        cx.notify();
+    }
+
+    /// Asks for a name for tab `ix`. The name shows in the tab instead of the folder's name (an
+    /// empty one gives the folder's name back).
+    fn rename_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(ix) else { return };
+        let folder = tab.view().read(cx).title(cx).to_string();
+        let left = tab.left.clone();
+        let current = tab.name.clone().unwrap_or_default();
+        let me = cx.entity().downgrade();
+        crate::prompt::show(
+            t!("Rename tab"),
+            None,
+            Some((current, folder)),
+            vec![
+                crate::prompt::Button::new(t!("Save"), crate::prompt::Kind::Primary, move |text, _, cx| {
+                    let name = text.unwrap_or_default().trim().to_string();
+                    // (looked up again: the tabs may have moved while the box was open)
+                    let _ = me.update(cx, |ws, cx| {
+                        if let Some(t) = ws.tabs.iter_mut().find(|t| t.left == left) {
+                            t.name = (!name.is_empty()).then_some(name);
+                        }
+                        cx.notify();
+                    });
+                    Ok(())
+                }),
+                crate::prompt::Button::cancel(),
+            ],
+            window,
+            cx,
+        );
     }
 
     fn tab_menu(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -865,6 +1032,8 @@ impl Workspace {
             }
         };
         let n = self.tabs.len();
+        let flags = self.pinned_flags();
+        let is_pinned = flags.get(ix).copied().unwrap_or(false);
         let items = vec![
             Item::action(t!("New tab"), MenuIcon::Lucide(L::Plus), act(|ws, _, w, cx| ws.open_tab(Location::Home, w, cx))).hint("Ctrl+T"),
             Item::action(t!("Duplicate tab"), MenuIcon::Lucide(L::Copy), act(|ws, ix, w, cx| {
@@ -874,18 +1043,26 @@ impl Workspace {
             }))
             .hint("Ctrl+Shift+K"),
             Item::action(t!("Move to new window"), MenuIcon::Lucide(L::AppWindow), act(|ws, ix, w, cx| ws.detach_tab(ix, w, cx))).enabled(n > 1),
+            if is_pinned {
+                Item::action(t!("Unpin tab"), MenuIcon::Lucide(L::PinOff), act(|ws, ix, _, cx| ws.set_tab_pinned(ix, false, cx)))
+            } else {
+                Item::action(t!("Pin tab"), MenuIcon::Lucide(L::Pin), act(|ws, ix, _, cx| ws.set_tab_pinned(ix, true, cx)))
+            },
+            Item::action(t!("Rename tab"), MenuIcon::Lucide(L::Pencil), act(|ws, ix, w, cx| ws.rename_tab(ix, w, cx))),
             Item::Separator,
             Item::action(t!("Close other tabs"), MenuIcon::None, act(|ws, ix, w, cx| {
                 ws.active = ix;
                 ws.close_other_tabs(w, cx)
             }))
-            .enabled(n > 1),
-            Item::action(t!("Close tabs to the left"), MenuIcon::None, act(|ws, ix, w, cx| ws.close_tabs_to_side(ix, false, w, cx))).enabled(ix > 0),
-            Item::action(t!("Close tabs to the right"), MenuIcon::None, act(|ws, ix, w, cx| ws.close_tabs_to_side(ix, true, w, cx))).enabled(ix + 1 < n),
+            .enabled(!others_to_close(&flags, ix).is_empty()),
+            Item::action(t!("Close tabs to the left"), MenuIcon::None, act(|ws, ix, w, cx| ws.close_tabs_to_side(ix, false, w, cx)))
+                .enabled(!side_to_close(&flags, ix, false).is_empty()),
+            Item::action(t!("Close tabs to the right"), MenuIcon::None, act(|ws, ix, w, cx| ws.close_tabs_to_side(ix, true, w, cx)))
+                .enabled(!side_to_close(&flags, ix, true).is_empty()),
             Item::action(t!("Close duplicate tabs"), MenuIcon::None, act(|ws, _, w, cx| ws.close_duplicate_tabs(w, cx)))
-                .enabled(!duplicate_tabs(&self.tab_keys(cx), self.active).is_empty()),
+                .enabled(!self.duplicates_to_close(cx).is_empty()),
             Item::action(t!("Close all tabs"), MenuIcon::None, act(|ws, _, w, cx| ws.close_all_tabs(w, cx))),
-            Item::action(t!("Close tab"), MenuIcon::Lucide(L::X), act(|ws, ix, w, cx| ws.close_tab(ix, w, cx))).hint("Ctrl+W"),
+            Item::action(t!("Close tab"), MenuIcon::Lucide(L::X), act(|ws, ix, w, cx| ws.close_tab(ix, w, cx))).hint("Ctrl+W").enabled(!is_pinned),
             Item::Separator,
             Item::action(t!("Reopen closed tab"), MenuIcon::Lucide(L::RotateCcw), act(|ws, _, w, cx| {
                 if let Some(loc) = ws.closed.pop() {
@@ -1616,15 +1793,27 @@ impl Workspace {
         }
         // Equal-width tabs that share the strip (like Files / WinUI TabView "Equal"): wide
         // while there are few, shrinking as more open, scrolling only below the minimum.
-        let strip = (self.viewport_w - 150. - TITLEBAR_LEAD - 40.).max(120.);
-        let n = self.tabs.len().max(1) as f32;
-        let tab_w = ((strip - 4.) / n - 4.).clamp(TAB_MIN_W, TAB_MAX_W);
-        let roomy = tab_w >= 110.;
+        // (pinned tabs are narrow and take their own width off the strip first)
+        let pinned_n = self.tabs.iter().filter(|t| t.pinned).count();
+        let strip = (self.viewport_w - 150. - TITLEBAR_LEAD - 40. - pinned_n as f32 * (TAB_PINNED_W + 4.)).max(120.);
+        let n = (self.tabs.len() - pinned_n).max(1) as f32;
+        let unpinned_w = ((strip - 4.) / n - 4.).clamp(TAB_MIN_W, TAB_MAX_W);
+        let roomy = unpinned_w >= 110.;
         for (i, tab) in self.tabs.iter().enumerate() {
             let v = tab.view().read(cx);
-            let title = v.title(cx);
+            let pinned = tab.pinned;
+            // the user's own name replaces the folder's name in the tab
+            let custom = tab.name.clone();
+            let title: SharedString = custom.clone().map(SharedString::from).unwrap_or_else(|| v.title(cx).into());
             let icon = v.tab_icon();
             let tab_dir = v.location().path().map(Path::to_path_buf);
+            let tab_w = if pinned { TAB_PINNED_W } else { unpinned_w };
+            // a pinned tab shows no name, so its tooltip is the name (and the folder beside a name of its own)
+            let tab_tip: Option<String> = pinned.then(|| match (&tab_dir, &custom) {
+                (Some(d), Some(name)) => format!("{name} - {}", d.display()),
+                (Some(d), None) => d.display().to_string(),
+                _ => title.to_string(),
+            });
             let active = i == self.active;
             let drag = TabDrag { ix: i, title: title.clone().into() };
             let accent = p.accent;
@@ -1640,13 +1829,15 @@ impl Workspace {
                     .pr_1()
                     .gap_2()
                     .items_center()
+                    .when(pinned, |d| d.px(px(0.)).justify_center())
+                    .when_some(tab_tip, |d, tip| d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)))
                     .rounded_t(theme::RADIUS)
                     .text_sm()
                     .when(active, |d| d.bg(p.tab_active))
                     .when(!active, |d| d.text_color(p.text_secondary).hover(|s| s.bg(p.hover)))
                     .child(Icon::new(icon).size(px(14.)).flex_shrink_0().text_color(if active { p.accent } else { p.text_secondary }))
-                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(title))
-                    .child(
+                    .when(!pinned, |d| d.child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(title.clone())))
+                    .when(!pinned, |d| d.child(
                         div()
                             .id(("tab-close", i))
                             .size(px(22.))
@@ -1664,7 +1855,7 @@ impl Workspace {
                                 cx.stop_propagation();
                                 this.close_tab(i, window, cx);
                             })),
-                    )
+                    ))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -1966,6 +2157,8 @@ impl Workspace {
             return;
         }
         let loc = self.tabs[ix].left.read(cx).location().clone();
+        // (a pinned tab comes unpinned: the pin is this window's)
+        self.tabs[ix].pinned = false;
         self.close_tab(ix, window, cx);
         let mut b = window.bounds();
         b.origin.x += px(48.);
@@ -3140,6 +3333,8 @@ const PLUS_ANIM_MS: u64 = 160;
 /// Dragged files held over a tab this long open it (Explorer uses about the same).
 const DRAG_HOVER_MS: u64 = 500;
 const TAB_MIN_W: f32 = 72.;
+/// A pinned tab: its icon and little else.
+const TAB_PINNED_W: f32 = 36.;
 const TAB_MAX_W: f32 = 220.;
 const SIDEBAR_MIN: f32 = 160.;
 /// The icons-only sidebar, and the width below which a drag collapses to it.
@@ -3478,13 +3673,17 @@ impl Render for Workspace {
             .iter()
             .map(|t| session_text(t.left.read(cx).location()))
             .collect();
-        if session != self.last_session {
-            self.last_session = session.clone();
+        let marks = self.marks_now();
+        // (a pin or a name given is worth a write too)
+        let key: Vec<String> = session.iter().cloned().chain(marks.iter().map(|m| format!("\u{2}{}\u{2}{}\u{2}{}", m.tab, m.pinned, m.name))).collect();
+        if key != self.last_session {
+            self.last_session = key;
             let active = self.active;
             cx.defer(move |cx| {
                 cx.update_global::<crate::settings::Settings, _>(|s, _| {
                     s.session_tabs = session;
                     s.session_active = active;
+                    s.session_tab_marks = marks;
                 });
                 let snapshot = cx.global::<crate::settings::Settings>().clone();
                 std::thread::spawn(move || snapshot.save());
@@ -3962,5 +4161,82 @@ mod launch_tests {
         }
         // places a session can't keep come back as Home
         assert_eq!(super::session_text(&Location::Settings), "");
+    }
+}
+
+#[cfg(test)]
+mod pinned_tab_tests {
+    use super::{drag_destination, marks_to_restore, others_to_close, pin_destination, side_to_close, tab_marks};
+    use crate::settings::{SessionTabMark, Settings};
+
+    /// Applies what `set_tab_pinned` does to a list of flags.
+    fn flip(flags: &[bool], ix: usize) -> Vec<bool> {
+        let to = pin_destination(flags, ix);
+        let mut v = flags.to_vec();
+        let was = v.remove(ix);
+        v.insert(to, !was);
+        v
+    }
+
+    #[test]
+    fn pinning_a_tab_puts_it_behind_the_other_pinned_ones() {
+        assert_eq!(pin_destination(&[true, true, false, false, false], 3), 2);
+        assert_eq!(flip(&[true, true, false, false, false], 3), vec![true, true, true, false, false]);
+        assert_eq!(pin_destination(&[false, false, false], 2), 0, "the first pinned tab goes to the left end");
+    }
+
+    #[test]
+    fn unpinning_a_tab_puts_it_in_front_of_the_unpinned_ones() {
+        assert_eq!(pin_destination(&[true, true, true, false], 0), 2);
+        assert_eq!(flip(&[true, true, true, false], 0), vec![true, true, false, false]);
+        assert_eq!(pin_destination(&[true, false, false], 0), 0);
+    }
+
+    #[test]
+    fn a_dragged_tab_cannot_cross_the_pinned_line() {
+        let f = [true, true, false, false, false];
+        assert_eq!(drag_destination(&f, 3, 0), 2, "an unpinned tab dropped among pinned ones lands in front of the unpinned");
+        assert_eq!(drag_destination(&f, 3, 4), 4);
+        assert_eq!(drag_destination(&f, 0, 4), 1, "a pinned tab stays among the pinned");
+        assert_eq!(drag_destination(&f, 1, 0), 0);
+        assert_eq!(drag_destination(&[false, false, false], 0, 2), 2, "no pinned tab, no limit");
+        assert_eq!(drag_destination(&[true, true], 1, 0), 0, "only pinned tabs");
+    }
+
+    #[test]
+    fn close_others_and_close_to_the_side_leave_pinned_tabs() {
+        let f = [true, false, false, true, false];
+        assert_eq!(others_to_close(&f, 2), vec![1, 4]);
+        assert_eq!(others_to_close(&f, 0), vec![1, 2, 4]);
+        assert_eq!(side_to_close(&f, 1, true), vec![2, 4]);
+        assert_eq!(side_to_close(&f, 4, false), vec![1, 2]);
+        assert!(side_to_close(&[true, true, false], 2, false).is_empty());
+        assert!(others_to_close(&[true, false], 1).is_empty());
+    }
+
+    #[test]
+    fn marks_round_trip_and_a_pin_behind_an_unpinned_tab_is_dropped() {
+        let tabs = vec![(true, Some("Work".to_string())), (true, None), (false, Some("Misc".to_string())), (false, None)];
+        let marks = tab_marks(&tabs);
+        assert_eq!(marks.len(), 3, "a tab with neither mark is not written");
+        assert_eq!(marks_to_restore(&marks, 4), tabs);
+        let odd = [
+            SessionTabMark { tab: 0, pinned: false, name: String::new() },
+            SessionTabMark { tab: 1, pinned: true, name: "  ".into() },
+            SessionTabMark { tab: 9, pinned: true, name: "gone".into() },
+        ];
+        assert_eq!(marks_to_restore(&odd, 3), vec![(false, None); 3]);
+    }
+
+    #[test]
+    fn a_settings_file_from_before_pinned_tabs_still_loads() {
+        let old: Settings = toml::from_str("session_tabs = [\"/home\"]\nsession_active = 0\n").unwrap();
+        assert!(old.session_tab_marks.is_empty());
+        let part: Settings = toml::from_str("[[session_tab_marks]]\ntab = 1\npinned = true\n").unwrap();
+        assert_eq!(part.session_tab_marks, [SessionTabMark { tab: 1, pinned: true, name: String::new() }]);
+        let marks = vec![SessionTabMark { tab: 0, pinned: true, name: "Work".into() }, SessionTabMark { tab: 3, pinned: false, name: "Misc".into() }];
+        let s = Settings { session_tab_marks: marks.clone(), ..Default::default() };
+        let back: Settings = toml::from_str(&toml::to_string_pretty(&s).unwrap()).unwrap();
+        assert_eq!(back.session_tab_marks, marks);
     }
 }
