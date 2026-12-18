@@ -15,6 +15,23 @@ pub(crate) fn spawn_detached(cmd: &mut std::process::Command) -> std::io::Result
     Ok(())
 }
 
+/// Like [`spawn_detached`], but hands the process back instead of reaping it: the caller
+/// watches it and reaps it by waiting (KIO's launcher exits promptly with the outcome).
+pub(crate) fn spawn_tracked(cmd: &mut std::process::Command) -> std::io::Result<std::process::Child> {
+    use std::process::Stdio;
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+}
+
+/// KDE's own launcher (KIO's `kioclient exec`) when this system has one: the association,
+/// `Exec=` parsing and D-Bus activation are then KDE's, exactly as in Dolphin — there is no
+/// maintained Rust binding for `ApplicationLauncherJob`, shelling out to KIO is the
+/// practical equivalent. Plasma 6 names it `kioclient` or `kioclient6`, Plasma 5
+/// `kioclient5`; the first that exists wins. Cached: the name doesn't change mid-session.
+pub fn kioclient() -> Option<&'static str> {
+    static KL: std::sync::OnceLock<Option<&'static str>> = std::sync::OnceLock::new();
+    *KL.get_or_init(|| ["kioclient6", "kioclient5", "kioclient"].into_iter().find(|n| crate::sandbox::in_path(n)))
+}
+
 /// `verb` None = open with the default app (`xdg-open`). "Open with" and the properties
 /// dialog are Windows shell verbs: Phase 1 (`.desktop` files) and rfiles' own window.
 fn exec(path: &Path, verb: Option<&str>, _args: Option<&str>) -> anyhow::Result<()> {
@@ -28,11 +45,38 @@ fn exec(path: &Path, verb: Option<&str>, _args: Option<&str>) -> anyhow::Result<
 }
 /// Opens a file with its default handler (same as double-click in Explorer).
 ///
-/// A file goes to the app rfiles finds for its type (the one Properties shows and sets), not
-/// through `xdg-open`: outside GNOME and KDE that asks `file` for the type, which names an
+/// With KIO on the system the job goes through `kioclient exec` — KDE's own launcher,
+/// which resolves files, folders and URLs alike, and shows its own error box (carrying
+/// rfiles' icon, via `--desktopfile`) when it cannot run the app. Otherwise a file goes
+/// to the app rfiles finds for its type (the one Properties shows and sets), not through
+/// `xdg-open`: outside GNOME and KDE that asks `file` for the type, which names an
 /// MP4 `video/x-m4v`, an alias `xdg-mime` doesn't follow, so the default set for
 /// `video/mp4` is passed over. Folders, URLs and types without an app still use `xdg-open`.
 pub fn open(path: &Path) -> anyhow::Result<()> {
+    if let Some(kl) = kioclient() {
+        let mut cmd = crate::sandbox::launch(kl);
+        // `--desktopfile rfiles`: without it KIO's error box wears a placeholder
+        // letter icon; with it the box carries rfiles' own icon.
+        cmd.args(["--noninteractive", "--desktopfile", "rfiles", "exec"]).arg(path);
+        match spawn_tracked(&mut cmd) {
+            Ok(mut child) => {
+                // KIO exits promptly: 0 = started, non-zero = it could not run the
+                // app (and has already told the user through its own box). Reap it
+                // and keep the outcome for the log.
+                let path = path.to_path_buf();
+                std::thread::spawn(move || {
+                    if let Ok(s) = child.wait() {
+                        if !s.success() {
+                            log::warn!("KIO could not launch {}: {s}", path.display());
+                        }
+                    }
+                });
+                return Ok(());
+            }
+            // the launcher itself could not start (removed mid-session?): fall back
+            Err(e) => log::warn!("{kl}: {e}"),
+        }
+    }
     if let Some(app) = app_to_open(path) {
         return crate::xdg_apps::launch(app, &[path.to_path_buf()]);
     }

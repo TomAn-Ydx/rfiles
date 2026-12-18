@@ -5364,9 +5364,9 @@ pub(crate) fn open_in_background(path: PathBuf, cx: &mut App) {
     cx.spawn(async move |cx| {
         if let Err(e) = work.await {
             // The launch failed: say so instead of failing silently — a file whose app
-            // can't start would otherwise leave the user wondering. (Only a failure to
-            // *start* the app is catchable here; an app crashing right after its
-            // launch is out of a file manager's sight.)
+            // can't start would otherwise leave the user wondering. (With KIO on the
+            // system KIO shows its own error box for a failed start, so only a spawn
+            // failure reaches here.)
             log::warn!("open {path:?}: {e}");
             cx.update(|cx| {
                 if let Some(win) = cx.active_window() {
