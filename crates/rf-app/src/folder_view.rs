@@ -1447,6 +1447,11 @@ impl FolderView {
     }
 
     fn load_inner(&mut self, soft: bool, cx: &mut Context<Self>) {
+        // What a side column remembers of this folder is out of date once it is listed (and
+        // changed) here: it is read again when it becomes a side column
+        if let Some(d) = self.current_dir() {
+            self.column_cache.remove(&d);
+        }
         self.cancel.store(true, Ordering::Relaxed);
         self.cancel = Arc::new(AtomicBool::new(false));
         self.generation += 1;
