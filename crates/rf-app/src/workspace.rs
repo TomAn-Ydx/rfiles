@@ -117,6 +117,9 @@ pub struct Workspace {
     quick_look: Option<Entity<Preview>>,
     shelf: Entity<crate::shelf_view::ShelfView>,
     shelf_open: bool,
+    /// The toolbar dropdown ("New", "Sort and group", "Appearance") whose menu is open: while
+    /// that menu is up, its button stays painted as pressed.
+    bar_menu_open: Option<&'static str>,
     address: Entity<InputState>,
     editing_address: bool,
     /// The Omnibar is in search mode (Ctrl+F / its search button) instead of showing the path.
@@ -495,6 +498,7 @@ impl Workspace {
             preview_open: prefs.preview_open,
             shelf,
             shelf_open: false,
+            bar_menu_open: None,
             address,
             editing_address: false,
             search_mode: false,
@@ -2286,6 +2290,11 @@ impl Workspace {
                 .child(Icon::new(icon).size(px(16.)))
         };
         let popups_open = self.popups_open(cx);
+        // the dropdown whose menu is up stays pressed until the menu goes away
+        if !crate::fluent_menu::is_open(cx) {
+            self.bar_menu_open = None;
+        }
+        let menu_tag = self.bar_menu_open;
         let drop = |id: &'static str, icon: L, label: Option<&'static str>, tip: &'static str, enabled: bool, cx: &mut Context<Self>, which: fn(&Self, &App) -> crate::ctx_menu::BarMenu| {
             h_flex()
                 .id(id)
@@ -2297,12 +2306,15 @@ impl Workspace {
                 .rounded(theme::RADIUS_SM)
                 .text_sm()
                 .text_color(if enabled { p.text } else { p.text_tertiary })
+                // same "on" look as the filter/preview/dual buttons while its menu is open
+                .when(menu_tag == Some(id), |d| d.bg(p.selection).text_color(p.accent))
                 .when(!popups_open, |d| d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t(tip)).build(w, cx)))
                 .child(Icon::new(icon).size(px(16.)))
                 .children(label.map(|l| div().child(crate::i18n::t(l))))
                 .child(Icon::new(L::ChevronDown).size(px(12.)).text_color(p.text_secondary))
                 .when(enabled, |d| {
                     d.hover(|s| s.bg(p.hover)).active(|s| s.bg(p.pressed)).on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                        this.bar_menu_open = Some(id);
                         let menu = which(this, cx);
                         // drop down from under the button (the bar's bottom edge)
                         let pos = point(ev.position().x - px(14.), theme::TITLEBAR_H + px(48. + 46.));
