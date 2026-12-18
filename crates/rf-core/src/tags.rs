@@ -120,6 +120,12 @@ impl TagStore {
     }
 
     /// Keep tags when a file is renamed/moved inside the app.
+    /// The tagged paths at or under one of `roots` (what a move of `roots` would carry along).
+    pub fn under(&self, roots: &[PathBuf]) -> Vec<PathBuf> {
+        let roots: Vec<String> = roots.iter().map(|r| key(r)).collect();
+        self.items.iter().filter(|(k, _)| roots.iter().any(|r| is_at_or_under(k, r))).map(|(_, v)| v.path.clone()).collect()
+    }
+
     pub fn moved(&mut self, from: &Path, to: &Path) {
         if let Some(mut v) = self.items.remove(&key(from)) {
             v.path = to.to_path_buf();
@@ -159,6 +165,106 @@ impl TagStore {
         let bytes = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
         std::fs::write(&tmp, bytes)?;
         std::fs::rename(tmp, path)
+    }
+}
+
+/// Whether the key `k` is the key `root` or lies under it (both as [`key`] makes them).
+fn is_at_or_under(k: &str, root: &str) -> bool {
+    k == root || k.strip_prefix(root).is_some_and(|rest| root.ends_with('/') || rest.starts_with('/'))
+}
+
+/// Where tagged items went in a move: for each of `tagged`, its new path as the engine's (source, result) `pairs` tell
+/// it; an item no pair speaks of is left out.
+///
+/// WHY: a tag followed a rename but not a move. The pairs come in three shapes, depending on the engine and on whether
+/// the move stayed on one file system: one for the item itself, one for a folder above it (the folder went as a whole),
+/// or, for a tagged folder moved file by file, only ones for what was inside it. The first is taken as it is, the second
+/// keeps the item's place inside the folder, the third reads the folder's new place off one of its files.
+pub fn moved_to(tagged: &[PathBuf], pairs: &[(PathBuf, PathBuf)]) -> Vec<(PathBuf, PathBuf)> {
+    if tagged.is_empty() {
+        return Vec::new();
+    }
+    let keyed: Vec<(String, &PathBuf, &PathBuf)> = pairs.iter().map(|(src, dst)| (key(src), src, dst)).collect();
+    let depth = |p: &Path| p.components().count();
+    let mut out = Vec::new();
+    for item in tagged {
+        let k = key(item);
+        let mut above: Option<(&PathBuf, &PathBuf)> = None;
+        let mut inside: Option<(&PathBuf, &PathBuf)> = None;
+        let mut exact: Option<&PathBuf> = None;
+        for (sk, src, dst) in keyed.iter().map(|(sk, src, dst)| (sk, *src, *dst)) {
+            if *sk == k {
+                exact = Some(dst);
+                break;
+            }
+            if is_at_or_under(&k, sk) {
+                // (the nearest folder above the item wins)
+                if above.is_none_or(|(s, _)| depth(src) > depth(s)) {
+                    above = Some((src, dst));
+                }
+            } else if inside.is_none() && is_at_or_under(sk, &k) {
+                inside = Some((src, dst));
+            }
+        }
+        let to = if let Some(dst) = exact {
+            Some(dst.clone())
+        } else if let Some((src, dst)) = above {
+            Some(item.components().skip(depth(src)).fold(dst.clone(), |p, c| p.join(c)))
+        } else if let Some((src, dst)) = inside {
+            let down = depth(src).saturating_sub(depth(item));
+            dst.ancestors().nth(down).filter(|p| depth(p) > 1).map(Path::to_path_buf)
+        } else {
+            None
+        };
+        if let Some(to) = to
+            && key(&to) != k
+        {
+            out.push((item.clone(), to));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod moved_to_tests {
+    use super::*;
+
+    #[test]
+    fn tags_follow_a_move_in_each_shape_the_engine_reports_it() {
+        let p = |s: &str| PathBuf::from(s);
+        let mut t = TagStore::default();
+        t.toggle(&[p("/a/one.txt"), p("/a/Folder"), p("/a/Folder/sub/deep.txt"), p("/a/Split"), p("/ab/other.txt")], 5);
+        // what a move of these three would carry (not the neighbour whose name only begins the same way)
+        let tagged = t.under(&[p("/a/one.txt"), p("/a/Folder"), p("/a/Split")]);
+        assert_eq!(tagged.len(), 4);
+        let pairs = [
+            // the file itself, under a new name (a "keep both")
+            (p("/a/one.txt"), p("/mnt/dest/one (2).txt")),
+            // a folder moved as a whole: one pair for it, none for what it holds
+            (p("/a/Folder"), p("/mnt/dest/Folder")),
+            // a folder moved file by file: pairs for its files only
+            (p("/a/Split/x/y.bin"), p("/mnt/dest/Split/x/y.bin")),
+        ];
+        let mut went = moved_to(&tagged, &pairs);
+        went.sort();
+        assert_eq!(
+            went,
+            vec![
+                (p("/a/Folder"), p("/mnt/dest/Folder")),
+                (p("/a/Folder/sub/deep.txt"), p("/mnt/dest/Folder/sub/deep.txt")),
+                (p("/a/Split"), p("/mnt/dest/Split")),
+                (p("/a/one.txt"), p("/mnt/dest/one (2).txt")),
+            ]
+        );
+        for (from, to) in &went {
+            t.moved(from, to);
+        }
+        let mut now: Vec<String> = t.paths_with(5).iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        now.sort();
+        assert_eq!(now, ["/ab/other.txt", "/mnt/dest/Folder", "/mnt/dest/Folder/sub/deep.txt", "/mnt/dest/Split", "/mnt/dest/one (2).txt"]);
+        // nothing tagged, or nothing moved: nothing to do
+        assert!(moved_to(&[], &pairs).is_empty());
+        assert!(moved_to(&[p("/elsewhere/z.txt")], &pairs).is_empty());
     }
 }
 

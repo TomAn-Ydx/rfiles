@@ -337,7 +337,17 @@ fn transfer_inner(
     let arrived = Arc::new(std::sync::Mutex::new(Vec::<std::path::PathBuf>::new()));
     let landed = arrived.clone();
     let top = dest.clone();
-    let on_done: Option<OnDone> = after.map(|f| -> OnDone { Box::new(move |_, cx: &mut App| f(std::mem::take(&mut *arrived.lock().unwrap()), cx)) });
+    // a tag follows its item to where a move takes it (it followed a rename only): what is tagged is looked up here,
+    // before the move; where each went is read from the engine's pairs on the worker, and the tags move when it is done
+    let tagged = if kind == Transfer::Move { crate::tags::under(cx, &sources) } else { Vec::new() };
+    let tag_moves = Arc::new(std::sync::Mutex::new(Vec::<(std::path::PathBuf, std::path::PathBuf)>::new()));
+    let tags_went = tag_moves.clone();
+    let on_done: Option<OnDone> = Some(Box::new(move |_, cx: &mut App| {
+        crate::tags::follow(cx, &std::mem::take(&mut *tag_moves.lock().unwrap()));
+        if let Some(f) = after {
+            f(std::mem::take(&mut *arrived.lock().unwrap()), cx);
+        }
+    }));
     start_with(cx, title, move |t| {
         t.set_verify(verify);
         t.limit.store(limit, Ordering::Relaxed);
@@ -348,6 +358,7 @@ fn transfer_inner(
             fileops::transfer_tracked(kind, &sources, &dest, t.clone())
         };
         let pairs = t.results.lock().unwrap().clone();
+        *tags_went.lock().unwrap() = rf_core::tags::moved_to(&tagged, &pairs);
         // what now sits directly in the destination: the new item, or the folder a merge went into
         let mut tops: Vec<std::path::PathBuf> = Vec::new();
         for (_, dst) in &pairs {
