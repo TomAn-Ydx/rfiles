@@ -1412,5 +1412,7 @@
  "62979dc7": "Yeni sekmeler geçerli sekmenin yanında açılsın",
  "3cf6925b": "Yeni sekmede açılan klasör, Ctrl+T ve artı düğmesi: sekme en sona değil, öndeki sekmenin hemen ardına eklenir",
  "a15ba37a": "Klasör zaten bir sekmede açıksa yenisini açmak yerine o sekmeye geç",
- "b0b13f81": "Sabitlemeyi kaldır"
+ "b0b13f81": "Sabitlemeyi kaldır",
+ "d896e58e": "Klasöre taşı",
+ "6268d49f": "Klasör seç…"
 }

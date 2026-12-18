@@ -5677,5 +5677,13 @@
  {
   "id": "b0b13f81",
   "en": "Unpin"
+ },
+ {
+  "id": "d896e58e",
+  "en": "Move to a folder"
+ },
+ {
+  "id": "6268d49f",
+  "en": "Choose a folder…"
  }
 ]

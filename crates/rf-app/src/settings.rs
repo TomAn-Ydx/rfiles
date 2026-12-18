@@ -189,6 +189,9 @@ pub struct MenuPrefs {
     pub tags: bool,
     pub shelf: bool,
     pub terminal: bool,
+    /// "Move to a folder": the selection into one of this folder's own folders, a new one or any
+    /// other. Off by default, as a new row of the item menu is.
+    pub move_to: bool,
     /// Shell extensions under "Show more options" (off = listed at the bottom of the menu).
     pub shell_submenu: bool,
 }
@@ -204,6 +207,7 @@ impl Default for MenuPrefs {
             tags: true,
             shelf: true,
             terminal: true,
+            move_to: false,
             shell_submenu: true,
         }
     }

@@ -759,7 +759,7 @@ fn general(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<
         None,
         move || {
             type Set = fn(&mut Settings, bool);
-            let rows: [(&str, bool, Set); 8] = [
+            let rows: [(&str, bool, Set); 9] = [
                 (t!("Open in new tab"), m.open_in_new_tab, |s, v| s.menu.open_in_new_tab = v),
                 (t!("Open in new window"), m.open_in_new_window, |s, v| s.menu.open_in_new_window = v),
                 (t!("Copy item path"), m.copy_path, |s, v| s.menu.copy_path = v),
@@ -768,6 +768,7 @@ fn general(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<
                 (t!("Tags"), m.tags, |s, v| s.menu.tags = v),
                 (t!("Add to shelf"), m.shelf, |s, v| s.menu.shelf = v),
                 (t!("Open in terminal"), m.terminal, |s, v| s.menu.terminal = v),
+                (t!("Move to a folder"), m.move_to, |s, v| s.menu.move_to = v),
             ];
             rows.into_iter()
                 .enumerate()

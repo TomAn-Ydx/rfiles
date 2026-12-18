@@ -489,6 +489,20 @@ pub fn extract_to(cx: &mut App, archives: Vec<std::path::PathBuf>, to: ExtractTo
 
 /// Asks for a folder (the desktop's folder dialog) and extracts the archives there: one
 /// archive as is, several each the "smart" way (its own folder, unless it already is one).
+/// Asks for a folder (the desktop's folder chooser) and moves the items there.
+pub fn move_pick(cx: &mut App, sources: Vec<std::path::PathBuf>) {
+    let (tx, rx) = futures::channel::oneshot::channel::<Option<std::path::PathBuf>>();
+    let title = t!("Move to a folder").to_string();
+    rf_linux::sta::run(move |owner| {
+        let _ = tx.send(rf_linux::dialogs::pick(owner, &title, rf_linux::dialogs::Pick::Folder));
+    });
+    cx.spawn(async move |cx| {
+        let Ok(Some(dest)) = rx.await else { return };
+        cx.update(|cx| transfer(cx, Transfer::Move, sources, dest));
+    })
+    .detach();
+}
+
 pub fn extract_pick(cx: &mut App, archives: Vec<std::path::PathBuf>) {
     if archives.is_empty() {
         return;
