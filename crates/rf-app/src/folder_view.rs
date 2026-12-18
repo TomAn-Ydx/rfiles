@@ -5443,14 +5443,11 @@ fn opening_add(path: &std::path::Path, cx: &mut App) {
     // the theme's animated wait cursor while launches are in flight (Dolphin-style);
     // ref-counted so overlapping launches clear it only when the last one finishes
     if BUSY_LAUNCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
+        // the theme's animated wait cursor: the vendored platform layer forces the shape on
+        // every style push, and the chip's frame loop keeps frames coming while a launch is
+        // in flight, so the next frame drawn under the pointer shows it. (Never nudge the
+        // style from here: gpui only allows that during paint and panics outside it.)
         gpui_linux::set_busy_cursor(true);
-        // with the pointer at rest nothing else would re-send the shape: nudge the
-        // window so the busy cursor reaches the screen on the next frame
-        if let Some(handle) = cx.active_window() {
-            let _ = handle.update(cx, |_, window, _| {
-                window.set_window_cursor_style(CursorStyle::Arrow);
-            });
-        }
     }
     if let Ok(mut v) = OPENING.lock() {
         if !v.iter().any(|p| p.as_path() == path) {
@@ -5464,11 +5461,6 @@ fn opening_remove(path: &std::path::Path, cx: &mut App) {
     log::info!("OPENING remove {path:?}");
     if BUSY_LAUNCHES.fetch_sub(1, std::sync::atomic::Ordering::Relaxed) == 1 {
         gpui_linux::set_busy_cursor(false);
-        if let Some(handle) = cx.active_window() {
-            let _ = handle.update(cx, |_, window, _| {
-                window.set_window_cursor_style(CursorStyle::Arrow);
-            });
-        }
         // the chip's frame loop just stopped; a couple of extra frames make sure
         // the cursor goes back to normal even if the pointer never moves again
         cx.spawn(async move |cx| {
