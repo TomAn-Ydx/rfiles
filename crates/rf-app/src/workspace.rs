@@ -2290,8 +2290,9 @@ impl Workspace {
                 .child(Icon::new(icon).size(px(16.)))
         };
         let popups_open = self.popups_open(cx);
-        // the dropdown whose menu is up stays pressed until the menu goes away
-        if !crate::fluent_menu::is_open(cx) {
+        // the dropdown whose menu is up stays pressed until it goes away — the
+        // Appearance button opens a flyout, the other two a fluent menu
+        if !crate::fluent_menu::is_open(cx) && !crate::flyout::is_open(cx) {
             self.bar_menu_open = None;
         }
         let menu_tag = self.bar_menu_open;
@@ -2318,7 +2319,16 @@ impl Workspace {
                         let menu = which(this, cx);
                         // drop down from under the button (the bar's bottom edge)
                         let pos = point(ev.position().x - px(14.), theme::TITLEBAR_H + px(48. + 46.));
-                        this.active_tab().clone().update(cx, |v, cx| v.show_bar_menu(menu, pos, window, cx));
+                        match menu {
+                            // the Layout flyout, opened right here: going through the view's
+                            // update would defer it a frame, and in between the button would
+                            // lose its pressed look
+                            crate::ctx_menu::BarMenu::View { dual, shelf } => {
+                                let tab = this.active_tab().clone();
+                                crate::layout_panel::open(tab.downgrade(), dual, shelf, pos, window, cx);
+                            }
+                            menu => this.active_tab().clone().update(cx, |v, cx| v.show_bar_menu(menu, pos, window, cx)),
+                        }
                     }))
                 })
         };
