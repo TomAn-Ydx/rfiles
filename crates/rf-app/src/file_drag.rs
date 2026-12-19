@@ -28,8 +28,10 @@ struct Current {
     /// icon when the pointer leaves the window. Kept current as the badge toggles, so the
     /// hand-over always carries the picture that matches the keys held.
     icon: Option<DragIcon>,
-    /// Whether `icon` already carries the link badge (the resolved action was a link when it
-    /// was composed); a mismatch with the current action is what triggers a rebuild.
+    /// Whether `icon` was composed for the current badge state (a link when a key turns the
+    /// drop into one). Set when the picture is stored — also when no session ran to push it
+    /// to, since the hand-over carries the picture — and left unset when the push to a
+    /// running session fails, so the next event retries (see `sync_ghost_badge`).
     icon_link: bool,
 }
 
@@ -85,11 +87,20 @@ pub fn forget_stale(cx: &App) {
 
 /// What the desktop gets when the drag leaves the window: the files, the ghost's picture
 /// as the drag icon the compositor moves under the pointer, and the drag actions to offer.
-pub fn payload(p: &ExternalPaths) -> Option<ExternalDragPayload> {
+/// The hand-over is the last chance to carry the right picture, so the link badge is
+/// reconciled here once more: a flip that raced the promotion — the pointer's last move
+/// inside changed the folder under it and left the window at once — would otherwise reach
+/// the desktop stale.
+pub fn payload(
+    p: &ExternalPaths,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<ExternalDragPayload> {
     let items = peek(p);
     if items.is_empty() {
         return None;
     }
+    sync_ghost_badge(window, cx);
     let paths = FileDragPaths::new(items.into_iter().map(|p| {
         let dir = p.is_dir();
         (p, dir)
@@ -284,6 +295,9 @@ pub fn refresh(window: &mut Window, cx: &mut App) {
         act, *ACTION.lock(), dbg_dest, dbg_src
     ));
     let _ = (dbg_dest, dbg_src);
+    // The ghost's badge reconciles before the early return below: it is idempotent, and a
+    // push that failed repairs itself on the next event even when the answer did not change.
+    sync_ghost_badge(window, cx);
     if *ACTION.lock() == act {
         return;
     }
@@ -296,21 +310,51 @@ pub fn refresh(window: &mut Window, cx: &mut App) {
     let ok = cx.set_active_drag_cursor_style(style, window);
     // TEMP (drag-debug)
     crate::dbg_log(&format!("refresh set_cursor {style:?} ok={ok}"));
-    // The ghost's link badge follows the resolved action: the desktop's cursor cannot show
-    // "link" (the protocol has no such bit — it shows copy or move), so the picture the
-    // desktop moves under the pointer carries the link mark instead. Recompose only when the
-    // badge state flips, and hand the new picture over (a no-op until the drag is promoted).
-    let create_link = act == Some(Action::Link);
-    if let Some(cur) = DRAG.lock().as_mut()
-        && create_link != cur.icon_link
-    {
-        cur.icon_link = create_link;
-        cur.ghost.create_link = create_link;
-        let built = crate::drag_image::build(&cur.ghost, window);
+}
+
+/// Brings the ghost's picture in line with the link badge the resolved action wants: the
+/// picture must say "link" exactly when a key turns the drop into one, because the desktop's
+/// cursor cannot (the protocol has no link bit — the compositor draws copy or move). Called
+/// from [`refresh`] on every key/mouse event and once more from [`payload`] at hand-over, so
+/// it is idempotent and cheap when nothing changed — and a push that failed, or a flip that
+/// raced the promotion, repairs itself on the next call.
+fn sync_ghost_badge(window: &mut Window, cx: &mut App) {
+    let create_link = resolved_action(cx).0 == Some(Action::Link);
+    // The snapshot leaves the lock before composing: the picture build is heavy, and nothing
+    // may nest a lock on this mutex while it is held.
+    let mut ghost = match DRAG.lock().as_mut() {
+        Some(cur) if cur.icon_link != create_link => cur.ghost.clone(),
+        _ => return,
+    };
+    ghost.create_link = create_link;
+    let built = crate::drag_image::build(&ghost, window);
+    // Only a running platform session can show the new picture now: before promotion the
+    // hand-over carries it, so there is nothing to push (and skipping is not a failure).
+    let pushed = !cx.platform_drag_active() || window.update_platform_drag_icon(&built.icon);
+    if let Some(cur) = DRAG.lock().as_mut() {
         // TEMP (drag-debug)
-        crate::dbg_log(&format!("refresh ghost link badge={create_link}"));
-        window.update_platform_drag_icon(&built.icon);
+        crate::dbg_log(&format!("ghost badge={create_link} pushed={pushed}"));
+        // The surface offset is set once at start_drag from the first picture's size: a
+        // rebuild at another size would misplace the ghost. The badge is an overlay on the
+        // same snapshot, so the size cannot change — say so if it ever does.
+        if let Some(prev) = &cur.icon {
+            debug_assert_eq!(
+                (prev.width, prev.height),
+                (built.icon.width, built.icon.height),
+                "the rebuilt ghost picture changed size; the drag icon offset would go stale"
+            );
+        }
+        // The stored picture is the hand-over's source of truth: keep it current even when
+        // the push failed. The flag says "the stored picture matches the badge state" — set
+        // even when no session ran (the hand-over carries the picture), and left unset when
+        // the push to a running session fails, so the next event retries.
         cur.icon = Some(built.icon);
+        // Keep the stored snapshot honest about the badge state its picture was composed
+        // for (the rebuild worked on a clone; nothing else reads this field yet).
+        cur.ghost.create_link = create_link;
+        if pushed {
+            cur.icon_link = create_link;
+        }
     }
 }
 

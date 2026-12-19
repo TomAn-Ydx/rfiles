@@ -928,6 +928,8 @@ impl WaylandClientStatePtr {
     pub fn update_external_drag_icon(&self, icon: &DragIcon) -> bool {
         let client = self.get_client();
         let Ok(mut state) = client.try_borrow_mut() else {
+            // TEMP (drag-debug)
+            crate::dbg_log("icon push: the client state is borrowed");
             return false;
         };
         // Only while a native drag runs with an icon, and the drop has not been performed
@@ -937,11 +939,15 @@ impl WaylandClientStatePtr {
             .as_ref()
             .is_some_and(|drag| !drag.dropped && drag.icon.is_some());
         if !running {
+            // TEMP (drag-debug)
+            crate::dbg_log("icon push: no drag session is running");
             return false;
         }
         // The new picture gets a fresh buffer (the old one is destroyed below, after the
         // commit that replaces it — the cleanup at drag end does the same).
         let Some(new_buffer) = create_icon_buffer(&state.globals, icon) else {
+            // TEMP (drag-debug)
+            crate::dbg_log("icon push: the buffer could not be created");
             return false;
         };
         let Some(drag) = state.external_drag.as_mut() else {

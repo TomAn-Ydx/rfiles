@@ -3376,7 +3376,9 @@ impl FolderView {
             )));
             ghost
         })
-        .external_drag_payload::<ExternalPaths>(|p, _, _| crate::file_drag::payload(p))
+        .external_drag_payload::<ExternalPaths>(|p, window, cx| {
+            crate::file_drag::payload(p, window, cx)
+        })
     }
 
     /// The ghost for dragging the item at `ei`: its picture and name, in the folder view's
