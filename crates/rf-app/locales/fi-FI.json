@@ -1488,5 +1488,11 @@
  "a491822b": "Lisää avoin kansio tähän ryhmään",
  "ea7d231a": "Ryhmän asetukset",
  "e6379e41": "Siirrä ylös",
- "2b87faa8": "Siirrä alas"
+ "2b87faa8": "Siirrä alas",
+ "297b1af1": "Pystysuorat välilehdet",
+ "c83d52f3": "Välilehdet ovat ikkunan vasemmalla puolella pystysuorassa sarakkeessa eivätkä ylhäällä vaakasuorassa rivissä, kuten selaimissa.",
+ "eeaa4268": "Tiivistetty välilehtisarake",
+ "f7dc8a42": "Vasemmalla oleva välilehtisarake on kapea kuvakekaista; sen yläosan painike avaa sen uudelleen.",
+ "22ee0d28": "Avaa välilehtisarake",
+ "2be481a3": "Tiivistä välilehtisarake"
 }

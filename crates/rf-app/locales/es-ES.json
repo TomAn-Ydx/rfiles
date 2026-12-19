@@ -1488,5 +1488,11 @@
  "a491822b": "Añadir la carpeta abierta a este grupo",
  "ea7d231a": "Opciones del grupo",
  "e6379e41": "Subir",
- "2b87faa8": "Bajar"
+ "2b87faa8": "Bajar",
+ "297b1af1": "Pestañas verticales",
+ "c83d52f3": "Las pestañas se colocan en una columna a la izquierda de la ventana, en lugar de en una franja superior, como en los navegadores.",
+ "eeaa4268": "Columna de pestañas contraída",
+ "f7dc8a42": "La columna de pestañas de la izquierda es una franja estrecha de iconos; el botón de su parte superior la vuelve a abrir.",
+ "22ee0d28": "Abrir la columna de pestañas",
+ "2be481a3": "Contraer la columna de pestañas"
 }

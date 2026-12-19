@@ -1488,5 +1488,11 @@
  "a491822b": "Lägg till den öppna mappen i den här gruppen",
  "ea7d231a": "Gruppalternativ",
  "e6379e41": "Flytta upp",
- "2b87faa8": "Flytta ned"
+ "2b87faa8": "Flytta ned",
+ "297b1af1": "Vertikala flikar",
+ "c83d52f3": "Flikarna står i en kolumn längs fönstrets vänstra kant i stället för i en remsa överst, som i webbläsare.",
+ "eeaa4268": "Ihopfälld flikkolumn",
+ "f7dc8a42": "Flikkolumnen längst till vänster är en smal remsa med ikoner; knappen överst öppnar den igen.",
+ "22ee0d28": "Öppna flikkolumnen",
+ "2be481a3": "Fäll ihop flikkolumnen"
 }

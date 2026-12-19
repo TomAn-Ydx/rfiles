@@ -173,6 +173,9 @@ pub struct Workspace {
     /// Tab strip scrolling (many tabs): keeps the active tab in view.
     tab_scroll: ScrollHandle,
     tab_scrolled_to: Option<usize>,
+    /// Whether the last frame drew the tabs in the column at the left: a change of it starts the other strip at the top of its
+    /// own list.
+    tabs_vertical: bool,
     /// Tab being opened with an animation: (its view, a serial so each opening animates anew).
     tab_anim: Option<(Entity<FolderView>, u64)>,
     tab_anim_serial: u64,
@@ -635,6 +638,7 @@ impl Workspace {
             last_title: String::new(),
             tab_scroll: ScrollHandle::new(),
             tab_scrolled_to: None,
+            tabs_vertical: false,
             tab_anim: None,
             tab_anim_serial: 0,
             drag_hover_tab: None,
@@ -1963,6 +1967,67 @@ impl Workspace {
 
     fn render_titlebar(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let popups_open = self.popups_open(cx);
+        // The tabs at the top are not built while they stand in the column at the left: that column is drawn beside the
+        // toolbar and the file list.
+        let vtab_w = self.vertical_tabs_shown(cx).then(|| {
+            let s = cx.global::<crate::settings::Settings>();
+            vertical_tabs_width(s.vertical_tabs_width, s.vertical_tabs_collapsed)
+        });
+        let (tabs, new_tab) = match vtab_w {
+            Some(_) => (None, None),
+            None => {
+                let (tabs, plus) = self.render_top_tab_strip(p, cx);
+                (Some(tabs), Some(plus))
+            }
+        };
+        let vtab_w = vtab_w.unwrap_or(0.);
+        TitleBar::new()
+            .h(theme::TITLEBAR_H)
+            .bg(p.titlebar_bg)
+            .border_color(gpui_kit::transparent_black())
+            .child(
+                h_flex()
+                    .h_full()
+                    // explicit width: the component's title bar never shrinks its content, so
+                    // many tabs would push the window buttons off-screen (min/max/close ~140 px)
+                    .w(px((self.viewport_w - vtab_w - 150.).max(200.)))
+                    .min_w_0()
+                    .overflow_hidden()
+                    .items_end()
+                    .child(
+                        // sidebar toggle in the corner (Files has the pane button here, no app name)
+                        // same size and baseline as the "+" button; centered over the Back
+                        // button below (title bar pads 12 px, the nav row 8 px)
+                        h_flex().flex_shrink_0().w(px(TITLEBAR_LEAD)).h_full().items_end().child(
+                            div()
+                                .id("tab-actions")
+                                .ml(px(-2.))
+                                .mb(px(2.))
+                                .size(px(28.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(theme::RADIUS_SM)
+                                .text_color(p.text_secondary)
+                                .hover(|s| s.bg(p.hover))
+                                .when(!popups_open, |d| d.tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Tab actions")).build(w, cx)))
+                                .child(Icon::new(if self.compact.is_some() { L::PictureInPicture2 } else { L::PanelLeft }).size(px(16.)))
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(cx.listener(|this, _, window, cx| this.tab_actions_menu(window, cx))),
+                        ),
+                    )
+                    .children(tabs)
+                    .children(new_tab),
+            )
+    }
+
+    /// The tabs stand in the column at the left (`vertical_tabs`): not in the small compact window.
+    fn vertical_tabs_shown(&self, cx: &App) -> bool {
+        cx.global::<crate::settings::Settings>().vertical_tabs && self.compact.is_none()
+    }
+
+    /// The strip of tabs across the title bar and its "+" (not built while the tabs stand in the column at the left).
+    fn render_top_tab_strip(&mut self, p: &Palette, cx: &mut Context<Self>) -> (AnyElement, AnyElement) {
         let mut tabs = h_flex()
             .id("tabs")
             // content-sized, shrinks (and scrolls) only when there is not enough room, so the
@@ -2117,45 +2182,217 @@ impl Workspace {
             }
             None => new_tab.into_any_element(),
         };
+        (tabs.into_any_element(), new_tab)
+    }
 
-        TitleBar::new()
+    /// The tabs in a column down the left of the window, as browsers' vertical tabs: a header with the collapse button, the
+    /// "+" that opens a tab, then the tabs, each a row of the column's width. Its edge is dragged to widen it; collapsed, it is
+    /// a narrow strip of icons.
+    fn render_vertical_tabs(&mut self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let popups_open = self.popups_open(cx);
+        let (setting_w, collapsed) = {
+            let s = cx.global::<crate::settings::Settings>();
+            (s.vertical_tabs_width, s.vertical_tabs_collapsed)
+        };
+        let width = vertical_tabs_width(setting_w, collapsed);
+        if self.tab_scrolled_to != Some(self.active) {
+            // only when the active tab changes, so manual scrolling is not fought every frame
+            self.tab_scrolled_to = Some(self.active);
+            self.tab_scroll.scroll_to_item(self.active);
+        }
+        // pinned tabs stand first, and a line keeps them apart from the others
+        let pinned_n = self.tabs.iter().filter(|t| t.pinned).count();
+        let mut list = v_flex()
+            .id("vtab-list")
+            .flex_1()
+            .min_h_0()
+            .px_1()
+            .pb_1()
+            .gap_1()
+            .overflow_y_scroll()
+            .track_scroll(&self.tab_scroll);
+        for i in 0..self.tabs.len() {
+            if i == pinned_n && pinned_n > 0 && pinned_n < self.tabs.len() {
+                list = list.child(div().flex_shrink_0().h(px(1.)).mx_1().my_1().bg(p.divider));
+            }
+            list = list.child(self.vertical_tab(i, width - 8., collapsed, popups_open, p, cx));
+        }
+        let collapse_tip = if collapsed { t!("Open the tabs column") } else { t!("Collapse the tabs column") };
+        let collapse = div()
+            .id("vtab-collapse")
+            .flex_shrink_0()
+            .size(px(22.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(theme::RADIUS_SM)
+            .text_color(p.text_secondary)
+            .hover(|s| s.bg(p.hover))
+            .when(!popups_open, |d| d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(collapse_tip).build(w, cx)))
+            .child(Icon::new(if collapsed { L::PanelLeftOpen } else { L::PanelLeftClose }).size(px(14.)))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |_, _, _, cx| {
+                crate::settings::update(cx, |s| s.vertical_tabs_collapsed = !collapsed);
+            }));
+        let header = h_flex()
+            .flex_shrink_0()
             .h(theme::TITLEBAR_H)
+            .px_1()
+            .gap_1()
+            .items_center()
+            .when(collapsed, |d| d.justify_center())
+            .when(!collapsed, |d| d.justify_end())
+            .child(collapse);
+        let new_tab = h_flex()
+            .id("vtab-new")
+            .flex_shrink_0()
+            .h(px(VTAB_ROW_H))
+            .w(px(width - 8.))
+            .mx_1()
+            .mb_1()
+            .items_center()
+            .rounded(theme::RADIUS_SM)
+            .text_sm()
+            .text_color(p.text_secondary)
+            .hover(|s| s.bg(p.hover))
+            .when(!popups_open, |d| d.tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("New tab  (Ctrl+T)")).build(w, cx)))
+            .when(collapsed, |d| d.justify_center())
+            .when(!collapsed, |d| d.px_2().gap_2())
+            .child(Icon::new(L::Plus).size(px(14.)))
+            .when(!collapsed, |d| d.child(t!("New tab")))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(|this, _, window, cx| this.open_tab_beside(Location::Home, None, true, false, window, cx)));
+        v_flex()
+            .id("vtab-rail")
+            .relative()
+            .flex_shrink_0()
+            .w(px(width))
+            .h_full()
             .bg(p.titlebar_bg)
-            .border_color(gpui_kit::transparent_black())
-            .child(
-                h_flex()
-                    .h_full()
-                    // explicit width: the component's title bar never shrinks its content, so
-                    // many tabs would push the window buttons off-screen (min/max/close ~140 px)
-                    .w(px((self.viewport_w - 150.).max(200.)))
-                    .min_w_0()
-                    .overflow_hidden()
-                    .items_end()
-                    .child(
-                        // sidebar toggle in the corner (Files has the pane button here, no app name)
-                        // same size and baseline as the "+" button; centered over the Back
-                        // button below (title bar pads 12 px, the nav row 8 px)
-                        h_flex().flex_shrink_0().w(px(TITLEBAR_LEAD)).h_full().items_end().child(
-                            div()
-                                .id("tab-actions")
-                                .ml(px(-2.))
-                                .mb(px(2.))
-                                .size(px(28.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded(theme::RADIUS_SM)
-                                .text_color(p.text_secondary)
-                                .hover(|s| s.bg(p.hover))
-                                .when(!popups_open, |d| d.tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Tab actions")).build(w, cx)))
-                                .child(Icon::new(if self.compact.is_some() { L::PictureInPicture2 } else { L::PanelLeft }).size(px(16.)))
-                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .on_click(cx.listener(|this, _, window, cx| this.tab_actions_menu(window, cx))),
-                        ),
-                    )
-                    .child(tabs)
-                    .child(new_tab),
+            .border_r_1()
+            .border_color(p.divider)
+            .child(header)
+            .child(new_tab)
+            .child(list)
+            .child(resize_handle("vtab-resize", ResizeVtabs, false))
+            .into_any_element()
+    }
+
+    /// One row of the column of tabs: the tab the strip at the top draws (its name, buttons, menus and drops), laid out in the
+    /// column's width; collapsed, only its icon stands (its name is in the tooltip).
+    fn vertical_tab(&mut self, i: usize, width: f32, collapsed: bool, popups_open: bool, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let Some(tab) = self.tabs.get(i) else { return div().into_any_element() };
+        let v = tab.view().read(cx);
+        let pinned = tab.pinned;
+        let custom = tab.name.clone();
+        let title: SharedString = custom.clone().map(SharedString::from).unwrap_or_else(|| v.title(cx).into());
+        let icon = v.tab_icon();
+        let tab_dir = v.location().path().map(Path::to_path_buf);
+        // the folder's whole path on hover (and the name, when only the icon shows)
+        let tab_tip: Option<String> = match (&tab_dir, &custom) {
+            (Some(d), Some(name)) => Some(format!("{name} - {}", d.display())),
+            (Some(d), None) if collapsed => Some(format!("{title} - {}", d.display())),
+            (Some(d), None) => Some(d.display().to_string()),
+            (None, _) if collapsed => Some(title.to_string()),
+            (None, _) => None,
+        };
+        let active = i == self.active;
+        let drag = TabDrag { ix: i, title: title.clone() };
+        let accent = p.accent;
+        let drop_bg = p.selection;
+        h_flex()
+            .id(("vtab", i))
+            .group("vtab")
+            .flex_shrink_0()
+            .h(px(VTAB_ROW_H))
+            .w(px(width))
+            .items_center()
+            .rounded(theme::RADIUS_SM)
+            .text_sm()
+            .when(collapsed, |d| d.justify_center())
+            .when(!collapsed, |d| d.pl_2().pr_1().gap_2())
+            .when(active, |d| d.bg(p.tab_active))
+            .when(!active, |d| d.text_color(p.text_secondary).hover(|s| s.bg(p.hover)))
+            .child(Icon::new(icon).size(px(14.)).flex_shrink_0().text_color(if active { p.accent } else { p.text_secondary }))
+            .when(!collapsed, |d| d.child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(title.clone())))
+            .when_some(tab_tip.filter(|_| !popups_open), |d, tip| {
+                d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
+            })
+            .when(!pinned && !collapsed, |d| {
+                d.child(
+                    div()
+                        .id(("vtab-close", i))
+                        .size(px(22.))
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(theme::RADIUS_SM)
+                        .when(!active, |d| d.invisible())
+                        .group_hover("vtab", |s| s.visible())
+                        .hover(|s| s.bg(p.pressed))
+                        .child(Icon::new(L::X).size(px(12.)))
+                        // the press stays with the x: the tab's own press would bring the tab forward first
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.close_tab(i, window, cx);
+                        })),
+                )
+            })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.activate(i, window, cx)
+                }),
             )
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| this.close_tab(i, window, cx)),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| this.tab_menu(i, window, cx)),
+            )
+            // files dragged over a tab and held there switch to it
+            .on_drag_move::<ExternalPaths>(cx.listener(move |this, ev: &DragMoveEvent<ExternalPaths>, window, cx| {
+                let over = ev.bounds.contains(&ev.event.position);
+                this.drag_over_tab(i, over, window, cx);
+            }))
+            .on_drag(drag, |d: &TabDrag, _, _, cx| cx.new(|_| d.clone()))
+            // a tab dragged onto another takes its place; in a column the line goes above the tab
+            .drag_over::<TabDrag>(move |s, _, _, _| s.border_t_2().border_color(accent))
+            .on_drop(cx.listener(move |this, d: &TabDrag, window, cx| this.move_tab(d.ix, i, window, cx)))
+            .when_some(tab_dir, |d, dir| {
+                d.drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(drop_bg))
+                    .on_drop(move |paths: &ExternalPaths, _, cx| drop_files(paths, dir.clone(), cx))
+            })
+            .into_any_element()
+    }
+
+    /// Live drag of the tabs column's edge; the width is kept in settings, written once the drag settles.
+    fn set_vertical_tabs_width(&mut self, w: f32, cx: &mut Context<Self>) {
+        let w = w.clamp(VTAB_MIN_W, VTAB_MAX_W);
+        let (width, collapsed) = {
+            let s = cx.global::<crate::settings::Settings>();
+            (s.vertical_tabs_width, s.vertical_tabs_collapsed)
+        };
+        if !collapsed && (width - w).abs() < 0.5 {
+            return;
+        }
+        cx.update_global::<crate::settings::Settings, _>(|s, _| {
+            s.vertical_tabs_collapsed = false;
+            s.vertical_tabs_width = w;
+        });
+        self._width_save = Some(cx.spawn(async move |_, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(400)).await;
+            let _ = cx.update(|cx| {
+                let snapshot = cx.global::<crate::settings::Settings>().clone();
+                std::thread::spawn(move || snapshot.save());
+            });
+        }));
+        cx.notify();
     }
 
     /// Live pane resize; the width is kept in settings (written with the next session save).
@@ -3683,6 +3920,32 @@ const PREVIEW_MAX: f32 = 720.;
 /// The terminal pane's smallest height.
 const TERM_MIN: f32 = 90.;
 
+/// The column of tabs at the left: its width when collapsed, and the limits of the width its edge is dragged to.
+const VTAB_COLLAPSED_W: f32 = 48.;
+const VTAB_MIN_W: f32 = 160.;
+const VTAB_MAX_W: f32 = 360.;
+/// The height of one row of that column (its tabs and its "+").
+const VTAB_ROW_H: f32 = 32.;
+
+/// How wide the column of tabs at the left stands: the narrow strip of icons when collapsed, else the dragged width.
+fn vertical_tabs_width(setting: f32, collapsed: bool) -> f32 {
+    if collapsed { VTAB_COLLAPSED_W } else { setting.clamp(VTAB_MIN_W, VTAB_MAX_W) }
+}
+
+#[cfg(test)]
+mod vertical_tabs_tests {
+    use super::{vertical_tabs_width, VTAB_COLLAPSED_W, VTAB_MAX_W, VTAB_MIN_W};
+
+    #[test]
+    fn the_tabs_column_keeps_the_width_it_was_dragged_to_within_its_limits() {
+        assert_eq!(vertical_tabs_width(200.0, false), 200.0);
+        assert_eq!(vertical_tabs_width(20.0, false), VTAB_MIN_W);
+        assert_eq!(vertical_tabs_width(9999.0, false), VTAB_MAX_W);
+        // a collapsed column is the narrow strip whatever width it had
+        assert_eq!(vertical_tabs_width(200.0, true), VTAB_COLLAPSED_W);
+    }
+}
+
 /// Drag payloads for the pane edges.
 #[derive(Clone)]
 struct ResizeTerminal;
@@ -3693,6 +3956,9 @@ struct ResizeSplit;
 const SPLIT_MIN: f32 = 0.15;
 #[derive(Clone)]
 struct ResizeSidebar;
+/// The right edge of the column of tabs at the left.
+#[derive(Clone)]
+struct ResizeVtabs;
 #[derive(Clone)]
 struct ResizePreview;
 
@@ -3961,6 +4227,21 @@ impl Render for Workspace {
             }
         }
         self.viewport_w = f32::from(window.viewport_size().width);
+        // The tabs stand in the column at the left (`vertical_tabs`); the other strip starts at the top of its list when the
+        // place changes.
+        let vertical_tabs = self.vertical_tabs_shown(cx);
+        if self.tabs_vertical != vertical_tabs {
+            self.tabs_vertical = vertical_tabs;
+            self.tab_scrolled_to = None;
+            self.tab_scroll = ScrollHandle::new();
+        }
+        let vtab_w = if vertical_tabs {
+            let s = cx.global::<crate::settings::Settings>();
+            vertical_tabs_width(s.vertical_tabs_width, s.vertical_tabs_collapsed)
+        } else {
+            0.
+        };
+        let vertical_rail = vertical_tabs.then(|| self.render_vertical_tabs(&p, cx));
         let titlebar = self.render_titlebar(&p, cx);
         let toolbar = self.render_toolbar(&p, cx);
         let commandbar = self.render_commandbar(&p, cx);
@@ -3971,8 +4252,8 @@ impl Render for Workspace {
         // hiding the preview, then the sidebar. The settings themselves are not changed.
         const LIST_MIN: f32 = 380.;
         let side_w = if self.sidebar_rail { RAIL_W } else { self.sidebar_w };
-        let show_sidebar = self.sidebar_open && self.compact.is_none() && self.viewport_w >= side_w + LIST_MIN;
-        let room_for_preview = self.viewport_w >= self.preview_w + LIST_MIN + if show_sidebar { side_w } else { 0. };
+        let show_sidebar = self.sidebar_open && self.compact.is_none() && self.viewport_w >= side_w + vtab_w + LIST_MIN;
+        let room_for_preview = self.viewport_w >= self.preview_w + LIST_MIN + vtab_w + if show_sidebar { side_w } else { 0. };
         let sidebar = show_sidebar.then(|| self.render_sidebar(&p, cx));
         let peek = (show_sidebar && self.sidebar_rail && (self.rail_peek[0] || self.rail_peek[1])).then(|| {
             self.sidebar_rail = false;
@@ -4441,10 +4722,10 @@ impl Render for Workspace {
             .on_mouse_move(|e: &MouseMoveEvent, _, _| crate::sys::note_modifiers(e.modifiers))
             .relative()
             .children(backdrop_layers)
-            .child(titlebar)
-            .child(toolbar)
-            .child(
-                h_flex()
+            .child({
+                // The column of tabs stands beside the toolbar and the file list, from the top of the window, as a browser's
+                // vertical tabs. With the strip at the top it is the window it always was.
+                let content_area = h_flex()
                     .flex_1()
                     .min_h_0()
                     .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ResizePreview>, _, cx| {
@@ -4518,9 +4799,25 @@ impl Render for Workspace {
                                     .children(preview),
                             )
                             .when(show_statusbar, |d| d.child(status))
-                    ),
-            )
-            .child(div().h(px(8.)))
+                    );
+                let right = v_flex().flex_1().min_w_0().min_h_0().child(titlebar).child(toolbar).child(content_area).child(div().h(px(8.)));
+                match vertical_rail {
+                    Some(rail) => h_flex()
+                        .flex_1()
+                        .min_h_0()
+                        .min_w_0()
+                        // (h_flex centers its children; the bars and the file list must take the row's height)
+                        .items_stretch()
+                        .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ResizeVtabs>, _, cx| {
+                            let w = f32::from(e.event.position.x - e.bounds.left());
+                            this.set_vertical_tabs_width(w, cx);
+                        }))
+                        .child(rail)
+                        .child(right)
+                        .into_any_element(),
+                    None => right.into_any_element(),
+                }
+            })
             // Last children = painted on top.
             .children(crate::status_center::render_flyout(&self.ops, &p, theme::TITLEBAR_H + px(44.), cx))
             .children(quick_look_layer)

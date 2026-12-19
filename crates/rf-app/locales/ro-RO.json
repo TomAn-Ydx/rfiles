@@ -1488,5 +1488,11 @@
  "a491822b": "Adaugă dosarul deschis în acest grup",
  "ea7d231a": "Opțiuni grup",
  "e6379e41": "Mutare în sus",
- "2b87faa8": "Mutare în jos"
+ "2b87faa8": "Mutare în jos",
+ "297b1af1": "File verticale",
+ "c83d52f3": "Filele stau într-o coloană în stânga ferestrei, în loc de o bandă sus, ca în browsere.",
+ "eeaa4268": "Coloana de file restrânsă",
+ "f7dc8a42": "Coloana de file din stânga este o bandă îngustă de pictograme; butonul din partea de sus o deschide din nou.",
+ "22ee0d28": "Deschide coloana de file",
+ "2be481a3": "Restrânge coloana de file"
 }

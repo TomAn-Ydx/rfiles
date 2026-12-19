@@ -435,6 +435,14 @@ pub struct Settings {
     pub startup_pages: Vec<String>,
     /// Switch to tabs opened with Ctrl+click / middle click / "Open in new tab".
     pub focus_new_tab: bool,
+    /// The tabs stand in a column down the left of the window instead of a strip across the top, as browsers' vertical tabs.
+    /// Off by default.
+    pub vertical_tabs: bool,
+    /// How wide that column is while it is out: its edge is dragged, and the width is kept here (200 px by default). A
+    /// collapsed column is `VTAB_COLLAPSED_W` wide whatever this says.
+    pub vertical_tabs_width: f32,
+    /// The column at the left is collapsed to a narrow strip of icons, as a browser's vertical tabs. Off by default.
+    pub vertical_tabs_collapsed: bool,
     /// A new tab stands right after the one in front instead of at the end of the row.
     pub new_tabs_beside: bool,
     /// A folder asked for in a new tab that a tab already shows switches to that tab instead.
@@ -600,6 +608,9 @@ impl Default for Settings {
             startup: StartupPref::Continue,
             startup_pages: Vec::new(),
             focus_new_tab: false,
+            vertical_tabs: false,
+            vertical_tabs_width: 200.0,
+            vertical_tabs_collapsed: false,
             new_tabs_beside: false,
             reuse_existing_tab: false,
             dual_pane_new_tabs: false,
@@ -1001,6 +1012,19 @@ pub fn app_dir() -> Option<std::path::PathBuf> {
 #[cfg(test)]
 mod lenient_tests {
     use super::Settings;
+
+    #[test]
+    fn vertical_tabs_default_off_and_round_trip() {
+        assert!(!Settings::default().vertical_tabs);
+        assert_eq!(Settings::default().vertical_tabs_width, 200.0);
+        assert!(!Settings::default().vertical_tabs_collapsed);
+        assert!(!Settings::parse_lenient("theme = \"dark\"\n").unwrap().vertical_tabs);
+        let custom = Settings { vertical_tabs: true, vertical_tabs_width: 240.0, vertical_tabs_collapsed: true, ..Default::default() };
+        let parsed = Settings::parse_lenient(&toml::to_string_pretty(&custom).unwrap()).unwrap();
+        assert!(parsed.vertical_tabs);
+        assert_eq!(parsed.vertical_tabs_width, 240.0);
+        assert!(parsed.vertical_tabs_collapsed);
+    }
 
     #[test]
     fn folder_groups_default_off_and_round_trip_beside_the_pins() {

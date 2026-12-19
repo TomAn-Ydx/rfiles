@@ -1488,5 +1488,11 @@
  "a491822b": "Přidat otevřenou složku do této skupiny",
  "ea7d231a": "Možnosti skupiny",
  "e6379e41": "Posunout nahoru",
- "2b87faa8": "Posunout dolů"
+ "2b87faa8": "Posunout dolů",
+ "297b1af1": "Svislé karty",
+ "c83d52f3": "Karty jsou v sloupci při levém okraji okna místo pruhu nahoře, jako v prohlížečích.",
+ "eeaa4268": "Sbalený sloupec karet",
+ "f7dc8a42": "Sloupec karet vlevo je úzký pruh ikon; tlačítko nahoře jej znovu otevře.",
+ "22ee0d28": "Otevřít sloupec karet",
+ "2be481a3": "Sbalit sloupec karet"
 }

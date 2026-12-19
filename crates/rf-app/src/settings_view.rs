@@ -718,6 +718,22 @@ fn general(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<
     v.push(card(p, L::SquarePlus, t!("Always switch to the newly opened tab"), None, sw("focus-tab", p, s.focus_new_tab, |s, v| s.focus_new_tab = v)));
     v.push(card(
         p,
+        L::PanelLeft,
+        t!("Vertical tabs"),
+        Some(t!("The tabs stand in a column down the left of the window instead of a strip across the top, as in browsers.")),
+        sw("vertical-tabs", p, s.vertical_tabs, |s, v| s.vertical_tabs = v),
+    ));
+    if s.vertical_tabs {
+        v.push(card(
+            p,
+            L::PanelLeftClose,
+            t!("Collapsed tabs column"),
+            Some(t!("The tabs column at the left is a narrow strip of icons; the button at its top opens it again.")),
+            sw("vertical-tabs-collapsed", p, s.vertical_tabs_collapsed, |s, v| s.vertical_tabs_collapsed = v),
+        ));
+    }
+    v.push(card(
+        p,
         L::ArrowRight,
         t!("New tabs open beside the current one"),
         Some(t!("A folder opened in a new tab, Ctrl+T and the plus button: the tab goes right after the one in front, not to the end")),

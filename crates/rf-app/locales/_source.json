@@ -6055,5 +6055,29 @@
  {
   "id": "2b87faa8",
   "en": "Move down"
+ },
+ {
+  "id": "297b1af1",
+  "en": "Vertical tabs"
+ },
+ {
+  "id": "c83d52f3",
+  "en": "The tabs stand in a column down the left of the window instead of a strip across the top, as in browsers."
+ },
+ {
+  "id": "eeaa4268",
+  "en": "Collapsed tabs column"
+ },
+ {
+  "id": "f7dc8a42",
+  "en": "The tabs column at the left is a narrow strip of icons; the button at its top opens it again."
+ },
+ {
+  "id": "22ee0d28",
+  "en": "Open the tabs column"
+ },
+ {
+  "id": "2be481a3",
+  "en": "Collapse the tabs column"
  }
 ]

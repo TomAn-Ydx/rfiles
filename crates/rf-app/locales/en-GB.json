@@ -1488,5 +1488,11 @@
  "a491822b": "Add the open folder to this group",
  "ea7d231a": "Group options",
  "e6379e41": "Move up",
- "2b87faa8": "Move down"
+ "2b87faa8": "Move down",
+ "297b1af1": "Vertical tabs",
+ "c83d52f3": "The tabs stand in a column down the left of the window instead of a strip across the top, as in browsers.",
+ "eeaa4268": "Collapsed tabs column",
+ "f7dc8a42": "The tabs column at the left is a narrow strip of icons; the button at its top opens it again.",
+ "22ee0d28": "Open the tabs column",
+ "2be481a3": "Collapse the tabs column"
 }

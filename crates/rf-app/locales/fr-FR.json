@@ -1488,5 +1488,11 @@
  "a491822b": "Ajouter le dossier ouvert à ce groupe",
  "ea7d231a": "Options du groupe",
  "e6379e41": "Monter",
- "2b87faa8": "Descendre"
+ "2b87faa8": "Descendre",
+ "297b1af1": "Onglets verticaux",
+ "c83d52f3": "Les onglets sont disposés en colonne à gauche de la fenêtre, au lieu d'une bande en haut, comme dans les navigateurs.",
+ "eeaa4268": "Colonne d'onglets réduite",
+ "f7dc8a42": "La colonne d'onglets à gauche est une fine bande d'icônes ; le bouton en haut de celle-ci la rouvre.",
+ "22ee0d28": "Ouvrir la colonne d'onglets",
+ "2be481a3": "Réduire la colonne d'onglets"
 }

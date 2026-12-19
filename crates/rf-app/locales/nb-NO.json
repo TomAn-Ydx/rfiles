@@ -1488,5 +1488,11 @@
  "a491822b": "Legg den åpne mappen til i denne gruppen",
  "ea7d231a": "Gruppevalg",
  "e6379e41": "Flytt opp",
- "2b87faa8": "Flytt ned"
+ "2b87faa8": "Flytt ned",
+ "297b1af1": "Vertikale faner",
+ "c83d52f3": "Fanene står i en kolonne langs venstre side av vinduet i stedet for en stripe øverst, slik som i nettlesere.",
+ "eeaa4268": "Sammenslått fanekolonne",
+ "f7dc8a42": "Fanekolonnen til venstre er en smal stripe med ikoner; knappen øverst åpner den igjen.",
+ "22ee0d28": "Åpne fanekolonnen",
+ "2be481a3": "Skjul fanekolonnen"
 }

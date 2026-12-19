@@ -1488,5 +1488,11 @@
  "a491822b": "Adicionar a pasta aberta a este grupo",
  "ea7d231a": "Opções do grupo",
  "e6379e41": "Mover para cima",
- "2b87faa8": "Mover para baixo"
+ "2b87faa8": "Mover para baixo",
+ "297b1af1": "Guias verticais",
+ "c83d52f3": "As guias ficam em uma coluna à esquerda da janela, em vez de uma faixa no topo, como nos navegadores.",
+ "eeaa4268": "Coluna de guias recolhida",
+ "f7dc8a42": "A coluna de guias à esquerda é uma faixa estreita de ícones; o botão no topo dela a abre novamente.",
+ "22ee0d28": "Abrir a coluna de guias",
+ "2be481a3": "Recolher a coluna de guias"
 }
