@@ -1206,7 +1206,7 @@ impl FolderView {
                     )
                     .on_mouse_up(
                         MouseButton::Right,
-                        cx.listener(move |this, _: &MouseUpEvent, window, cx| this.on_row_right_up(vi, window, cx)),
+                        cx.listener(move |this, _: &MouseUpEvent, window, cx| this.on_row_right_up(window, cx)),
                     );
             let row = self.draggable(row, ei, Look::Row { icon_px: px(16.) }, cx);
             out.push(row.into_any_element());
@@ -2860,7 +2860,7 @@ impl FolderView {
             )
             .on_mouse_up(
                 MouseButton::Right,
-                cx.listener(move |this, _: &MouseUpEvent, window, cx| this.on_row_right_up(vi, window, cx)),
+                cx.listener(move |this, _: &MouseUpEvent, window, cx| this.on_row_right_up(window, cx)),
             )
             .when(e.is_dir(), |d| {
                 let dest = self.path_of(ei);
@@ -3366,15 +3366,6 @@ impl FolderView {
         .external_drag_payload::<ExternalPaths>(|p, _, _| crate::file_drag::payload(p))
     }
 
-    /// How the drag ghost is shaped right now: a grid tile of this view, or a compact row.
-    fn current_look(&self) -> Look {
-        if self.view_mode == ViewMode::Grid {
-            Look::Tile { style: self.grid_style, tile_w: self.grid_tile_w(), visual_px: self.grid_visual_px(), thumb_px: self.grid_thumb_px() }
-        } else {
-            Look::Row { icon_px: px(16.) }
-        }
-    }
-
     /// The ghost for dragging the item at `ei`: its picture and name, in the folder view's
     /// shape and look. The drag preview is a standalone entity, so the visuals are snapshotted
     /// here at drag start.
@@ -3528,6 +3519,8 @@ impl FolderView {
         }
     }
 
+    /// The right button went down on the row: select it (a press that moves becomes a drag,
+    /// started by GPUI like the left button's; the menu waits for the release).
     fn on_row_right_down(&mut self, vi: usize, window: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
         window.focus(&self.focus, cx);
@@ -3538,32 +3531,13 @@ impl FolderView {
             self.select_only(vi);
         }
         cx.notify();
-        // Settings → Drag and drop: the right button can drag files; the menu waits for the
-        // release, so a press that moves starts a drag instead
-        let right_drag = cx.global::<crate::settings::Settings>().dnd_right_drag;
-        if right_drag
-            && let Some(ei) = ei
-        {
-            let sources = self.selection_paths();
-            if !sources.is_empty() {
-                let ghost = self.drag_ghost(ei, sources.len(), self.current_look(), cx);
-                crate::file_drag::right_begin(sources, cx.new(|_| ghost), window.mouse_position());
-                return;
-            }
-        }
-        self.show_context_menu(false, window, cx);
     }
 
-    /// The right button was released over the row: with files under the button it asks what to
-    /// do with them (a drag), otherwise this is the item's right-click menu. A press this view
-    /// didn't start (Settings → Drag and drop off, or a right-click elsewhere) is left alone.
-    fn on_row_right_up(&mut self, vi: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if !crate::file_drag::right_present() {
-            return;
-        }
-        let dest = self.visible.get(vi).and_then(|&ei| self.drop_target_row(ei));
-        if crate::file_drag::right_release(dest.as_deref(), window, cx) {
-            cx.stop_propagation();
+    /// The right button was released over the row: while a drag is in progress the drop
+    /// handles it (or cancels it), otherwise this is the item's right-click menu — opened on
+    /// release, like Windows, so a press that moves can drag instead.
+    fn on_row_right_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if cx.drag_button.is_some() {
             return;
         }
         self.show_context_menu(false, window, cx);
@@ -4463,7 +4437,7 @@ impl FolderView {
                 )
                 .on_mouse_up(
                     MouseButton::Right,
-                    cx.listener(move |this, _: &MouseUpEvent, window, cx| this.on_row_right_up(vi, window, cx)),
+                    cx.listener(move |this, _: &MouseUpEvent, window, cx| this.on_row_right_up(window, cx)),
                 )
                 .when(e.is_dir(), |d| {
                     let dest = self.path_of(ei);

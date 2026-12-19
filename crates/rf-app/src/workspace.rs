@@ -1717,13 +1717,12 @@ impl Workspace {
                     .drag_over::<TabDrag>(move |s, _, _, _| s.border_l_2().border_color(accent))
                     .on_drop(cx.listener(move |this, d: &TabDrag, window, cx| this.move_tab(d.ix, i, window, cx)))
                     .when_some(tab_dir, |d, dir| {
-                        let (a, b, c) = (dir.clone(), dir.clone(), dir.clone());
+                        let (a, b) = (dir.clone(), dir.clone());
                         d.drag_over::<ExternalPaths>(move |s, _, _, _| {
                             crate::file_drag::hover(Some(a.clone()));
                             s.bg(drop_bg)
                         })
                             .on_drop(move |paths: &ExternalPaths, window, cx| drop_files(paths, b.clone(), window, cx))
-                            .on_mouse_up(MouseButton::Right, move |_, window, cx| right_drop(c.clone(), window, cx))
                     });
             tabs = match anim {
                 // grows from the "+" box (28 px) to its width and height, contents fading in
@@ -2532,13 +2531,12 @@ impl Workspace {
                     .hover(|s| s.bg(p.hover).text_color(p.text))
                     .child(label)
                     .when_some(target.path().map(Path::to_path_buf), |d, dir| {
-                        let (a, b, c) = (dir.clone(), dir.clone(), dir.clone());
+                        let (a, b) = (dir.clone(), dir.clone());
                         d.drag_over::<ExternalPaths>(move |s, _, _, _| {
                             crate::file_drag::hover(Some(a.clone()));
                             s.bg(drop_bg)
                         })
                             .on_drop(move |paths: &ExternalPaths, window, cx| drop_files(paths, b.clone(), window, cx))
-                            .on_mouse_up(MouseButton::Right, move |_, window, cx| right_drop(c.clone(), window, cx))
                     })
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
@@ -2759,13 +2757,12 @@ impl Workspace {
                 }),
             )
             .when_some(drop_dir, |d, dir| {
-                let (a, b, c) = (dir.clone(), dir.clone(), dir.clone());
+                let (a, b) = (dir.clone(), dir.clone());
                 d.drag_over::<ExternalPaths>(move |s, _, _, _| {
                     crate::file_drag::hover(Some(a.clone()));
                     s.bg(drop_bg).border_1().border_color(drop_border)
                 })
                     .on_drop(move |paths: &ExternalPaths, window, cx| drop_files(paths, b.clone(), window, cx))
-                    .on_mouse_up(MouseButton::Right, move |_, window, cx| right_drop(c.clone(), window, cx))
             })
     }
 
@@ -3405,6 +3402,11 @@ fn drop_files(paths: &ExternalPaths, dest: PathBuf, window: &mut Window, cx: &mu
     if sources.is_empty() || rf_linux::dnd::is_invalid_drop(&sources, &dest) {
         return;
     }
+    // a right-button drag asks what to do with the files (see FolderView::drop_into)
+    if cx.drag_button == Some(MouseButton::Right) {
+        crate::file_drag::drop_menu(sources, dest, window, cx);
+        return;
+    }
     let act = {
         let s = cx.global::<crate::settings::Settings>();
         crate::file_drag::action(&sources, &dest, crate::file_drag::Mods::held(), s)
@@ -3412,13 +3414,7 @@ fn drop_files(paths: &ExternalPaths, dest: PathBuf, window: &mut Window, cx: &mu
     crate::file_drag::perform(cx, sources, dest, act, window);
 }
 
-/// The right button was released over a drop target outside the list (a tab, a crumb, a
-/// sidebar folder): with files under the button it asks what to do with them.
-fn right_drop(dir: PathBuf, window: &mut Window, cx: &mut App) {
-    if crate::file_drag::right_release(Some(&dir), window, cx) {
-        cx.stop_propagation();
-    }
-}
+
 
 /// "C:\Users\x" → [("C:", C:\), ("Users", C:\Users), ("x", C:\Users\x)]
 fn breadcrumbs(path: &Path) -> Vec<(String, Location)> {
@@ -3535,6 +3531,7 @@ impl Render for Workspace {
         // Mica / frame follow the app's theme, not only the system one (re-applied when either
         // changes: GPUI resets it on a system theme switch)
         let prefs = cx.global::<crate::settings::Settings>();
+        let right_drag = prefs.dnd_right_drag;
         let (backdrop, tint, bg_image, bg_opacity, show_toolbar, show_statusbar) = (
             prefs.backdrop,
             prefs.tint,
@@ -3543,6 +3540,8 @@ impl Render for Workspace {
             prefs.show_toolbar,
             prefs.show_statusbar,
         );
+        // GPUI starts the same drag on the right button when the setting allows it
+        cx.right_drag_enabled = right_drag;
         // Home and Settings have nothing to count: no empty strip at the bottom
         let show_statusbar = show_statusbar && !matches!(self.active_tab().read(cx).location(), Location::Home | Location::Settings);
         if self.applied_backdrop != Some(backdrop) {
@@ -3984,21 +3983,7 @@ impl Render for Workspace {
             // Shift / Ctrl as GPUI sees them, for drops and menus (Linux; see sys::shift_down);
             // mouse moves carry them too, so a key released outside the window can't stick
             .on_modifiers_changed(|e: &ModifiersChangedEvent, _, _| crate::sys::note_modifiers(e.modifiers))
-            .on_mouse_move(|e: &MouseMoveEvent, window, _| {
-                crate::sys::note_modifiers(e.modifiers);
-                // the right-button drag: its ghost follows the pointer, and a move without the
-                // button (released outside the window) ends it
-                if crate::file_drag::right_present() {
-                    if e.pressed_button != Some(MouseButton::Right) {
-                        crate::file_drag::right_end();
-                        window.refresh();
-                    } else if crate::file_drag::right_move(e.position) {
-                        window.refresh();
-                    }
-                }
-            })
-            // a right-button release nowhere it could drop: the drag ends without a menu
-            .on_mouse_up(MouseButton::Right, |_, _, _| crate::file_drag::right_end())
+            .on_mouse_move(|e: &MouseMoveEvent, _, _| crate::sys::note_modifiers(e.modifiers))
             .relative()
             .children(backdrop_layers)
             .child(titlebar)
@@ -4109,11 +4094,6 @@ impl Render for Workspace {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(br)
             }))
-            // the right-button drag's ghost, under the pointer (Settings → Drag and drop)
-            .when_some(crate::file_drag::right_ghost(), |d, ghost| {
-                let pos = window.mouse_position();
-                d.child(div().absolute().left(pos.x + px(10.)).top(pos.y + px(10.)).child(ghost))
-            })
     }
 }
 

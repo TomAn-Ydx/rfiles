@@ -89,6 +89,9 @@ incremental = true
 # updates on X11) until it lands in gpui-pre-linux.
 [patch.crates-io]
 gpui-pre-linux = { path = "vendor/gpui-pre-linux" }
+# right-button drag: the drag the left button starts, on the right button too (the drop
+# handlers see which button dragged via App::drag_button)
+gpui-pre = { path = "vendor/gpui-pre" }
 # half-texel sprite UV inset: the wgpu atlas packs tiles without padding, so linear
 # filtering at a tile border bleeds the cleared atlas texel into every scaled image
 # (a stray 1 px line along icon edges); fixed in the vendored shader

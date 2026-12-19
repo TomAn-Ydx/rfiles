@@ -24,11 +24,8 @@ use crate::icons::Category;
 static DRAG: Mutex<Option<(PathBuf, Vec<PathBuf>)>> = Mutex::new(None);
 
 thread_local! {
-    /// The ghost of the drag in progress (right-button drags have their own), so the badge can
-    /// be redrawn while the pointer moves.
+    /// The ghost of the drag in progress, so the badge can be redrawn while the pointer moves.
     static GHOST: RefCell<Option<Entity<Ghost>>> = const { RefCell::new(None) };
-    /// The right-button drag (see [`right_begin`]).
-    static RIGHT: RefCell<Option<RightDrag>> = const { RefCell::new(None) };
 }
 
 /// The drag of `anchor` started; `items` are all the files it carries.
@@ -202,84 +199,6 @@ pub fn refresh(cx: &mut App) {
     if let Some(g) = GHOST.with(|g| g.borrow().clone()) {
         g.update(cx, |_, cx| cx.notify());
     }
-}
-
-// ---------------------------------------------------------------------------------------------
-// The right-button drag (Settings → Drag and drop)
-// ---------------------------------------------------------------------------------------------
-
-/// How far the right button has to move for the press to become a drag.
-const RIGHT_THRESHOLD: f64 = 6.;
-
-/// The files under the right button, and its ghost.
-pub struct RightDrag {
-    pub sources: Vec<PathBuf>,
-    pub ghost: Entity<Ghost>,
-    /// Where the button went down (window coordinates).
-    pub start: Point<Pixels>,
-    /// Past the threshold: a drag, not a right-click.
-    pub active: bool,
-}
-
-/// The right button went down on files: the drag starts when the button moves far enough.
-pub fn right_begin(sources: Vec<PathBuf>, ghost: Entity<Ghost>, start: Point<Pixels>) {
-    RIGHT.with(|r| *r.borrow_mut() = Some(RightDrag { sources, ghost, start, active: false }));
-}
-
-/// A mouse move while the right button is down: past the threshold it becomes a drag. Returns
-/// whether the ghost has to appear or go away now.
-pub fn right_move(pos: Point<Pixels>) -> bool {
-    let mut changed = false;
-    RIGHT.with(|r| {
-        if let Some(d) = r.borrow_mut().as_mut() {
-            let moved = (pos - d.start).magnitude() > RIGHT_THRESHOLD;
-            if d.active != moved {
-                d.active = moved;
-                changed = true;
-            }
-        }
-    });
-    changed
-}
-
-/// Whether the right button is dragging files right now (the window draws the ghost then).
-pub fn right_active() -> bool {
-    RIGHT.with(|r| r.borrow().as_ref().is_some_and(|d| d.active))
-}
-
-/// Whether a right press is being tracked (a drag may still start from it).
-pub fn right_present() -> bool {
-    RIGHT.with(|r| r.borrow().is_some())
-}
-
-/// The right drag's ghost, when it is being dragged.
-pub fn right_ghost() -> Option<Entity<Ghost>> {
-    if !right_active() {
-        return None;
-    }
-    RIGHT.with(|r| r.borrow().as_ref().map(|d| d.ghost.clone()))
-}
-
-/// Clears the right-button drag (released somewhere else, or let go outside the window).
-pub fn right_end() {
-    RIGHT.with(|r| *r.borrow_mut() = None);
-}
-
-/// The right button was released over `dest` (a folder, or `None` for nowhere it could go): a
-/// drag asks what to do with the files, a plain right-click leaves the caller's own menu to it.
-/// `true` = handled, the caller must not open its menu.
-pub fn right_release(dest: Option<&Path>, window: &mut Window, cx: &mut App) -> bool {
-    let Some(d) = RIGHT.with(|r| r.borrow_mut().take()) else { return false };
-    if !d.active {
-        return false;
-    }
-    if let Some(dest) = dest
-        && !d.sources.is_empty()
-        && !rf_linux::dnd::is_invalid_drop(&d.sources, dest)
-    {
-        drop_menu(d.sources, dest.to_path_buf(), window, cx);
-    }
-    true
 }
 
 /// How the ghost should be shaped: like a grid tile of the folder's current view, or like a

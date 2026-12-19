@@ -697,6 +697,12 @@ impl FolderView {
         if sources.is_empty() || rf_linux::dnd::is_invalid_drop(&sources, &dest) {
             return;
         }
+        // a right-button drag asks what to do with the files instead of dropping them straight
+        // away (a left-button drop follows the rules in Settings → Drag and drop)
+        if cx.drag_button == Some(MouseButton::Right) {
+            crate::file_drag::drop_menu(sources, dest, window, cx);
+            return;
+        }
         let act = {
             let s = cx.global::<crate::settings::Settings>();
             crate::file_drag::action(&sources, &dest, crate::file_drag::Mods::held(), s)
