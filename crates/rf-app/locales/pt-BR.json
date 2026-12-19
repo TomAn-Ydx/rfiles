@@ -1532,5 +1532,8 @@
  "9c87bfcb": "A guia Duplicados do Uso do disco não compara arquivos menores que este tamanho",
  "6e253dce": "Qualquer tamanho",
  "5c23ee60": "Acesso rápido",
- "f1965042": "Nenhuma pasta ou arquivo corresponde"
+ "f1965042": "Nenhuma pasta ou arquivo corresponde",
+ "d4101570": "Duração total da mídia na barra de status",
+ "1ed1be74": "Mostra a duração somada na barra de status quando arquivos de vídeo ou áudio estão selecionados",
+ "46faa9d3": "Duração total"
 }

@@ -1532,5 +1532,8 @@
  "9c87bfcb": "Fila Duplicate din Utilizarea discului nu compară fișierele mai mici decât aceasta",
  "6e253dce": "Orice dimensiune",
  "5c23ee60": "Salt rapid",
- "f1965042": "Nu există dosare sau fișiere potrivite"
+ "f1965042": "Nu există dosare sau fișiere potrivite",
+ "d4101570": "Durata totală a fișierelor media în bara de stare",
+ "1ed1be74": "Afișează durata totală în bara de stare când sunt selectate fișiere video sau audio",
+ "46faa9d3": "Durată totală"
 }

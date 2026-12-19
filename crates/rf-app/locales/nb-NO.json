@@ -1532,5 +1532,8 @@
  "9c87bfcb": "Duplikat-fanen i diskbruk sammenligner ikke filer mindre enn dette",
  "6e253dce": "Alle størrelser",
  "5c23ee60": "Hurtighopp",
- "f1965042": "Ingen mapper eller filer samsvarer"
+ "f1965042": "Ingen mapper eller filer samsvarer",
+ "d4101570": "Samlet mediavarighet i statuslinjen",
+ "1ed1be74": "Viser samlet varighet i statuslinjen når video- eller lydfiler er valgt",
+ "46faa9d3": "Samlet varighet"
 }

@@ -1532,5 +1532,8 @@
  "9c87bfcb": "Diskanvändningens flik för dubletter jämför inte filer som är mindre än detta",
  "6e253dce": "Vilken storlek som helst",
  "5c23ee60": "Snabbhopp",
- "f1965042": "Inga matchande mappar eller filer"
+ "f1965042": "Inga matchande mappar eller filer",
+ "d4101570": "Total medialängd i statusfältet",
+ "1ed1be74": "Visar den sammanlagda längden i statusfältet när video- eller ljudfiler är markerade",
+ "46faa9d3": "Total längd"
 }

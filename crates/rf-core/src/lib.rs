@@ -3,6 +3,7 @@
 pub mod entry;
 pub mod filediff;
 pub mod format;
+pub mod media_duration;
 pub mod history;
 pub mod host;
 pub mod rename;

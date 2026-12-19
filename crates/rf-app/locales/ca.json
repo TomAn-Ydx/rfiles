@@ -1532,5 +1532,8 @@
  "9c87bfcb": "La pestanya Duplicats de l’ús del disc no compara els fitxers més petits que això",
  "6e253dce": "Qualsevol mida",
  "5c23ee60": "Salt ràpid",
- "f1965042": "No hi ha carpetes ni fitxers que coincideixin"
+ "f1965042": "No hi ha carpetes ni fitxers que coincideixin",
+ "d4101570": "Durada total del contingut multimèdia a la barra d’estat",
+ "1ed1be74": "Mostra la durada combinada a la barra d’estat quan se selecionen fitxers de vídeo o àudio",
+ "46faa9d3": "Durada total"
 }

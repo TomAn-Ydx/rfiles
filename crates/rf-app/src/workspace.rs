@@ -4120,12 +4120,18 @@ impl Workspace {
     }
 
     fn render_statusbar(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let in_folder = {
+            let loc = self.active_tab().read(cx).location();
+            loc.path().is_some() || matches!(loc, Location::Tag(_))
+        };
+        let dur_enabled = cx.global::<crate::settings::Settings>().statusbar_media_duration;
+        self.active_tab().update(cx, |tab, cx| tab.sync_selection_duration(in_folder && dur_enabled, cx));
         let tab = self.active_tab().read(cx);
         let count = tab.item_count();
         let (sel, sel_size, has_dir) = tab.selection_summary();
+        let sel_dur = if dur_enabled { tab.selection_duration() } else { None };
         let loading = tab.loading;
         let ms = tab.load_ms;
-        let in_folder = tab.location().path().is_some() || matches!(tab.location(), Location::Tag(_));
         let git = tab.git.clone();
         // Settings → Developer tools → "Open in editor" button
         let ide_button = {
@@ -4157,12 +4163,7 @@ impl Workspace {
         if in_folder {
             left = left.child(crate::i18n::items(count));
             if sel > 0 {
-                let s = if has_dir || sel_size == 0 {
-                    crate::i18n::items_selected(sel)
-                } else {
-                    format!("{} · {}", crate::i18n::items_selected(sel), format::size(sel_size))
-                };
-                left = left.child(div().text_color(p.text).child(s));
+                left = left.child(div().text_color(p.text).child(format_selection_status(sel, sel_size, has_dir, sel_dur)));
             }
             if loading {
                 left = left.child(t!("Loading…"));
@@ -4351,6 +4352,91 @@ fn tabbar_step(cursor: usize, n: usize, key: &str) -> Option<usize> {
         "end" => last,
         _ => return None,
     })
+}
+
+/// The status bar's selection summary (`"50 items selected · 4.20 GB · Total duration 1:24:15"`). The media
+/// duration shows even with folders in the selection, which leave the byte size out.
+fn format_selection_status(sel: usize, sel_size: u64, has_dir: bool, sel_dur: Option<crate::folder_view::SelectionDuration>) -> String {
+    let mut s = crate::i18n::items_selected(sel);
+    if !has_dir && sel_size > 0 {
+        s.push_str(" · ");
+        s.push_str(&format::size(sel_size));
+    }
+    let dur_text = sel_dur.and_then(|d| {
+        let secs = format::duration_secs_from_100ns(d.total_100ns)?;
+        let label = if d.counted == 1 && d.total_media == 1 { t!("Duration") } else { t!("Total duration") };
+        let mut out = format!("{label} {}", format::duration(secs));
+        if d.loading {
+            out.push('…');
+            if d.total_media > 1 {
+                out.push_str(&format!(" ({}/{})", d.counted.min(d.total_media), d.total_media));
+            }
+        } else if d.counted < d.total_media {
+            out.push_str(&format!(" ({}/{})", d.counted, d.total_media));
+        }
+        Some(out)
+    });
+    if let Some(d) = dur_text {
+        s.push_str(" · ");
+        s.push_str(&d);
+    }
+    s
+}
+
+#[cfg(test)]
+mod selection_status_tests {
+    use super::format_selection_status;
+    use crate::folder_view::SelectionDuration;
+    use crate::t;
+
+    fn dur(secs: u64, counted: usize, total_media: usize, loading: bool) -> Option<SelectionDuration> {
+        Some(SelectionDuration { total_100ns: secs * 10_000_000, counted, total_media, loading })
+    }
+
+    fn parts(s: &str) -> Vec<&str> {
+        s.split(" · ").collect()
+    }
+
+    #[test]
+    fn size_and_media_duration() {
+        // (another test walks through every language)
+        let _lock = crate::i18n::test_lock();
+        // one clip: count, size, "Duration 3:25"
+        let one = format_selection_status(1, 44_354_764, false, dur(205, 1, 1, false));
+        let p = parts(&one);
+        assert_eq!(p.len(), 3, "{one}");
+        assert_eq!(p[2], format!("{} 3:25", t!("Duration")));
+        // fifty clips: "Total duration 1:24:15"
+        let many = format_selection_status(50, 4_509_715_660, false, dur(5055, 50, 50, false));
+        let p = parts(&many);
+        assert_eq!(p.len(), 3, "{many}");
+        assert!(p[0].contains("50"), "{many}");
+        assert_eq!(p[2], format!("{} 1:24:15", t!("Total duration")));
+        // two whose length couldn't be told
+        let partial = format_selection_status(50, 4_509_715_660, false, dur(5055, 48, 50, false));
+        assert_eq!(parts(&partial)[2], format!("{} 1:24:15 (48/50)", t!("Total duration")));
+        // a folder in the selection: no size, the duration still
+        let mixed = format_selection_status(50, 4_509_715_660, true, dur(5055, 49, 49, false));
+        let p = parts(&mixed);
+        assert_eq!(p.len(), 2, "{mixed}");
+        assert_eq!(p[1], format!("{} 1:24:15", t!("Total duration")));
+    }
+
+    #[test]
+    fn loading_and_nothing_to_show() {
+        // (another test walks through every language)
+        let _lock = crate::i18n::test_lock();
+        let loading = format_selection_status(3, 10 << 20, false, dur(45, 1, 3, true));
+        assert_eq!(parts(&loading)[2], format!("{} 0:45… (1/3)", t!("Total duration")));
+        // a single clip loading: no "(1/1)"
+        let one = format_selection_status(1, 10 << 20, false, dur(45, 1, 1, true));
+        assert_eq!(parts(&one)[2], format!("{} 0:45…", t!("Duration")));
+        // no media, or the setting off
+        assert_eq!(parts(&format_selection_status(4, 2048, false, None)).len(), 2);
+        // nothing known yet
+        let zero = format_selection_status(2, 0, true, dur(0, 0, 1, true));
+        assert!(!zero.contains(" · "), "{zero}");
+    }
 }
 
 #[cfg(test)]

@@ -483,6 +483,8 @@ pub struct Settings {
     pub font: Option<String>,
     pub show_toolbar: bool,
     pub show_statusbar: bool,
+    /// Show the combined duration of selected video/audio files in the status bar. Off by default.
+    pub statusbar_media_duration: bool,
 
     // ---- Layout
     /// One layout/sort for every folder (off = each folder remembers its own).
@@ -647,6 +649,7 @@ impl Default for Settings {
             font: None,
             show_toolbar: true,
             show_statusbar: true,
+            statusbar_media_duration: false,
             sync_layout: false,
             default_sort: rf_core::SortKey::Name,
             default_sort_desc: false,
@@ -1032,6 +1035,15 @@ pub fn app_dir() -> Option<std::path::PathBuf> {
 #[cfg(test)]
 mod lenient_tests {
     use super::Settings;
+
+    /// Reading the headers of selected clips costs disk reads: off until the user turns it on.
+    #[test]
+    fn statusbar_media_duration_defaults_off_and_round_trips() {
+        assert!(!Settings::default().statusbar_media_duration);
+        assert!(!Settings::parse_lenient("theme = \"dark\"\n").unwrap().statusbar_media_duration);
+        let on = Settings { statusbar_media_duration: true, ..Default::default() };
+        assert!(Settings::parse_lenient(&toml::to_string_pretty(&on).unwrap()).unwrap().statusbar_media_duration);
+    }
 
     /// The round of Tab over the tab bar, the sidebar and the panes changes what Tab does: off until the user turns it on.
     #[test]

@@ -1535,5 +1535,8 @@
  "9c87bfcb": "Die Registerkarte Duplikate in der Datenträgerbelegung vergleicht keine Dateien, die kleiner sind als dieser Wert",
  "6e253dce": "Beliebige Größe",
  "5c23ee60": "Schnellsprung",
- "f1965042": "Keine passenden Ordner oder Dateien"
+ "f1965042": "Keine passenden Ordner oder Dateien",
+ "d4101570": "Gesamtdauer der Medien in der Statusleiste",
+ "1ed1be74": "Zeigt die Gesamtdauer in der Statusleiste, wenn Video- oder Audiodateien ausgewählt sind",
+ "46faa9d3": "Gesamtdauer"
 }

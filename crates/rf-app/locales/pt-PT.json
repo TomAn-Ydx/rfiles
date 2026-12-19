@@ -1532,5 +1532,8 @@
  "9c87bfcb": "O separador Duplicados da utilização do disco não compara ficheiros mais pequenos do que isto",
  "6e253dce": "Qualquer tamanho",
  "5c23ee60": "Salto rápido",
- "f1965042": "Nenhuma pasta ou ficheiro correspondente"
+ "f1965042": "Nenhuma pasta ou ficheiro correspondente",
+ "d4101570": "Duração total dos suportes na barra de estado",
+ "1ed1be74": "Mostra a duração combinada na barra de estado quando são selecionados ficheiros de vídeo ou áudio",
+ "46faa9d3": "Duração total"
 }

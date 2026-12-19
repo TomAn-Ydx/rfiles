@@ -355,18 +355,7 @@ fn to_group(g: Vec<(Read1, Vec<PathBuf>)>) -> Group {
 /// How many files a search reads at once on the disk of `root`: one on a rotational disk, four elsewhere (and when it cannot be
 /// told).
 pub fn readers_for(root: &Path) -> usize {
-    if rotational(root) == Some(true) { 1 } else { 4 }
-}
-
-/// Whether the block device under `root` spins, from sysfs (`queue/rotational` of the device or, for a partition, its disk).
-fn rotational(root: &Path) -> Option<bool> {
-    let dev = std::fs::metadata(root).ok()?.dev();
-    let (major, minor) = (libc::major(dev), libc::minor(dev));
-    let base = PathBuf::from(format!("/sys/dev/block/{major}:{minor}"));
-    [base.join("queue/rotational"), base.join("../queue/rotational")]
-        .iter()
-        .find_map(|p| std::fs::read_to_string(p).ok())
-        .map(|s| s.trim() == "1")
+    if crate::drives::seek_penalty(root) == Some(true) { 1 } else { 4 }
 }
 
 /// A search running in the background. Dropping it (closing the tab, a new search) stops it.

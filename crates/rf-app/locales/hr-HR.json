@@ -1532,5 +1532,8 @@
  "9c87bfcb": "Kartica Duplikati u iskorištenosti diska ne uspoređuje datoteke manje od ove veličine",
  "6e253dce": "Bilo koja veličina",
  "5c23ee60": "Brzi skok",
- "f1965042": "Nema podudarnih mapa ni datoteka"
+ "f1965042": "Nema podudarnih mapa ni datoteka",
+ "d4101570": "Ukupno trajanje medija u statusnoj traci",
+ "1ed1be74": "Prikazuje zbrojeno trajanje u statusnoj traci kada su odabrane video ili zvučne datoteke",
+ "46faa9d3": "Ukupno trajanje"
 }

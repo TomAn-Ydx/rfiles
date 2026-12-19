@@ -1532,5 +1532,8 @@
  "9c87bfcb": "Karta Duplicity ve Využití disku nesrovnává soubory menší než tato velikost",
  "6e253dce": "Libovolná velikost",
  "5c23ee60": "Rychlý přechod",
- "f1965042": "Žádné odpovídající složky ani soubory"
+ "f1965042": "Žádné odpovídající složky ani soubory",
+ "d4101570": "Celková délka médií ve stavovém řádku",
+ "1ed1be74": "Při výběru video nebo zvukových souborů zobrazí ve stavovém řádku jejich souhrnnou délku",
+ "46faa9d3": "Celková délka"
 }

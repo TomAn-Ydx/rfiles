@@ -28,6 +28,9 @@ mod tree;
 pub(crate) mod compare;
 /// The Photos layout: justified rows of pictures under month headers.
 mod photos;
+/// Combined duration of selected media files for the status bar.
+mod sel_duration;
+pub(crate) use sel_duration::SelectionDuration;
 use crate::icons::{self, Category};
 use crate::image_cache::ImageCache;
 use crate::places::{self, Places};
@@ -784,6 +787,8 @@ pub struct FolderView {
     drag_origin: Option<Point<Pixels>>,
     /// Rubber-band selection in list-content coordinates.
     marquee: Option<Marquee>,
+    /// Combined duration of selected media files for the status bar.
+    sel_dur: sel_duration::SelDurationState,
     /// Type-to-select buffer and when it was last extended.
     typeahead: (String, Instant),
     _rename_sub: Option<Subscription>,
@@ -928,6 +933,7 @@ impl FolderView {
             tree: tree::Tree::default(),
             drag_origin: None,
             marquee: None,
+            sel_dur: sel_duration::SelDurationState::default(),
             typeahead: (String::new(), Instant::now()),
             recycle: None,
             disk_usage: None,
@@ -1806,6 +1812,7 @@ impl FolderView {
         self.cancel = Arc::new(AtomicBool::new(false));
         self.generation += 1;
         self._load_task = None;
+        self.sel_duration_reset();
         // a soft reload (watcher) keeps sizes and running walks; a real load starts over
         if !soft {
             self.folder_sizes.clear();

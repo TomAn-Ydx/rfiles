@@ -1532,5 +1532,8 @@
  "9c87bfcb": "Karta Duplikaty w użyciu dysku nie porównuje plików mniejszych niż ten",
  "6e253dce": "Dowolny rozmiar",
  "5c23ee60": "Szybki skok",
- "f1965042": "Brak pasujących folderów lub plików"
+ "f1965042": "Brak pasujących folderów lub plików",
+ "d4101570": "Łączny czas trwania multimediów na pasku stanu",
+ "1ed1be74": "Pokazuje łączny czas trwania na pasku stanu, gdy wybrano pliki wideo lub audio",
+ "46faa9d3": "Łączny czas trwania"
 }

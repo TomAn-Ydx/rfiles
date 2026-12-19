@@ -1532,5 +1532,8 @@
  "9c87bfcb": "La scheda Duplicati di Utilizzo disco non confronta i file più piccoli di questo",
  "6e253dce": "Qualsiasi dimensione",
  "5c23ee60": "Salto rapido",
- "f1965042": "Nessuna cartella o file corrispondente"
+ "f1965042": "Nessuna cartella o file corrispondente",
+ "d4101570": "Durata totale dei file multimediali nella barra di stato",
+ "1ed1be74": "Mostra la durata complessiva nella barra di stato quando sono selezionati file video o audio",
+ "46faa9d3": "Durata totale"
 }

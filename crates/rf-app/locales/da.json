@@ -1532,5 +1532,8 @@
  "9c87bfcb": "Fanen Dubletter under Diskforbrug sammenligner ikke filer, der er mindre end dette",
  "6e253dce": "Alle størrelser",
  "5c23ee60": "Hurtigt hop",
- "f1965042": "Ingen matchende mapper eller filer"
+ "f1965042": "Ingen matchende mapper eller filer",
+ "d4101570": "Samlet medievarighed i statuslinjen",
+ "1ed1be74": "Viser den samlede varighed i statuslinjen, når video- eller lydfiler er valgt",
+ "46faa9d3": "Samlet varighed"
 }
