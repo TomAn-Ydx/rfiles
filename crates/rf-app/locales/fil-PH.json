@@ -1470,5 +1470,7 @@
  "d8fd866b": "2 file ang napili",
  "d57a0a54": "Ihambing",
  "03ff358f": "Ihambing ang dalawang file sa preview",
- "fb640aa2": "Kapag dalawang file ang napili (o isa sa bawat pane ng hati-hating tab), nag-aalok ang preview na ipakita ang pagkakaiba nila"
+ "fb640aa2": "Kapag dalawang file ang napili (o isa sa bawat pane ng hati-hating tab), nag-aalok ang preview na ipakita ang pagkakaiba nila",
+ "fe21e060": "Magbukas ng folder kapag nakahinto rito ang drag",
+ "e7d7d1dd": "Ang pagpapanatili ng mga file sa ibabaw ng folder (sa listahan, sidebar, tree o address bar) nang sandali ay bubuksan ito, para lumalim pa ang pagbagsak"
 }

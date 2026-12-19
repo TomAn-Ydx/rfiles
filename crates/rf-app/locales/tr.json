@@ -1484,5 +1484,7 @@
  "d8fd866b": "2 dosya seçili",
  "d57a0a54": "Karşılaştır",
  "03ff358f": "Önizlemede iki dosyayı karşılaştır",
- "fb640aa2": "İki dosya seçiliyken (ya da bölünmüş sekmenin her panelinde birer dosya) önizleme farklarını göstermeyi önerir"
+ "fb640aa2": "İki dosya seçiliyken (ya da bölünmüş sekmenin her panelinde birer dosya) önizleme farklarını göstermeyi önerir",
+ "fe21e060": "Sürüklerken üzerinde bekletilen klasör açılsın",
+ "e7d7d1dd": "Dosyaları bir klasörün (listede, kenar çubuğunda, ağaçta ya da adres çubuğunda) üzerinde bir an tutunca o klasör açılır; bırakma daha derine yapılabilir"
 }

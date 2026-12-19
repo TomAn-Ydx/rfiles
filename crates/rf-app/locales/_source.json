@@ -5983,5 +5983,13 @@
  {
   "id": "fb640aa2",
   "en": "With two files selected (or one in each pane of a split tab), the preview offers to show their differences"
+ },
+ {
+  "id": "fe21e060",
+  "en": "Open a folder when a drag rests on it"
+ },
+ {
+  "id": "e7d7d1dd",
+  "en": "Holding files over a folder (in the list, the sidebar, the tree or the address bar) for a moment opens it, so the drop can go deeper"
  }
 ]

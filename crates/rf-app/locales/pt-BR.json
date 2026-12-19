@@ -1470,5 +1470,7 @@
  "d8fd866b": "2 arquivos selecionados",
  "d57a0a54": "Comparar",
  "03ff358f": "Comparar dois arquivos na pré-visualização",
- "fb640aa2": "Com dois arquivos selecionados (ou um em cada painel de uma guia dividida), a pré-visualização oferece mostrar as diferenças entre eles"
+ "fb640aa2": "Com dois arquivos selecionados (ou um em cada painel de uma guia dividida), a pré-visualização oferece mostrar as diferenças entre eles",
+ "fe21e060": "Abrir uma pasta quando um arrasto para sobre ela",
+ "e7d7d1dd": "Manter arquivos arrastados sobre uma pasta (na lista, na barra lateral, na árvore ou na barra de endereço) por um momento a abre, para que a soltura possa ir mais fundo"
 }

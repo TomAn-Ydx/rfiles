@@ -1470,5 +1470,7 @@
  "d8fd866b": "2 fitxers seleccionats",
  "d57a0a54": "Compara",
  "03ff358f": "Compara dos fitxers a la vista prèvia",
- "fb640aa2": "Amb dos fitxers seleccionats (o un a cada panell d'una pestanya dividida), la vista prèvia ofereix mostrar-ne les diferències"
+ "fb640aa2": "Amb dos fitxers seleccionats (o un a cada panell d'una pestanya dividida), la vista prèvia ofereix mostrar-ne les diferències",
+ "fe21e060": "Obre una carpeta quan s’hi atura un arrossegament",
+ "e7d7d1dd": "Mantenir fitxers sobre una carpeta (a la llista, la barra lateral, l'arbre o la barra d'adreces) durant un moment l'obre, perquè el deixar anar pugui anar més endins"
 }

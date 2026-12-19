@@ -1470,5 +1470,7 @@
  "d8fd866b": "2 ficheiros selecionados",
  "d57a0a54": "Comparar",
  "03ff358f": "Comparar dois ficheiros na antevisão",
- "fb640aa2": "Com dois ficheiros selecionados (ou um em cada painel de um separador dividido), a antevisão oferece mostrar as diferenças"
+ "fb640aa2": "Com dois ficheiros selecionados (ou um em cada painel de um separador dividido), a antevisão oferece mostrar as diferenças",
+ "fe21e060": "Abrir uma pasta quando o item arrastado fica parado sobre ela",
+ "e7d7d1dd": "Manter ficheiros arrastados sobre uma pasta (na lista, na barra lateral, na árvore ou na barra de endereço) durante um momento abre-a, para que o largar possa ir mais fundo"
 }

@@ -1470,5 +1470,7 @@
  "d8fd866b": "2 tiedostoa valittu",
  "d57a0a54": "Vertaa",
  "03ff358f": "Vertaa kahta tiedostoa esikatselussa",
- "fb640aa2": "Kun kaksi tiedostoa on valittu (tai yksi kummassakin ruudussa jaetussa välilehdessä), esikatselu tarjoaa niiden erojen näyttämistä"
+ "fb640aa2": "Kun kaksi tiedostoa on valittu (tai yksi kummassakin ruudussa jaetussa välilehdessä), esikatselu tarjoaa niiden erojen näyttämistä",
+ "fe21e060": "Avaa kansio, kun vedettävät kohteet viipyvät sen päällä",
+ "e7d7d1dd": "Tiedostojen pitäminen kansion päällä hetken (luettelossa, sivupalkissa, puussa tai osoitepalkissa) avaa kansion, jotta pudotus voi mennä syvemmälle"
 }

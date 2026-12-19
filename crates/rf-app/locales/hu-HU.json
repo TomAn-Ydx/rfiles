@@ -1470,5 +1470,7 @@
  "d8fd866b": "2 fájl kijelölve",
  "d57a0a54": "Összehasonlítás",
  "03ff358f": "Két fájl összehasonlítása az előnézetben",
- "fb640aa2": "Ha két fájl van kijelölve (vagy a felosztott lap mindkét paneljén egy-egy), az előnézet felajánlja a különbségek megjelenítését"
+ "fb640aa2": "Ha két fájl van kijelölve (vagy a felosztott lap mindkét paneljén egy-egy), az előnézet felajánlja a különbségek megjelenítését",
+ "fe21e060": "Mappa megnyitása, ha a húzás megáll rajta",
+ "e7d7d1dd": "Ha fájlokat tart egy mappa fölé (a listában, az oldalsávon, a fában vagy a címsorban), az egy pillanat múlva megnyílik, így az ejtés mélyebbre juthat"
 }

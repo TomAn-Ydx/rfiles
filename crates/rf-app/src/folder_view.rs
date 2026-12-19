@@ -3319,7 +3319,7 @@ impl FolderView {
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| this.on_row_right_down(vi, window, cx)),
             )
             .when(e.is_dir(), |d| {
-                d.drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(drop_bg).border_1().border_color(drop_border))
+                spring_target(d, self.path_of(ei), drop_bg, drop_border, cx)
                     .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
                         if let Some(dest) = this.drop_target_row(ei) {
                             this.drop_into(dest, paths, cx);
@@ -4921,7 +4921,7 @@ impl FolderView {
                     cx.listener(move |this, _: &MouseDownEvent, window, cx| this.on_row_right_down(vi, window, cx)),
                 )
                 .when(e.is_dir(), |d| {
-                    d.drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(drop_bg).border_1().border_color(drop_border))
+                    spring_target(d, self.path_of(ei), drop_bg, drop_border, cx)
                         .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
                             if let Some(dest) = this.drop_target_row(ei) {
                                 this.drop_into(dest, paths, cx);
@@ -6429,4 +6429,24 @@ mod parent_row_tests {
         let search = Location::Search { root: PathBuf::from("/home"), query: "x".into() };
         assert!(!shows_parent_row(true, &search), "search results are no folder");
     }
+}
+
+/// The drop highlight of a folder row or tile, plus spring-loading (`spring_load`, Settings): files held over it open it in
+/// this view. `dir` is the path as rendered, so a refresh during a drag cannot retarget it by shifting row indices.
+fn spring_target(d: Stateful<Div>, dir: Option<PathBuf>, bg: Hsla, border: Hsla, cx: &mut Context<FolderView>) -> Stateful<Div> {
+    let Some(dir) = dir else {
+        return d.drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(bg).border_1().border_color(border));
+    };
+    let (cue_dir, view) = (dir.clone(), cx.entity().downgrade());
+    d.drag_over::<ExternalPaths>(move |s, _, _, cx| s.bg(crate::spring_load::cue(&cue_dir, bg, border, cx)).border_1().border_color(border))
+        .on_drag_move::<ExternalPaths>(move |ev, window, cx| {
+            let open = {
+                let (view, dir) = (view.clone(), dir.clone());
+                move |_: &mut Window, cx: &mut App| {
+                    let _ = view.update(cx, |v, cx| v.navigate(Location::Path(dir.clone()), cx));
+                }
+            };
+            let inside = ev.bounds.contains(&ev.event.position);
+            crate::spring_load::hover(&dir, ev, inside, window, cx, &open);
+        })
 }

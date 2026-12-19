@@ -1470,5 +1470,7 @@
  "d8fd866b": "2 filer valgt",
  "d57a0a54": "Sammenlign",
  "03ff358f": "Sammenlign to filer i forhåndsvisningen",
- "fb640aa2": "Når to filer er valgt (eller én i hver rute i en delt fane), tilbyr forhåndsvisningen å vise forskjellene mellom dem"
+ "fb640aa2": "Når to filer er valgt (eller én i hver rute i en delt fane), tilbyr forhåndsvisningen å vise forskjellene mellom dem",
+ "fe21e060": "Åpne en mappe når et dratt element hviler på den",
+ "e7d7d1dd": "Å holde filer over en mappe (i listen, sidepanelet, treet eller adressefeltet) en stund åpner den, slik at slippet kan gå dypere"
 }

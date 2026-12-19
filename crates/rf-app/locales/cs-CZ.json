@@ -1470,5 +1470,7 @@
  "d8fd866b": "Vybrány 2 soubory",
  "d57a0a54": "Porovnat",
  "03ff358f": "Porovnat dva soubory v náhledu",
- "fb640aa2": "Když jsou vybrané dva soubory (nebo jeden v každém podokně rozděleného panelu), náhled nabídne zobrazení jejich rozdílů"
+ "fb640aa2": "Když jsou vybrané dva soubory (nebo jeden v každém podokně rozděleného panelu), náhled nabídne zobrazení jejich rozdílů",
+ "fe21e060": "Otevřít složku, když nad ní přetahování setrvá",
+ "e7d7d1dd": "Podržení souborů nad složkou (v seznamu, postranním panelu, stromu nebo na adresním řádku) ji na chvíli otevře, aby se přetažení mohlo dostat hlouběji"
 }

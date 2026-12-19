@@ -1470,5 +1470,7 @@
  "d8fd866b": "Pasirinkta failų: 2",
  "d57a0a54": "Palyginti",
  "03ff358f": "Palyginti du failus peržiūroje",
- "fb640aa2": "Pasirinkus du failus (arba po vieną kiekvienoje skirtuko srityje), peržiūroje siūloma parodyti jų skirtumus"
+ "fb640aa2": "Pasirinkus du failus (arba po vieną kiekvienoje skirtuko srityje), peržiūroje siūloma parodyti jų skirtumus",
+ "fe21e060": "Atidaryti aplanką, kai ant jo sustoja tempiamas elementas",
+ "e7d7d1dd": "Failų laikymas virš aplanko (sąraše, šoninėje juostoje, medyje ar adresų juostoje) trumpam jį atidaro, kad įmetimas galėtų eiti giliau"
 }

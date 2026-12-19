@@ -1470,5 +1470,7 @@
  "d8fd866b": "Vybraté 2 súbory",
  "d57a0a54": "Porovnať",
  "03ff358f": "Porovnať dva súbory v náhľade",
- "fb640aa2": "Ak sú vybraté dva súbory (alebo jeden v každej table rozdeleného panela), náhľad ponúkne zobrazenie ich rozdielov"
+ "fb640aa2": "Ak sú vybraté dva súbory (alebo jeden v každej table rozdeleného panela), náhľad ponúkne zobrazenie ich rozdielov",
+ "fe21e060": "Otvoriť priečinok, keď sa nad ním zastaví presúvanie",
+ "e7d7d1dd": "Podržanie súborov nad priečinkom (v zozname, bočnom paneli, strome alebo v paneli adresy) na chvíľu ho otvorí, aby sa dalo pustiť hlbšie"
 }

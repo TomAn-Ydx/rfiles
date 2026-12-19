@@ -34,6 +34,7 @@ mod settings;
 mod select_box;
 mod settings_view;
 mod sidebar_tree;
+mod spring_load;
 mod shelf_view;
 mod status_center;
 mod tags;

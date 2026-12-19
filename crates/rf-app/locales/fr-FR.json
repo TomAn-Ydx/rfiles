@@ -1470,5 +1470,7 @@
  "d8fd866b": "2 fichiers sélectionnés",
  "d57a0a54": "Comparer",
  "03ff358f": "Comparer deux fichiers dans l'aperçu",
- "fb640aa2": "Lorsque deux fichiers sont sélectionnés (ou un dans chaque volet d'un onglet divisé), l'aperçu propose d'afficher leurs différences"
+ "fb640aa2": "Lorsque deux fichiers sont sélectionnés (ou un dans chaque volet d'un onglet divisé), l'aperçu propose d'afficher leurs différences",
+ "fe21e060": "Ouvrir un dossier quand un glisser s'y arrête",
+ "e7d7d1dd": "Maintenir des fichiers au-dessus d'un dossier (dans la liste, le panneau latéral, l'arborescence ou la barre d'adresse) l'ouvre au bout d'un instant, pour que le dépôt puisse aller plus loin"
 }

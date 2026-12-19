@@ -1473,5 +1473,7 @@
  "d8fd866b": "2 Dateien ausgewählt",
  "d57a0a54": "Vergleichen",
  "03ff358f": "Zwei Dateien in der Vorschau vergleichen",
- "fb640aa2": "Wenn zwei Dateien ausgewählt sind (oder je eine in jedem Bereich eines geteilten Reiters), bietet die Vorschau an, ihre Unterschiede anzuzeigen"
+ "fb640aa2": "Wenn zwei Dateien ausgewählt sind (oder je eine in jedem Bereich eines geteilten Reiters), bietet die Vorschau an, ihre Unterschiede anzuzeigen",
+ "fe21e060": "Ordner öffnen, wenn ein Ziehen darüber verweilt",
+ "e7d7d1dd": "Dateien einen Moment über einen Ordner halten (in der Liste, der Seitenleiste, der Baumansicht oder der Adressleiste) öffnet ihn, damit das Ablegen tiefer gehen kann"
 }

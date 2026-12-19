@@ -1470,5 +1470,7 @@
  "d8fd866b": "2 fișiere selectate",
  "d57a0a54": "Compară",
  "03ff358f": "Compară două fișiere în previzualizare",
- "fb640aa2": "Cu două fișiere selectate (sau câte unul în fiecare panou al unei file împărțite), previzualizarea oferă afișarea diferențelor"
+ "fb640aa2": "Cu două fișiere selectate (sau câte unul în fiecare panou al unei file împărțite), previzualizarea oferă afișarea diferențelor",
+ "fe21e060": "Deschide un folder când tragerea se oprește deasupra lui",
+ "e7d7d1dd": "Ținerea fișierelor deasupra unui dosar (în listă, bara laterală, arbore sau bara de adrese) câteva clipe îl deschide, ca lăsarea să poată ajunge mai adânc"
 }

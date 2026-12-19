@@ -481,6 +481,9 @@ pub struct Settings {
     pub confirm_delete: DeletePref,
     pub warn_extension_change: bool,
     pub select_on_hover: bool,
+    /// Files dragged over a folder and held there for a moment open that folder (a list row, a sidebar place, a folder of the
+    /// address bar), as in Finder, so the drop can go deeper (`spring_load`).
+    pub spring_folders: bool,
     pub double_click_up: bool,
     /// A ".." row first in the file list, the folder above, as in Total Commander: a double click
     /// or Enter on it goes up. It is no item (nothing selects, counts, drags or deletes it). Off.
@@ -615,6 +618,7 @@ impl Default for Settings {
             confirm_delete: DeletePref::PermanentOnly,
             warn_extension_change: true,
             select_on_hover: false,
+            spring_folders: false,
             double_click_up: true,
             parent_row: false,
             select_previous_on_up: true,

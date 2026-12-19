@@ -1470,5 +1470,7 @@
  "d8fd866b": "2 files selected",
  "d57a0a54": "Compare",
  "03ff358f": "Compare two files in the preview",
- "fb640aa2": "With two files selected (or one in each pane of a split tab), the preview offers to show their differences"
+ "fb640aa2": "With two files selected (or one in each pane of a split tab), the preview offers to show their differences",
+ "fe21e060": "Open a folder when a drag rests on it",
+ "e7d7d1dd": "Holding files over a folder (in the list, the sidebar, the tree or the address bar) for a moment opens it, so the drop can go deeper"
 }

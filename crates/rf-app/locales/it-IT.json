@@ -1470,5 +1470,7 @@
  "d8fd866b": "2 file selezionati",
  "d57a0a54": "Confronta",
  "03ff358f": "Confronta due file nell'anteprima",
- "fb640aa2": "Con due file selezionati (o uno in ciascun riquadro di una scheda divisa), l'anteprima propone di mostrarne le differenze"
+ "fb640aa2": "Con due file selezionati (o uno in ciascun riquadro di una scheda divisa), l'anteprima propone di mostrarne le differenze",
+ "fe21e060": "Apri una cartella quando il trascinamento si ferma su di essa",
+ "e7d7d1dd": "Tenere i file sopra una cartella (nell'elenco, nella barra laterale, nell'albero o nella barra dell'indirizzo) per un momento la apre, così il rilascio può andare più in profondità"
 }

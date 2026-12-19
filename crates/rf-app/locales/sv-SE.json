@@ -1470,5 +1470,7 @@
  "d8fd866b": "2 filer markerade",
  "d57a0a54": "Jämför",
  "03ff358f": "Jämför två filer i förhandsgranskningen",
- "fb640aa2": "Med två filer markerade (eller en i varje ruta i en delad flik) erbjuder förhandsgranskningen att visa skillnaderna"
+ "fb640aa2": "Med två filer markerade (eller en i varje ruta i en delad flik) erbjuder förhandsgranskningen att visa skillnaderna",
+ "fe21e060": "Öppna en mapp när en dragning stannar över den",
+ "e7d7d1dd": "Att hålla filer över en mapp (i listan, sidofältet, trädet eller adressfältet) en stund öppnar den, så att släppet kan gå djupare"
 }

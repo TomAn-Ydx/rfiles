@@ -1470,5 +1470,7 @@
  "d8fd866b": "Odabrane 2 datoteke",
  "d57a0a54": "Usporedi",
  "03ff358f": "Usporedi dvije datoteke u pregledu",
- "fb640aa2": "Kad su odabrane dvije datoteke (ili po jedna u svakom oknu podijeljene kartice), pregled nudi prikaz njihovih razlika"
+ "fb640aa2": "Kad su odabrane dvije datoteke (ili po jedna u svakom oknu podijeljene kartice), pregled nudi prikaz njihovih razlika",
+ "fe21e060": "Otvori mapu kad povlačenje miruje na njoj",
+ "e7d7d1dd": "Zadržavanje datoteka iznad mape (u popisu, bočnoj traci, stablu ili adresnoj traci) na trenutak je otvara, pa spuštanje može ići dublje"
 }

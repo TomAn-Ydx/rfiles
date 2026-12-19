@@ -1470,5 +1470,7 @@
  "d8fd866b": "Zaznaczone pliki: 2",
  "d57a0a54": "Porównaj",
  "03ff358f": "Porównaj dwa pliki w podglądzie",
- "fb640aa2": "Po zaznaczeniu dwóch plików (albo jednego w każdym panelu podzielonej karty) podgląd oferuje pokazanie ich różnic"
+ "fb640aa2": "Po zaznaczeniu dwóch plików (albo jednego w każdym panelu podzielonej karty) podgląd oferuje pokazanie ich różnic",
+ "fe21e060": "Otwieranie folderu, gdy przeciągany element zatrzyma się nad nim",
+ "e7d7d1dd": "Przytrzymanie plików nad folderem (na liście, pasku bocznym, drzewie lub pasku adresu) przez chwilę otwiera go, aby upuszczenie mogło sięgnąć głębiej"
 }
