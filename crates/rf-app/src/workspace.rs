@@ -4140,6 +4140,8 @@ mod launch_tests {
         assert_eq!(sel.as_deref(), Some("rapor ü.txt"));
         assert_eq!(parse_launch("/usr/share"), (Location::Path(PathBuf::from("/usr/share")), None));
         assert_eq!(parse_launch("  "), (Location::Home, None));
+        // the desktop's Trash link (KIO's `trash:` URL) lands on the Trash page
+        assert_eq!(parse_launch("trash:/"), (Location::RecycleBin, None));
     }
 
     #[test]

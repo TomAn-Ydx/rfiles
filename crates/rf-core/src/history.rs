@@ -16,12 +16,17 @@ pub enum Location {
 
 impl Location {
     /// Shell namespaces we show ourselves, as Explorer hands them over (desktop icons, Run box,
-    /// links): This PC / Home / Quick access → `Home`, Recycle Bin → `RecycleBin`.
+    /// links): This PC / Home / Quick access → `Home`, Recycle Bin → `RecycleBin`. The `trash:`
+    /// URL — the desktop's Trash link, as KIO and friends hand it over — is the Recycle Bin too.
     pub fn from_shell_name(s: &str) -> Option<Location> {
         if let Some(search) = Location::from_search_ms(s) {
             return Some(search);
         }
         let s = s.trim().trim_matches('"').trim_end_matches('\\').to_ascii_lowercase();
+        // the desktop's Trash link: `trash:/` (also `trash:///`, `trash:` and anything under it)
+        if s == "trash:" || s.starts_with("trash:/") {
+            return Some(Location::RecycleBin);
+        }
         match s.as_str() {
             "::{20d04fe0-3aea-1069-a2d8-08002b30309d}" | "shell:mycomputerfolder" | "::{f874310e-b6b7-47dc-bc84-b9e6b38f5903}"
             | "::{679f85cb-0220-4080-b29b-5540cc05aab6}" | "shell:::{20d04fe0-3aea-1069-a2d8-08002b30309d}" => Some(Location::Home),
@@ -244,6 +249,10 @@ mod tests {
         assert_eq!(Location::from_shell_name("\"::{645FF040-5081-101B-9F08-00AA002F954E}\""), Some(Location::RecycleBin));
         assert_eq!(Location::from_shell_name("shell:RecycleBinFolder"), Some(Location::RecycleBin));
         assert_eq!(Location::from_shell_name("shell:MyComputerFolder"), Some(Location::Home));
+        // the desktop's Trash link: KIO's `trash:` URL, as Plasma's desktop icon hands it over
+        assert_eq!(Location::from_shell_name("trash:/"), Some(Location::RecycleBin));
+        assert_eq!(Location::from_shell_name("trash:///"), Some(Location::RecycleBin));
+        assert_eq!(Location::from_shell_name("  Trash:/  "), Some(Location::RecycleBin));
         // Control Panel etc. stay with Explorer
         assert_eq!(Location::from_shell_name("::{26EE0668-A00A-44D7-9371-BEB064C98683}"), None);
         assert_eq!(Location::from_shell_name(r"C:\Windows"), None);
