@@ -2225,6 +2225,9 @@ impl Workspace {
     fn render_top_tab_strip(&mut self, p: &Palette, cx: &mut Context<Self>) -> (AnyElement, AnyElement) {
         let mut tabs = h_flex()
             .id("tabs")
+            // (a screen reader reads the strip as a tab list, its tabs as tabs, the active one selected)
+            .role(Role::TabList)
+            .aria_label(t!("Tabs"))
             // content-sized, shrinks (and scrolls) only when there is not enough room, so the
             // "+" stays right after the last tab
             .flex_shrink(1.)
@@ -2270,6 +2273,9 @@ impl Workspace {
             let anim = self.tab_anim.as_ref().filter(|(v, _)| *v == tab.left).map(|(_, s)| *s);
             let el = h_flex()
                     .id(("tab", i))
+                    .role(Role::Tab)
+                    .aria_label(title.clone())
+                    .aria_selected(active)
                     .group("tab")
                     .flex_shrink_0()
                     .h(px(32.))
@@ -2348,6 +2354,8 @@ impl Workspace {
         // outside the scrolling strip: always reachable
         let new_tab = div()
                 .id("new-tab")
+                .role(Role::Button)
+                .aria_label(t!("New tab"))
                 .flex_shrink_0()
                 .ml_1()
                 .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("New tab  (Ctrl+T)")).build(w, cx))
@@ -2401,6 +2409,8 @@ impl Workspace {
         let pinned_n = self.tabs.iter().filter(|t| t.pinned).count();
         let mut list = v_flex()
             .id("vtab-list")
+            .role(Role::TabList)
+            .aria_label(t!("Tabs"))
             .flex_1()
             .min_h_0()
             .px_1()
@@ -2499,6 +2509,9 @@ impl Workspace {
         let drop_bg = p.selection;
         h_flex()
             .id(("vtab", i))
+            .role(Role::Tab)
+            .aria_label(title.clone())
+            .aria_selected(active)
             .group("vtab")
             .flex_shrink_0()
             .h(px(VTAB_ROW_H))
@@ -2845,6 +2858,8 @@ impl Workspace {
     ) -> AnyElement {
         div()
             .id(id)
+            .role(Role::Button)
+            .aria_label(accessible_name(tooltip_text(id)))
             .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tooltip_text(id)).build(w, cx))
             .size(px(32.))
             .flex_shrink_0()
@@ -2877,6 +2892,9 @@ impl Workspace {
     ) -> AnyElement {
         div()
             .id(id)
+            .role(Role::Button)
+            .aria_label(accessible_name(tip))
+            .aria_toggled(if on { Toggled::True } else { Toggled::False })
             .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip).build(w, cx))
             .size(px(32.))
             .flex_shrink_0()
@@ -2955,6 +2973,9 @@ impl Workspace {
         let mode_btn = |id: &'static str, icon: L, on: bool, tip: &'static str, cx: &mut Context<Self>, f: fn(&mut Self, &mut Window, &mut Context<Self>)| {
             div()
                 .id(id)
+                .role(Role::Button)
+                .aria_label(accessible_name(crate::i18n::t(tip)))
+                .aria_toggled(if on { Toggled::True } else { Toggled::False })
                 .size(px(28.))
                 .flex_shrink_0()
                 .flex()
@@ -2972,6 +2993,9 @@ impl Workspace {
         let btns = cx.global::<crate::settings::Settings>().address_bar_buttons;
         let omnibar = h_flex()
             .id("omnibar")
+            // (one group for a screen reader, named for what it holds: the address and its search box)
+            .role(Role::Group)
+            .aria_label(t!("Address"))
             .flex_1()
             .min_w(px(160.))
             .h(px(36.))
@@ -3112,6 +3136,8 @@ impl Workspace {
         let cmd = |id: &'static str, icon: L, tip: &'static str, enabled: bool, cx: &mut Context<Self>, run: fn(&mut Self, &mut Window, &mut Context<Self>)| {
             div()
                 .id(id)
+                .role(Role::Button)
+                .aria_label(accessible_name(crate::i18n::t(tip)))
                 .h(px(32.))
                 .w(px(36.))
                 .flex_shrink_0()
@@ -3132,6 +3158,8 @@ impl Workspace {
         let drop = |id: &'static str, icon: L, label: Option<&'static str>, tip: &'static str, enabled: bool, cx: &mut Context<Self>, which: fn(&Self, &App) -> crate::ctx_menu::BarMenu| {
             h_flex()
                 .id(id)
+                .role(Role::Button)
+                .aria_label(accessible_name(crate::i18n::t(tip)))
                 .h(px(32.))
                 .px_2()
                 .gap_1()
@@ -3255,6 +3283,8 @@ impl Workspace {
         let n = crumbs.len();
         let home_icon = div()
             .id("crumb-home")
+            .role(Role::Button)
+            .aria_label(t!("Home"))
             .px_1()
             .py_0p5()
             .rounded(theme::RADIUS_SM)
@@ -3308,6 +3338,8 @@ impl Workspace {
             row = row.child(
                 div()
                     .id(("crumb", i))
+                    .role(Role::Button)
+                    .aria_label(label.clone())
                     .px_1p5()
                     .py_0p5()
                     .rounded(theme::RADIUS_SM)
@@ -3463,8 +3495,13 @@ impl Workspace {
             rows.len() - 1
         };
         let kb_ringed = self.sidebar_kb_ring == Some(kb_ix);
+        let a11y_label = label.clone();
         h_flex()
             .id(id)
+            // (a place the screen reader reads by its name, the open one selected)
+            .role(Role::ListItem)
+            .aria_label(a11y_label)
+            .aria_selected(active)
             .relative()
             .when(kb_ringed, |d| d.child(div().absolute().inset_0().rounded(theme::RADIUS_SM).border_2().border_color(p.accent)))
             .min_h(px(if rail { 36. } else { 32. }))
@@ -3568,8 +3605,9 @@ impl Workspace {
 
     /// A section's heading in the sidebar that folds the section shut with a click and opens it again with the next. The
     /// chevron on its right says which it is; the choice is kept in the settings file (`sidebar_folded`). On the rail the
-    /// heading is a bare divider: nothing to click there.
-    fn sidebar_fold(&self, heading: Div, key: &'static str, folded: bool, rail: bool, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    /// heading is a bare divider: nothing to click there. `name` is the heading as a screen reader says it: the heading folds and
+    /// opens the section, so it is a button that is expanded or not.
+    fn sidebar_fold(&self, heading: Div, name: &'static str, key: &'static str, folded: bool, rail: bool, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         if rail {
             return heading.into_any_element();
         }
@@ -3577,6 +3615,9 @@ impl Workspace {
         let hover_text = p.text_secondary;
         div()
             .id(ElementId::Name(group.clone()))
+            .role(Role::Button)
+            .aria_label(name)
+            .aria_expanded(!folded)
             .group(group.clone())
             .cursor_pointer()
             .child(
@@ -3632,6 +3673,8 @@ impl Workspace {
         let (drop_bg, drop_border) = (p.selection, p.accent);
         let mut col = v_flex()
             .id("sidebar")
+            .role(Role::List)
+            .aria_label(t!("Sidebar"))
             .w_full()
             .flex_1()
             .min_h_0()
@@ -3676,7 +3719,7 @@ impl Workspace {
             div()
                 .id("sb-pin-header")
                 .rounded(theme::RADIUS_SM)
-                .child(self.sidebar_fold(header(t!("Pinned")), "pinned", folded("pinned"), rail, p, cx))
+                .child(self.sidebar_fold(header(t!("Pinned")), t!("Pinned"), "pinned", folded("pinned"), rail, p, cx))
                 .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(drop_bg))
                 .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.pin_dropped(paths, cx))),
         );
@@ -3749,7 +3792,7 @@ impl Workspace {
             }
             let list = list.unwrap_or_default();
             if !list.is_empty() {
-                col = col.child(self.sidebar_fold(header(t!("Recent folders")), "recent", folded("recent"), rail, p, cx));
+                col = col.child(self.sidebar_fold(header(t!("Recent folders")), t!("Recent folders"), "recent", folded("recent"), rail, p, cx));
             }
             let list = if folded("recent") { Vec::new() } else { list };
             for (i, dir) in list.into_iter().enumerate() {
@@ -3774,7 +3817,7 @@ impl Workspace {
         let drives = if shown("drives") { drives } else { Vec::new() };
         let devices = if shown("drives") { self.places.read(cx).devices.clone() } else { Vec::new() };
         if !drives.is_empty() || !devices.is_empty() {
-            col = col.child(self.sidebar_fold(header(t!("Drives")), "drives", folded("drives"), rail, p, cx));
+            col = col.child(self.sidebar_fold(header(t!("Drives")), t!("Drives"), "drives", folded("drives"), rail, p, cx));
         }
         let (drives, devices) = if folded("drives") { (Vec::new(), Vec::new()) } else { (drives, devices) };
         for (i, d) in drives.into_iter().enumerate() {
@@ -3832,7 +3875,7 @@ impl Workspace {
         }
         let cloud = self.places.read(cx).cloud.clone();
         if !cloud.is_empty() && shown("cloud") {
-            col = col.child(self.sidebar_fold(header(t!("Cloud and Linux")), "cloud", folded("cloud"), rail, p, cx));
+            col = col.child(self.sidebar_fold(header(t!("Cloud and Linux")), t!("Cloud and Linux"), "cloud", folded("cloud"), rail, p, cx));
         }
         if !cloud.is_empty() && shown("cloud") && !folded("cloud") {
             for (i, c) in cloud.into_iter().enumerate() {
@@ -3852,7 +3895,7 @@ impl Workspace {
             .cloned()
             .collect();
         if (!network.is_empty() || !shares.is_empty() || !servers.is_empty()) && shown("network") {
-            col = col.child(self.sidebar_fold(header(t!("Network")), "network", folded("network"), rail, p, cx));
+            col = col.child(self.sidebar_fold(header(t!("Network")), t!("Network"), "network", folded("network"), rail, p, cx));
         }
         if (!network.is_empty() || !shares.is_empty() || !servers.is_empty()) && shown("network") && !folded("network") {
             let offline = self.places.read(cx).offline.clone();
@@ -3892,7 +3935,7 @@ impl Workspace {
         }
         let tag_defs = if shown("tags") { cx.global::<crate::tags::Tags>().0.defs.clone() } else { Vec::new() };
         if !tag_defs.is_empty() {
-            col = col.child(self.sidebar_fold(header(t!("Tags")), "tags", folded("tags"), rail, p, cx));
+            col = col.child(self.sidebar_fold(header(t!("Tags")), t!("Tags"), "tags", folded("tags"), rail, p, cx));
         }
         let tag_defs = if folded("tags") { Vec::new() } else { tag_defs };
         for d in tag_defs {
@@ -4317,6 +4360,12 @@ fn resize_handle<T: Clone + 'static>(id: &'static str, payload: T, left: bool) -
         .when(!left, |d| d.right_0())
         .cursor_col_resize()
         .on_drag(payload, |_, _, _, cx| cx.new(|_| ResizeGhost))
+}
+
+/// What a screen reader says for an icon-only button: its tooltip without the key ("Back  (Alt+←)" is "Back"), the same words a
+/// sighted user gets on hover.
+fn accessible_name(tooltip: &str) -> SharedString {
+    tooltip.split("  (").next().unwrap_or_default().trim().to_string().into()
 }
 
 /// Toolbar tooltips (with shortcuts).
@@ -5410,5 +5459,17 @@ mod single_click_tests {
         assert_eq!(super::next_click_pref(ClickPref::Never), ClickPref::Always);
         assert_eq!(super::next_click_pref(ClickPref::Always), ClickPref::Never);
         assert_eq!(super::next_click_pref(ClickPref::Folders), ClickPref::Never);
+    }
+}
+
+#[cfg(test)]
+mod accessible_name_tests {
+    use super::accessible_name;
+
+    #[test]
+    fn drops_the_key_from_a_tooltip() {
+        assert_eq!(accessible_name("Back  (Alt+←)").as_ref(), "Back");
+        assert_eq!(accessible_name("New folder").as_ref(), "New folder");
+        assert_eq!(accessible_name("").as_ref(), "");
     }
 }

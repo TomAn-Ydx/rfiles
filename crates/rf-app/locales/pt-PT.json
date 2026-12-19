@@ -1500,5 +1500,8 @@
  "92e29218": "Converter",
  "6c01d13e": "A converter:",
  "7b446c9a": "Não foi possível converter {n} ficheiro(s). O primeiro: {name}: {why}",
- "6f4b09f0": "Reproduzir um som quando operações longas terminam"
+ "6f4b09f0": "Reproduzir um som quando operações longas terminam",
+ "20151bc5": "Lista de ficheiros",
+ "8ec4824d": "Separadores",
+ "700560f3": "Barra de endereço"
 }

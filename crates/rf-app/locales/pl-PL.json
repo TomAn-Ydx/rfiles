@@ -1500,5 +1500,8 @@
  "92e29218": "Konwertuj",
  "6c01d13e": "Konwertowanie:",
  "7b446c9a": "Nie udało się przekonwertować plików: {n}. Pierwszy: {name}: {why}",
- "6f4b09f0": "Odtwarzaj dźwięk po zakończeniu długich operacji"
+ "6f4b09f0": "Odtwarzaj dźwięk po zakończeniu długich operacji",
+ "20151bc5": "Lista plików",
+ "8ec4824d": "Karty",
+ "700560f3": "Pasek adresu"
 }

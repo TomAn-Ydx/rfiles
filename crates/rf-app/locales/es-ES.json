@@ -1500,5 +1500,8 @@
  "92e29218": "Convertir",
  "6c01d13e": "Convirtiendo:",
  "7b446c9a": "No se han podido convertir {n} archivo(s). El primero: {name}: {why}",
- "6f4b09f0": "Reproducir un sonido al terminar operaciones largas"
+ "6f4b09f0": "Reproducir un sonido al terminar operaciones largas",
+ "20151bc5": "Lista de archivos",
+ "8ec4824d": "Pestañas",
+ "700560f3": "Dirección"
 }

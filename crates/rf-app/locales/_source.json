@@ -6173,5 +6173,17 @@
   "id": "2fdacc0b",
   "en": "When a copy, move or compression that took longer than 10 seconds finishes, the desktop's sound plays; the error sound if it failed",
   "new": true
+ },
+ {
+  "id": "20151bc5",
+  "en": "File list"
+ },
+ {
+  "id": "8ec4824d",
+  "en": "Tabs"
+ },
+ {
+  "id": "700560f3",
+  "en": "Address"
  }
 ]

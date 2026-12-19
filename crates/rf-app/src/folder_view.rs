@@ -1329,6 +1329,12 @@ impl FolderView {
             let is_dir = e.is_dir();
             let row = h_flex()
                     .id(("crow", vi))
+                    // as a Details row (see `render_rows`)
+                    .role(Role::ListBoxOption)
+                    .aria_label(e.name.to_string())
+                    .aria_description(a11y_item_description(e, None))
+                    .aria_selected(selected)
+                    .when(self.cursor == Some(vi), |d| d.aria_active_descendant())
                     .w_full()
                     .h(px(28.))
                     .px_2()
@@ -3386,6 +3392,12 @@ impl FolderView {
         let compare_mark = g.compare_marks.as_ref().and_then(|m| self.compare_mark_of(m, ei)).map(|m| compare::badge(m, vi));
         let cell = base
             .id(("cell", vi))
+            // the same reading as a Details row (see `render_rows`): the name, then what the file is, its size and date
+            .role(Role::ListBoxOption)
+            .aria_label(name_text.clone())
+            .aria_description(a11y_item_description(e, None))
+            .aria_selected(selected)
+            .when(self.cursor == Some(vi), |d| d.aria_active_descendant())
             .w(tile_w)
             .h(row_h - px(4.))
             .when_some(compare_mark, |d, m| d.relative().child(div().absolute().top(px(5.)).right(px(5.)).child(m)))
@@ -4833,6 +4845,7 @@ impl FolderView {
             let cat = icons::category(e);
             let dim = e.is_hidden() || e.is_cloud_placeholder() || (crate::cut_marks::any() && self.path_of(ei).is_some_and(|p| crate::cut_marks::is_cut(&p)));
             let name: SharedString = shown_name(e, show_ext).into();
+            let a11y_name = name.clone();
             let shell_icon = self
                 .parent_of(ei)
                 .map(|d| d.to_path_buf())
@@ -5010,6 +5023,14 @@ impl FolderView {
             };
             let row = h_flex()
                 .id(("row", vi))
+                // For a screen reader the list is a ListBox and a row a ListBoxOption: the name is the row's label, what it is, its
+                // size and date follow as its description, and the row with the keyboard focus is the active descendant, so an arrow
+                // key is announced. (A table would read every cell of the row on every move; the columns are only a layout of the item.)
+                .role(Role::ListBoxOption)
+                .aria_label(a11y_name.clone())
+                .aria_description(a11y_item_description(e, dir_size.as_deref()))
+                .aria_selected(selected)
+                .when(is_cursor, |d| d.aria_active_descendant())
                 .group("rowgrp")
                 .h(row_h)
                 .w_full()
@@ -5390,6 +5411,9 @@ impl FolderView {
             .child(
                 div()
                     .id("rows-bg")
+                    // the list a screen reader finds the rows in (Details, Grid and List; the rows say why it is a ListBox)
+                    .role(Role::ListBox)
+                    .aria_label(t!("File list"))
                     .flex_1()
                     .flex()
                     .flex_col()
@@ -5895,6 +5919,18 @@ fn git_style(s: rf_linux::git::FileState) -> (&'static str, Hsla) {
 }
 
 /// File name as displayed (extension hidden when the setting says so).
+/// What a screen reader says after an item's name: what it is, its size and when it changed ("JPEG image, 2.1 MB, 3/12/2026").
+/// `dir_size` is a folder's measured size, when there is one; a folder with none says nothing of size.
+fn a11y_item_description(e: &Entry, dir_size: Option<&str>) -> String {
+    let size = if e.is_dir() { dir_size.map(str::to_string) } else { Some(format::size(e.size)) };
+    join_description(&[Some(icons::type_label(e)), size, Some(format::datetime(e.modified_ms))])
+}
+
+/// The parts that are there and not empty, joined with commas.
+fn join_description(parts: &[Option<String>]) -> String {
+    parts.iter().flatten().filter(|s| !s.is_empty()).map(String::as_str).collect::<Vec<_>>().join(", ")
+}
+
 fn shown_name(e: &Entry, show_ext: bool) -> String {
     if show_ext || e.is_dir() || e.ext.is_empty() {
         e.shown().to_string()
@@ -6663,5 +6699,20 @@ mod tc_marks_tests {
         assert_eq!(insert_step(Some(9), 3), Some((Some(2), 2)));
         assert_eq!(insert_step(Some(0), 1), Some((Some(0), 0)));
         assert_eq!(insert_step(None, 0), None, "an empty list has nothing to mark");
+    }
+}
+
+#[cfg(test)]
+mod a11y_description_tests {
+    use super::join_description;
+
+    #[test]
+    fn leaves_out_what_is_missing_or_empty() {
+        let d = join_description(&[Some("JPEG image".into()), Some("2 MB".into()), Some(String::new())]);
+        assert_eq!(d, "JPEG image, 2 MB");
+        // a folder whose size is not measured says nothing of size
+        let d = join_description(&[Some("Folder".into()), None, Some("1/2/2026".into())]);
+        assert_eq!(d, "Folder, 1/2/2026");
+        assert_eq!(join_description(&[None, Some(String::new())]), "");
     }
 }
