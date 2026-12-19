@@ -5875,6 +5875,13 @@ impl Window {
         // Handlers may set this to true by calling `prevent_default`.
         self.default_prevented = false;
 
+        // Whether this input is the desktop's drag being translated into mouse events (a
+        // drag that entered, is moving, or was dropped over the window). Those synthetic
+        // moves feed the drag; they are not the pointer moving under its own power, and
+        // they must not drive the hand-over to the platform (see
+        // `promote_external_drag_to_platform`).
+        let from_file_drop = matches!(event, PlatformInput::FileDrop(_));
+
         let event = match event {
             // Track the mouse position with our own state, since accessing the platform
             // API for the mouse position can only occur on the main thread.
@@ -6052,7 +6059,7 @@ impl Window {
 
         // Must run after the move is dispatched: the platform owns the gesture afterwards, so this
         // is the last chance for drag listeners to see the pointer leave and reset their state.
-        self.promote_external_drag_to_platform(&event, cx);
+        self.promote_external_drag_to_platform(&event, cx, from_file_drop);
 
         let caused_invalidation = self.invalidator.update_count() > update_count_before;
         if caused_invalidation {
@@ -6067,7 +6074,21 @@ impl Window {
         }
     }
 
-    fn promote_external_drag_to_platform(&mut self, event: &PlatformInput, cx: &mut App) {
+    fn promote_external_drag_to_platform(
+        &mut self,
+        event: &PlatformInput,
+        cx: &mut App,
+        from_file_drop: bool,
+    ) {
+        // Moves translated from the desktop's drag events (a drag entering, moving, or
+        // dropped over the window) feed the drag; they are not the pointer moving under
+        // its own power. Letting them hand the drag over would re-start a session the
+        // window may have just taken back on purpose — and the desktop's position for
+        // them sits at the window edge, which reads as "outside". Only real pointer
+        // moves decide that the drag has left.
+        if from_file_drop {
+            return;
+        }
         let PlatformInput::MouseMove(mouse_move) = event else {
             return;
         };
