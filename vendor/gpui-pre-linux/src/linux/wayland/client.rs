@@ -278,6 +278,11 @@ pub struct Globals {
     pub dialog: Option<xdg_wm_dialog_v1::XdgWmDialogV1>,
     pub system_bell: Option<xdg_system_bell_v1::XdgSystemBellV1>,
     pub toplevel_icon_manager: Option<XdgToplevelIconManagerV1>,
+    /// The registry snapshot announced a KWin-only global (see `kwin_live_drag_actions`):
+    /// this compositor tolerates action-mask changes mid-drag. Read from the snapshot, not
+    /// from registry events — wayland-client drops the initial round-trip's announcements
+    /// before any user dispatch sees them.
+    pub kwin_global_seen: bool,
     pub executor: ForegroundExecutor,
     pub frame_ping: Ping,
 }
@@ -291,6 +296,13 @@ impl Globals {
         frame_ping: Ping,
     ) -> anyhow::Result<Self> {
         let dialog_v = XdgWmDialogV1::interface().version;
+        // KWin only, from the registry snapshot: its presence is what lets the
+        // drag-and-drop settings drive the action mask mid-drag (see `kwin_live_drag_actions`).
+        let kwin_global_seen = globals
+            .contents()
+            .with_list(|list| list.iter().any(|g| g.interface == "org_kde_kwin_server_decoration_manager"));
+        // TEMP (drag-debug)
+        crate::dbg_log(&format!("registry: KWin global seen={kwin_global_seen}"));
         Ok(Globals {
             activation: globals.bind(&qh, 1..=1, ()).ok(),
             compositor: globals
@@ -330,6 +342,7 @@ impl Globals {
             dialog: globals.bind(&qh, dialog_v..=dialog_v, ()).ok(),
             system_bell: globals.bind(&qh, 1..=1, ()).ok(),
             toplevel_icon_manager: globals.bind(&qh, 1..=1, ()).ok(),
+            kwin_global_seen,
             executor,
             qh,
             frame_ping,
@@ -406,9 +419,6 @@ pub(crate) struct WaylandClientState {
     compose_state: Option<xkb::compose::State>,
     drag: DragState,
     external_drag: Option<ExternalDrag>,
-    /// The registry announced a KWin-only global (see `kwin_live_drag_actions`): this
-    /// compositor tolerates action-mask changes mid-drag.
-    kwin_global_seen: bool,
     click: ClickState,
     repeat: KeyRepeat,
     pub modifiers: Modifiers,
@@ -860,18 +870,29 @@ impl WaylandClientStatePtr {
         // client state must not turn into a panic.
         let client = self.get_client();
         let Ok(mut state) = client.try_borrow_mut() else {
+            // TEMP (drag-debug)
+            crate::dbg_log("mask push: skipped, client state borrowed");
             return false;
         };
-        if !kwin_live_drag_actions(state.kwin_global_seen) {
+        if !kwin_live_drag_actions(state.globals.kwin_global_seen) {
+            // TEMP (drag-debug)
+            crate::dbg_log(&format!(
+                "mask push: gate off (kwin_global_seen={})",
+                state.globals.kwin_global_seen
+            ));
             return false;
         }
         let Some(external_drag) = state.external_drag.as_mut() else {
+            // TEMP (drag-debug)
+            crate::dbg_log("mask push: no session");
             return false;
         };
         // After the drop was performed the action is frozen — and the data-device leave can
         // arrive before DndFinished, so the window may still ask for a mask now. Re-matching
         // at that point is exactly the kind of thing that bites on KWin: skip it.
         if external_drag.dropped {
+            // TEMP (drag-debug)
+            crate::dbg_log("mask push: the drop was already performed");
             return false;
         }
         // Only the two expressible actions may drive the live mask (the settings resolve
@@ -1280,7 +1301,6 @@ impl WaylandConnection {
                 uri_read_generation: 0,
             },
             external_drag: None,
-            kwin_global_seen: false,
             click: ClickState {
                 last_click: Instant::now(),
                 last_mouse_button: None,
@@ -1835,9 +1855,9 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for WaylandClientStat
                     state.output_globals.insert(name, output.id());
                     state.wl_outputs.insert(output.id(), output);
                 }
-                // KWin only (verified against a Plasma session's registry): its presence is
-                // what lets the drag-and-drop settings drive the action mask mid-drag.
-                "org_kde_kwin_server_decoration_manager" => state.kwin_global_seen = true,
+                // Note: registry events are only forwarded to user dispatch after the
+                // initial round-trip — globals announced at connect (all of them) never
+                // arrive here; the KWin check lives in `Globals::new` instead.
                 _ => {}
             },
             wl_registry::Event::GlobalRemove { name } => {

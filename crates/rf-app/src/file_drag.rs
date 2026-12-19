@@ -329,7 +329,29 @@ pub fn sync_platform_actions(window: &mut Window, cx: &mut App) {
     } else {
         DragActions::neutral()
     };
-    window.update_platform_drag_actions(mask);
+    // Always send: the client dedups against the mask actually on the wire, which is the
+    // truth — the exit path also pushes (the neutral pair), and a local "nothing changed"
+    // guess here would strand the desktop on the old mask after re-entry. The log only
+    // fires when the wanted mask changes, so pointer-rate moves don't flood it.
+    // TEMP (drag-debug)
+    static LAST: Mutex<Option<DragActions>> = Mutex::new(None);
+    let changed = {
+        let mut last = LAST.lock();
+        if *last == Some(mask) {
+            false
+        } else {
+            *last = Some(mask);
+            true
+        }
+    };
+    if changed {
+        crate::dbg_log(&format!("sync: inside={inside} mask={mask:?}"));
+    }
+    let ok = window.update_platform_drag_actions(mask);
+    // TEMP (drag-debug)
+    if changed {
+        crate::dbg_log(&format!("sync: push ok={ok}"));
+    }
 }
 
 /// How the ghost should be shaped: like a grid tile of the folder's current view, or like a
