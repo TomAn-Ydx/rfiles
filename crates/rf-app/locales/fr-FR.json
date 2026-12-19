@@ -1499,5 +1499,6 @@
  "7f2c2a34": "Déplacer",
  "92e29218": "Convertir",
  "6c01d13e": "Conversion en cours :",
- "7b446c9a": "{n} fichier(s) n'ont pas pu être convertis. Le premier : {name} : {why}"
+ "7b446c9a": "{n} fichier(s) n'ont pas pu être convertis. Le premier : {name} : {why}",
+ "6f4b09f0": "Jouer un son à la fin des opérations longues"
 }

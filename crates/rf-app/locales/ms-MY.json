@@ -1499,5 +1499,6 @@
  "7f2c2a34": "Alih",
  "92e29218": "Tukar",
  "6c01d13e": "Menukar:",
- "7b446c9a": "{n} fail tidak dapat ditukar. Yang pertama: {name}: {why}"
+ "7b446c9a": "{n} fail tidak dapat ditukar. Yang pertama: {name}: {why}",
+ "6f4b09f0": "Mainkan bunyi apabila operasi panjang selesai"
 }

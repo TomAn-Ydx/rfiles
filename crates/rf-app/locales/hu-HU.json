@@ -1499,5 +1499,6 @@
  "7f2c2a34": "Áthelyezés",
  "92e29218": "Konvertálás",
  "6c01d13e": "Konvertálás:",
- "7b446c9a": "{n} fájl nem konvertálható. Az első: {name}: {why}"
+ "7b446c9a": "{n} fájl nem konvertálható. Az első: {name}: {why}",
+ "6f4b09f0": "Hang lejátszása hosszú műveletek végén"
 }

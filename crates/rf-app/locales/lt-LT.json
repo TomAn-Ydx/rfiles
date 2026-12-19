@@ -1499,5 +1499,6 @@
  "7f2c2a34": "Perkelti",
  "92e29218": "Konvertuoti",
  "6c01d13e": "Konvertuojama:",
- "7b446c9a": "Nepavyko konvertuoti {n} failo (-ų). Pirmasis: {name}: {why}"
+ "7b446c9a": "Nepavyko konvertuoti {n} failo (-ų). Pirmasis: {name}: {why}",
+ "6f4b09f0": "Groti garsą, kai baigiasi ilgos operacijos"
 }

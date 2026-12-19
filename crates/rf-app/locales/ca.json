@@ -1499,5 +1499,6 @@
  "7f2c2a34": "Mou",
  "92e29218": "Converteix",
  "6c01d13e": "S’estan convertint:",
- "7b446c9a": "No s’han pogut convertir {n} fitxers. El primer: {name}: {why}"
+ "7b446c9a": "No s’han pogut convertir {n} fitxers. El primer: {name}: {why}",
+ "6f4b09f0": "Reprodueix un so quan acaben les operacions llargues"
 }

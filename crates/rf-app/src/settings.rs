@@ -401,6 +401,8 @@ pub struct Settings {
     pub show_perf_info: bool,
     /// A notification when a long operation finishes while rfiles is not in front.
     pub notify_long_ops: bool,
+    /// A sound when a copy, move or other long operation ends (off; "like in TeraCopy"): the desktop's own event sounds.
+    pub sound_long_ops: bool,
     /// Newer releases (GitHub Releases) are looked for in the background (never installed
     /// without asking).
     pub auto_update: bool,
@@ -603,6 +605,7 @@ impl Default for Settings {
             run_in_background: false,
             show_perf_info: false,
             notify_long_ops: true,
+            sound_long_ops: false,
             auto_update: true,
             first_start_ms: 0,
             starts: 0,

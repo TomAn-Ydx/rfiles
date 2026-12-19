@@ -47,6 +47,7 @@ pub mod look;
 pub mod listing;
 pub mod localized;
 pub mod network;
+pub mod sound;
 pub mod pe;
 pub mod private_tmp;
 pub mod fileactions;

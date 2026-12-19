@@ -1499,5 +1499,6 @@
  "7f2c2a34": "Premjesti",
  "92e29218": "Pretvori",
  "6c01d13e": "Pretvaranje:",
- "7b446c9a": "Nije moguće pretvoriti datoteke ({n}). Prva: {name}: {why}"
+ "7b446c9a": "Nije moguće pretvoriti datoteke ({n}). Prva: {name}: {why}",
+ "6f4b09f0": "Reproduciraj zvuk kad dugotrajne radnje završe"
 }

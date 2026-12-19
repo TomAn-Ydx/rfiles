@@ -2099,6 +2099,13 @@ fn advanced(p: &Palette, s: &Settings) -> Vec<AnyElement> {
         ),
         card(
             p,
+            L::Volume2,
+            t!("Play a sound when long operations finish"),
+            Some(t!("When a copy, move or compression that took longer than 10 seconds finishes, the desktop's sound plays; the error sound if it failed")),
+            sw("sound-ops", p, s.sound_long_ops, |s, v| s.sound_long_ops = v),
+        ),
+        card(
+            p,
             L::SquareTerminal,
             t!("Terminal"),
             Some(t!("For \"Open in terminal\" and \"Run command here\". In the address bar, > and a command runs it in this folder")),

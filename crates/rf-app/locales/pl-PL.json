@@ -1499,5 +1499,6 @@
  "7f2c2a34": "Przenieś",
  "92e29218": "Konwertuj",
  "6c01d13e": "Konwertowanie:",
- "7b446c9a": "Nie udało się przekonwertować plików: {n}. Pierwszy: {name}: {why}"
+ "7b446c9a": "Nie udało się przekonwertować plików: {n}. Pierwszy: {name}: {why}",
+ "6f4b09f0": "Odtwarzaj dźwięk po zakończeniu długich operacji"
 }

@@ -6164,5 +6164,14 @@
  {
   "id": "7b446c9a",
   "en": "{n} file(s) could not be converted. The first: {name}: {why}"
+ },
+ {
+  "id": "6f4b09f0",
+  "en": "Play a sound when long operations finish"
+ },
+ {
+  "id": "2fdacc0b",
+  "en": "When a copy, move or compression that took longer than 10 seconds finishes, the desktop's sound plays; the error sound if it failed",
+  "new": true
  }
 ]

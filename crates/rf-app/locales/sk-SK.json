@@ -1499,5 +1499,6 @@
  "7f2c2a34": "Presunúť",
  "92e29218": "Previesť",
  "6c01d13e": "Prevádza sa:",
- "7b446c9a": "{n} súbor(y) sa nepodarilo previesť. Prvý: {name}: {why}"
+ "7b446c9a": "{n} súbor(y) sa nepodarilo previesť. Prvý: {name}: {why}",
+ "6f4b09f0": "Prehrať zvuk po dokončení dlhých operácií"
 }

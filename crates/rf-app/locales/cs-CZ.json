@@ -1499,5 +1499,6 @@
  "7f2c2a34": "Přesunout",
  "92e29218": "Převést",
  "6c01d13e": "Převádění:",
- "7b446c9a": "Nepodařilo se převést {n} souborů. První: {name}: {why}"
+ "7b446c9a": "Nepodařilo se převést {n} souborů. První: {name}: {why}",
+ "6f4b09f0": "Přehrát zvuk po dokončení dlouhých operací"
 }

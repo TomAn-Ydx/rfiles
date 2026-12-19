@@ -1499,5 +1499,6 @@
  "7f2c2a34": "Mover",
  "92e29218": "Converter",
  "6c01d13e": "A converter:",
- "7b446c9a": "Não foi possível converter {n} ficheiro(s). O primeiro: {name}: {why}"
+ "7b446c9a": "Não foi possível converter {n} ficheiro(s). O primeiro: {name}: {why}",
+ "6f4b09f0": "Reproduzir um som quando operações longas terminam"
 }

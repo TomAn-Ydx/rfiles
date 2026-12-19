@@ -1499,5 +1499,6 @@
  "7f2c2a34": "Siirrä",
  "92e29218": "Muunna",
  "6c01d13e": "Muunnetaan:",
- "7b446c9a": "{n} tiedostoa ei voitu muuntaa. Ensimmäinen: {name}: {why}"
+ "7b446c9a": "{n} tiedostoa ei voitu muuntaa. Ensimmäinen: {name}: {why}",
+ "6f4b09f0": "Toista ääni, kun pitkät toiminnot päättyvät"
 }

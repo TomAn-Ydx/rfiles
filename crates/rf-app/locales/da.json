@@ -1499,5 +1499,6 @@
  "7f2c2a34": "Flyt",
  "92e29218": "Konvertér",
  "6c01d13e": "Konverterer:",
- "7b446c9a": "{n} fil(er) kunne ikke konverteres. Den første: {name}: {why}"
+ "7b446c9a": "{n} fil(er) kunne ikke konverteres. Den første: {name}: {why}",
+ "6f4b09f0": "Afspil en lyd, når lange handlinger er færdige"
 }

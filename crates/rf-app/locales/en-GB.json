@@ -1499,5 +1499,6 @@
  "7f2c2a34": "Move",
  "92e29218": "Convert",
  "6c01d13e": "Converting:",
- "7b446c9a": "{n} file(s) could not be converted. The first: {name}: {why}"
+ "7b446c9a": "{n} file(s) could not be converted. The first: {name}: {why}",
+ "6f4b09f0": "Play a sound when long operations finish"
 }

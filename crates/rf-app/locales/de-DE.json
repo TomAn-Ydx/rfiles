@@ -1502,5 +1502,6 @@
  "7f2c2a34": "Verschieben",
  "92e29218": "Konvertieren",
  "6c01d13e": "Wird konvertiert:",
- "7b446c9a": "{n} Datei(en) konnten nicht konvertiert werden. Die erste: {name}: {why}"
+ "7b446c9a": "{n} Datei(en) konnten nicht konvertiert werden. Die erste: {name}: {why}",
+ "6f4b09f0": "Ton abspielen, wenn lange Vorgänge fertig sind"
 }
