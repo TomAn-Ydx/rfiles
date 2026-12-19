@@ -6152,5 +6152,17 @@
   "id": "2ee0349d",
   "en": "Tab and Shift+Tab go in turn to the tab bar (Left/Right pick a tab, Enter brings it forward), the sidebar (the folder tree or the places; the arrows move, Enter opens), and the left and right panes. The focused part is outlined.",
   "new": true
+ },
+ {
+  "id": "92e29218",
+  "en": "Convert"
+ },
+ {
+  "id": "6c01d13e",
+  "en": "Converting:"
+ },
+ {
+  "id": "7b446c9a",
+  "en": "{n} file(s) could not be converted. The first: {name}: {why}"
  }
 ]

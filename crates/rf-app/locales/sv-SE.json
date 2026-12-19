@@ -1496,5 +1496,8 @@
  "22ee0d28": "Öppna flikkolumnen",
  "2be481a3": "Fäll ihop flikkolumnen",
  "5f38871b": "och {n} till",
- "7f2c2a34": "Flytta"
+ "7f2c2a34": "Flytta",
+ "92e29218": "Konvertera",
+ "6c01d13e": "Konverterar:",
+ "7b446c9a": "{n} fil(er) kunde inte konverteras. Den första: {name}: {why}"
 }

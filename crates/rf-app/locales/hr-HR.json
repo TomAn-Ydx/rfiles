@@ -1496,5 +1496,8 @@
  "22ee0d28": "Otvori stupac kartica",
  "2be481a3": "Sažmi stupac kartica",
  "5f38871b": "i još {n}",
- "7f2c2a34": "Premjesti"
+ "7f2c2a34": "Premjesti",
+ "92e29218": "Pretvori",
+ "6c01d13e": "Pretvaranje:",
+ "7b446c9a": "Nije moguće pretvoriti datoteke ({n}). Prva: {name}: {why}"
 }

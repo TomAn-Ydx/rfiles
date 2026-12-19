@@ -1496,5 +1496,8 @@
  "22ee0d28": "Obre la columna de pestanyes",
  "2be481a3": "Plega la columna de pestanyes",
  "5f38871b": "i {n} més",
- "7f2c2a34": "Mou"
+ "7f2c2a34": "Mou",
+ "92e29218": "Converteix",
+ "6c01d13e": "S’estan convertint:",
+ "7b446c9a": "No s’han pogut convertir {n} fitxers. El primer: {name}: {why}"
 }

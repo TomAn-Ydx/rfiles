@@ -1499,5 +1499,8 @@
  "22ee0d28": "Reiterspalte öffnen",
  "2be481a3": "Reiterspalte einklappen",
  "5f38871b": "und {n} weitere",
- "7f2c2a34": "Verschieben"
+ "7f2c2a34": "Verschieben",
+ "92e29218": "Konvertieren",
+ "6c01d13e": "Wird konvertiert:",
+ "7b446c9a": "{n} Datei(en) konnten nicht konvertiert werden. Die erste: {name}: {why}"
 }

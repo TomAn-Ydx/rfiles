@@ -1496,5 +1496,8 @@
  "22ee0d28": "Abrir a coluna de separadores",
  "2be481a3": "Recolher a coluna de separadores",
  "5f38871b": "e mais {n}",
- "7f2c2a34": "Mover"
+ "7f2c2a34": "Mover",
+ "92e29218": "Converter",
+ "6c01d13e": "A converter:",
+ "7b446c9a": "Não foi possível converter {n} ficheiro(s). O primeiro: {name}: {why}"
 }

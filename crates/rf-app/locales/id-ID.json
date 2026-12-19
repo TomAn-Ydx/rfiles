@@ -1496,5 +1496,8 @@
  "22ee0d28": "Buka kolom tab",
  "2be481a3": "Ciutkan kolom tab",
  "5f38871b": "dan {n} lainnya",
- "7f2c2a34": "Pindahkan"
+ "7f2c2a34": "Pindahkan",
+ "92e29218": "Konversi",
+ "6c01d13e": "Mengonversi:",
+ "7b446c9a": "{n} file tidak dapat dikonversi. Yang pertama: {name}: {why}"
 }

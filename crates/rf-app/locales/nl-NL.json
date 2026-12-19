@@ -1496,5 +1496,8 @@
  "22ee0d28": "De tabbladenkolom openen",
  "2be481a3": "De tabbladenkolom inklappen",
  "5f38871b": "en {n} meer",
- "7f2c2a34": "Verplaatsen"
+ "7f2c2a34": "Verplaatsen",
+ "92e29218": "Converteren",
+ "6c01d13e": "Converteren:",
+ "7b446c9a": "{n} bestand(en) kon niet worden geconverteerd. Het eerste: {name}: {why}"
 }

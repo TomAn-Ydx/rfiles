@@ -1496,5 +1496,8 @@
  "22ee0d28": "Otevřít sloupec karet",
  "2be481a3": "Sbalit sloupec karet",
  "5f38871b": "a dalších {n}",
- "7f2c2a34": "Přesunout"
+ "7f2c2a34": "Přesunout",
+ "92e29218": "Převést",
+ "6c01d13e": "Převádění:",
+ "7b446c9a": "Nepodařilo se převést {n} souborů. První: {name}: {why}"
 }

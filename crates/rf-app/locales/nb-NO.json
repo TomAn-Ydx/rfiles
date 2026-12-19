@@ -1496,5 +1496,8 @@
  "22ee0d28": "Åpne fanekolonnen",
  "2be481a3": "Skjul fanekolonnen",
  "5f38871b": "og {n} til",
- "7f2c2a34": "Flytt"
+ "7f2c2a34": "Flytt",
+ "92e29218": "Konverter",
+ "6c01d13e": "Konverterer:",
+ "7b446c9a": "{n} fil(er) kunne ikke konverteres. Den første: {name}: {why}"
 }

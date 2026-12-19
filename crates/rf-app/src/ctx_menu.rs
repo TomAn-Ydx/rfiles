@@ -303,6 +303,13 @@ impl FolderView {
         if mp.compress && !items.is_empty() && items.iter().all(|p| rf_archive::is_supported(p) && crate::archive_view::split_inside(p).is_none()) {
             v.push(Item::sub(t!("Extract"), icon(L::FolderOutput), extract_items(items)));
         }
+        // archives: into another archive format, each beside itself
+        if mp.compress && items.iter().all(|p| crate::archive_view::split_inside(p).is_none()) {
+            let targets = archive_convert_targets(items);
+            if !targets.is_empty() {
+                v.push(Item::sub(t!("Convert"), icon(L::Replace), archive_convert_menu(items, &targets)));
+            }
+        }
         if mp.tags {
             v.push(Item::sub(t!("Tags"), icon(L::Tag), tag_items(me, items, cx)));
         }
@@ -970,6 +977,48 @@ fn move_targets<'a>(shown: impl Iterator<Item = &'a str>, selected: &[PathBuf]) 
     let mut names: Vec<&str> = shown.filter(|n| !picked.contains(std::ffi::OsStr::new(n))).collect();
     names.sort_by(|a, b| rf_core::sort::natural_cmp(&a.to_lowercase(), &b.to_lowercase()));
     names.into_iter().take(MOVE_TO_MAX).map(str::to_string).collect()
+}
+
+/// The archive formats a selection of archives can be turned into: zip, 7z and tar.zst, less the one every item already is. Empty
+/// when an item is no archive rfiles reads (told by the name).
+fn archive_convert_targets(items: &[PathBuf]) -> Vec<rf_archive::Format> {
+    use rf_archive::Format;
+    if items.is_empty() || !items.iter().all(|p| crate::archive_view::is_browsable(p)) {
+        return Vec::new();
+    }
+    let is = |p: &PathBuf, f: Format| p.to_string_lossy().to_lowercase().ends_with(&format!(".{}", f.extension()));
+    [Format::Zip, Format::SevenZ, Format::TarZst].into_iter().filter(|&f| !items.iter().all(|p| is(p, f))).collect()
+}
+
+fn archive_convert_menu(items: &[PathBuf], targets: &[rf_archive::Format]) -> Vec<Item> {
+    targets
+        .iter()
+        .map(|&format| {
+            let items = items.to_vec();
+            let label = match format {
+                rf_archive::Format::Zip => "ZIP".to_string(),
+                other => other.extension().to_string(),
+            };
+            Item::action(label, icon(L::FileArchive), move |_, cx| crate::status_center::convert_archives(cx, items.clone(), format))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod archive_convert_tests {
+    use super::archive_convert_targets;
+    use rf_archive::Format;
+    use std::path::PathBuf;
+
+    #[test]
+    fn archives_are_offered_the_other_archive_formats() {
+        let p = |s: &str| PathBuf::from(s);
+        assert_eq!(archive_convert_targets(&[p("a.zip")]), [Format::SevenZ, Format::TarZst]);
+        assert_eq!(archive_convert_targets(&[p("a.RAR"), p("b.tar.gz")]), [Format::Zip, Format::SevenZ, Format::TarZst]);
+        assert_eq!(archive_convert_targets(&[p("a.zip"), p("b.7z")]), [Format::Zip, Format::SevenZ, Format::TarZst], "a mixed selection");
+        assert!(archive_convert_targets(&[p("a.zip"), p("b.txt")]).is_empty(), "not all archives");
+        assert!(archive_convert_targets(&[]).is_empty());
+    }
 }
 
 #[cfg(test)]

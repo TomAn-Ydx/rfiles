@@ -1496,5 +1496,8 @@
  "22ee0d28": "Deschide coloana de file",
  "2be481a3": "Restrânge coloana de file",
  "5f38871b": "și încă {n}",
- "7f2c2a34": "Mutare"
+ "7f2c2a34": "Mutare",
+ "92e29218": "Convertire",
+ "6c01d13e": "Se convertește:",
+ "7b446c9a": "{n} fișier(e) nu au putut fi convertite. Primul: {name}: {why}"
 }

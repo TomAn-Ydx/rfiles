@@ -1496,5 +1496,8 @@
  "22ee0d28": "Buksan ang column ng mga tab",
  "2be481a3": "Itiklop ang column ng mga tab",
  "5f38871b": "at {n} pa",
- "7f2c2a34": "Ilipat"
+ "7f2c2a34": "Ilipat",
+ "92e29218": "I-convert",
+ "6c01d13e": "Kino-convert:",
+ "7b446c9a": "Hindi ma-convert ang {n} (na) file. Ang una: {name}: {why}"
 }

@@ -1496,5 +1496,8 @@
  "22ee0d28": "Laposzlop megnyitása",
  "2be481a3": "Laposzlop összecsukása",
  "5f38871b": "és még {n}",
- "7f2c2a34": "Áthelyezés"
+ "7f2c2a34": "Áthelyezés",
+ "92e29218": "Konvertálás",
+ "6c01d13e": "Konvertálás:",
+ "7b446c9a": "{n} fájl nem konvertálható. Az első: {name}: {why}"
 }

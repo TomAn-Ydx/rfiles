@@ -1496,5 +1496,8 @@
  "22ee0d28": "Atidaryti skirtukų stulpelį",
  "2be481a3": "Suskleisti skirtukų stulpelį",
  "5f38871b": "ir dar {n}",
- "7f2c2a34": "Perkelti"
+ "7f2c2a34": "Perkelti",
+ "92e29218": "Konvertuoti",
+ "6c01d13e": "Konvertuojama:",
+ "7b446c9a": "Nepavyko konvertuoti {n} failo (-ų). Pirmasis: {name}: {why}"
 }

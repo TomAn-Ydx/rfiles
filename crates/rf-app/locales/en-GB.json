@@ -1496,5 +1496,8 @@
  "22ee0d28": "Open the tabs column",
  "2be481a3": "Collapse the tabs column",
  "5f38871b": "and {n} more",
- "7f2c2a34": "Move"
+ "7f2c2a34": "Move",
+ "92e29218": "Convert",
+ "6c01d13e": "Converting:",
+ "7b446c9a": "{n} file(s) could not be converted. The first: {name}: {why}"
 }

@@ -1496,5 +1496,8 @@
  "22ee0d28": "Atvērt cilnju kolonnu",
  "2be481a3": "Sakļaut cilnju kolonnu",
  "5f38871b": "un vēl {n}",
- "7f2c2a34": "Pārvietot"
+ "7f2c2a34": "Pārvietot",
+ "92e29218": "Konvertēt",
+ "6c01d13e": "Konvertē:",
+ "7b446c9a": "Neizdevās konvertēt {n} failu. Pirmais: {name}: {why}"
 }

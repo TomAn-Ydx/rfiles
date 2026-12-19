@@ -1496,5 +1496,8 @@
  "22ee0d28": "Apri la colonna delle schede",
  "2be481a3": "Comprimi la colonna delle schede",
  "5f38871b": "e altri {n}",
- "7f2c2a34": "Sposta"
+ "7f2c2a34": "Sposta",
+ "92e29218": "Converti",
+ "6c01d13e": "Conversione in corso:",
+ "7b446c9a": "Impossibile convertire {n} file. Il primo: {name}: {why}"
 }

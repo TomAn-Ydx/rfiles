@@ -1496,5 +1496,8 @@
  "22ee0d28": "Avaa välilehtisarake",
  "2be481a3": "Tiivistä välilehtisarake",
  "5f38871b": "ja {n} muuta",
- "7f2c2a34": "Siirrä"
+ "7f2c2a34": "Siirrä",
+ "92e29218": "Muunna",
+ "6c01d13e": "Muunnetaan:",
+ "7b446c9a": "{n} tiedostoa ei voitu muuntaa. Ensimmäinen: {name}: {why}"
 }

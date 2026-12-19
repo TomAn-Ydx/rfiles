@@ -1496,5 +1496,8 @@
  "22ee0d28": "Otwórz kolumnę kart",
  "2be481a3": "Zwiń kolumnę kart",
  "5f38871b": "i {n} więcej",
- "7f2c2a34": "Przenieś"
+ "7f2c2a34": "Przenieś",
+ "92e29218": "Konwertuj",
+ "6c01d13e": "Konwertowanie:",
+ "7b446c9a": "Nie udało się przekonwertować plików: {n}. Pierwszy: {name}: {why}"
 }

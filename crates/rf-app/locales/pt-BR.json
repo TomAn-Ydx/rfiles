@@ -1496,5 +1496,8 @@
  "22ee0d28": "Abrir a coluna de guias",
  "2be481a3": "Recolher a coluna de guias",
  "5f38871b": "e mais {n}",
- "7f2c2a34": "Mover"
+ "7f2c2a34": "Mover",
+ "92e29218": "Converter",
+ "6c01d13e": "Convertendo:",
+ "7b446c9a": "Não foi possível converter {n} arquivo(s). O primeiro: {name}: {why}"
 }

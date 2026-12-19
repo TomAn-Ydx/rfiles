@@ -1496,5 +1496,8 @@
  "22ee0d28": "Otvoriť stĺpec kariet",
  "2be481a3": "Zbaliť stĺpec kariet",
  "5f38871b": "a ešte {n}",
- "7f2c2a34": "Presunúť"
+ "7f2c2a34": "Presunúť",
+ "92e29218": "Previesť",
+ "6c01d13e": "Prevádza sa:",
+ "7b446c9a": "{n} súbor(y) sa nepodarilo previesť. Prvý: {name}: {why}"
 }

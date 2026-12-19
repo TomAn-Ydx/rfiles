@@ -1522,5 +1522,8 @@
  "9c11aafc": "Hedef klasör",
  "80ca8c14": "{items} geri alınamayacak şekilde silinsin mi?",
  "c93d8e17": "Tab ile sekmeler, kenar çubuğu ve paneller arasında dolaş",
- "2ee0349d": "Tab ve Shift+Tab sırayla sekme çubuğuna (Sol/Sağ sekme seçer, Enter getirir), kenar çubuğuna (klasör ağacı ya da yerler; oklar gezinir, Enter açar), sol ve sağ panele geçer. Odaklanan yer bir çerçeveyle gösterilir."
+ "2ee0349d": "Tab ve Shift+Tab sırayla sekme çubuğuna (Sol/Sağ sekme seçer, Enter getirir), kenar çubuğuna (klasör ağacı ya da yerler; oklar gezinir, Enter açar), sol ve sağ panele geçer. Odaklanan yer bir çerçeveyle gösterilir.",
+ "92e29218": "Dönüştür",
+ "6c01d13e": "Dönüştürülüyor:",
+ "7b446c9a": "{n} dosya dönüştürülemedi. İlki: {name}: {why}"
 }
