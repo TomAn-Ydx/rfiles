@@ -30,7 +30,9 @@ pub fn default_transfer(sources: &[PathBuf], dest_dir: &Path, ctrl: bool, shift:
     }
 }
 
-fn same_device(a: &Path, b: &Path) -> bool {
+/// Whether `a` and `b` live on the same file system (the same device): a move within it is a
+/// rename, across devices it is a copy.
+pub fn same_device(a: &Path, b: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     match (std::fs::symlink_metadata(a), std::fs::metadata(b)) {
         (Ok(x), Ok(y)) => x.dev() == y.dev(),

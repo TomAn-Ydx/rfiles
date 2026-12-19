@@ -28,6 +28,7 @@ pub enum Page {
     Appearance,
     Layout,
     Files,
+    DragDrop,
     Actions,
     Tags,
     Look,
@@ -36,11 +37,12 @@ pub enum Page {
     About,
 }
 
-const PAGES: [(Page, L, &str); 10] = [
+const PAGES: [(Page, L, &str); 11] = [
     (Page::General, L::Settings, "General"),
     (Page::Appearance, L::Palette, "Appearance"),
     (Page::Layout, L::LayoutGrid, "Layout"),
     (Page::Files, L::Folder, "Files and folders"),
+    (Page::DragDrop, L::Move, "Drag and drop"),
     (Page::Actions, L::Keyboard, "Actions"),
     (Page::Tags, L::Tag, "Tags"),
     (Page::Look, L::Eye, "DirectLook"),
@@ -230,6 +232,7 @@ fn build_page(page: Page, p: &Palette, s: &Settings, window: &mut Window, cx: &m
         Page::Appearance => appearance(p, s, cx),
         Page::Layout => layout(p, s, cx),
         Page::Files => files(p, s, cx),
+        Page::DragDrop => drag_drop(p, s, cx),
         Page::Actions => actions(p, cx),
         Page::Tags => tags(p, cx),
         Page::Look => look(p, s, cx),
@@ -1813,6 +1816,68 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 .collect()
         },
         cx,
+    ));
+    v
+}
+
+/// Settings → Drag and drop: what a drop does, the modifier keys, and the right-button drag.
+fn drag_drop(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<AnyElement> {
+    use crate::settings::DndAction;
+    let label = |a: DndAction| match a {
+        DndAction::Copy => t!("Copy"),
+        DndAction::Move => t!("Move"),
+        DndAction::Link => t!("Create link"),
+        DndAction::Ask => t!("Ask what to do"),
+        DndAction::Off => t!("Off"),
+    };
+    let opts = |actions: &[DndAction]| actions.iter().map(|&a| (a, label(a).to_string())).collect::<Vec<_>>();
+
+    let mut v = vec![section(p, t!("Plain drag"))];
+    v.push(card(
+        p,
+        L::HardDrive,
+        t!("Same drive"),
+        Some(t!("A drop within the same drive")),
+        dropdown("dnd-same", p, s.dnd_same_drive, opts(&[DndAction::Move, DndAction::Copy, DndAction::Ask]), |s, v| s.dnd_same_drive = v),
+    ));
+    v.push(card(
+        p,
+        L::HardDrive,
+        t!("Another drive"),
+        Some(t!("A drop to a different drive")),
+        dropdown("dnd-other", p, s.dnd_other_drive, opts(&[DndAction::Copy, DndAction::Move, DndAction::Ask]), |s, v| s.dnd_other_drive = v),
+    ));
+
+    v.push(section(p, t!("Modifier keys")));
+    v.push(card(
+        p,
+        L::Keyboard,
+        t!("Ctrl + drag"),
+        Some(t!("Ctrl and Shift together create a link")),
+        dropdown("dnd-ctrl", p, s.dnd_ctrl, opts(&[DndAction::Copy, DndAction::Move, DndAction::Link, DndAction::Ask, DndAction::Off]), |s, v| s.dnd_ctrl = v),
+    ));
+    v.push(card(
+        p,
+        L::Keyboard,
+        t!("Shift + drag"),
+        None,
+        dropdown("dnd-shift", p, s.dnd_shift, opts(&[DndAction::Move, DndAction::Copy, DndAction::Link, DndAction::Ask, DndAction::Off]), |s, v| s.dnd_shift = v),
+    ));
+    v.push(card(
+        p,
+        L::Keyboard,
+        t!("Alt + drag"),
+        None,
+        dropdown("dnd-alt", p, s.dnd_alt, opts(&[DndAction::Link, DndAction::Copy, DndAction::Move, DndAction::Ask, DndAction::Off]), |s, v| s.dnd_alt = v),
+    ));
+
+    v.push(section(p, t!("Right-button drag")));
+    v.push(card(
+        p,
+        L::MouseRight,
+        t!("Drop menu on release"),
+        Some(t!("Drag with the right button and release over a folder: Copy here, Move here, Create link or Cancel")),
+        sw("dnd-right", p, s.dnd_right_drag, |s, v| s.dnd_right_drag = v),
     ));
     v
 }

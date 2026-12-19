@@ -679,59 +679,34 @@ impl FolderView {
     /// Makes links to each group's targets in its folder, through the Status Center (errors
     /// show there); what was made lands on the undo stack and is selected.
     fn make_links(&mut self, jobs: Vec<(PathBuf, Vec<PathBuf>)>, cx: &mut Context<Self>) {
-        let jobs: Vec<_> = jobs.into_iter().filter(|(d, t)| !t.is_empty() && crate::archive_view::split(d).is_none()).collect();
-        let n: usize = jobs.iter().map(|(_, t)| t.len()).sum();
-        if n == 0 {
-            return;
-        }
-        let made = std::sync::Arc::new(parking_lot::Mutex::new(Vec::<(PathBuf, PathBuf)>::new()));
-        let m2 = made.clone();
-        let suffix = t!("link");
         let me = cx.entity().downgrade();
-        crate::status_center::start_with(
-            cx,
-            format!("{} {}", t!("Creating links:"), crate::i18n::items(n)),
-            move |_| {
-                for (dir, targets) in &jobs {
-                    let (pairs, err) = fileops::create_links(targets, dir, suffix);
-                    m2.lock().extend(pairs);
-                    if let Some(e) = err {
-                        return Err(e.into());
-                    }
+        crate::ops::links_op(cx, jobs, move |pairs, cx| {
+            let names: Vec<String> = pairs.iter().filter_map(|(_, l)| l.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
+            let here: Vec<PathBuf> = pairs.iter().filter_map(|(_, l)| l.parent().map(PathBuf::from)).collect();
+            let _ = me.update(cx, |v, cx| {
+                if v.current_dir().is_some_and(|d| here.contains(&d)) {
+                    v.select_when_listed(names, cx);
                 }
-                Ok(true)
-            },
-            Some(Box::new(move |_, cx| {
-                let pairs = std::mem::take(&mut *made.lock());
-                if pairs.is_empty() {
-                    return;
-                }
-                let names: Vec<String> = pairs.iter().filter_map(|(_, l)| l.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
-                let here: Vec<PathBuf> = pairs.iter().filter_map(|(_, l)| l.parent().map(PathBuf::from)).collect();
-                crate::undo::push(crate::undo::UndoOp::Linked { pairs });
-                let _ = me.update(cx, |v, cx| {
-                    if v.current_dir().is_some_and(|d| here.contains(&d)) {
-                        v.select_when_listed(names, cx);
-                    }
-                });
-            })),
-        );
+            });
+        });
     }
 
     /// Files dropped onto `dest` (a folder row or the current folder background).
-    pub fn drop_into(&mut self, dest: PathBuf, paths: &ExternalPaths, cx: &mut Context<Self>) {
+    pub fn drop_into(&mut self, dest: PathBuf, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
         let sources: Vec<PathBuf> = crate::file_drag::take(paths);
         if sources.is_empty() || rf_linux::dnd::is_invalid_drop(&sources, &dest) {
             return;
         }
-        let (ctrl, shift) = (crate::sys::ctrl_down(), crate::sys::shift_down());
-        // Ctrl+Shift: links (as Dolphin, Nautilus and Thunar do)
-        if ctrl && shift {
+        let act = {
+            let s = cx.global::<crate::settings::Settings>();
+            crate::file_drag::action(&sources, &dest, crate::file_drag::Mods::held(), s)
+        };
+        // a link lands in this folder and is selected here, like "Create link" in the menu
+        if act == Some(crate::file_drag::Action::Link) {
             self.make_links(vec![(dest, sources)], cx);
             return;
         }
-        let kind = rf_linux::dnd::default_transfer(&sources, &dest, ctrl, shift);
-        crate::status_center::transfer(cx, kind, sources, dest);
+        crate::file_drag::perform(cx, sources, dest, act, window);
     }
 
     pub fn pin(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
@@ -915,4 +890,40 @@ pub fn rename_keys(cx: &mut App) {
         cx.stop_propagation();
     })
     .detach();
+}
+
+/// Creates a symbolic link to each target in its folder, through the Status Center (errors show
+/// there); what was made lands on the undo stack. `after` runs on the UI thread with the pairs
+/// (target, link) that were made — e.g. to select them.
+pub fn links_op(cx: &mut App, jobs: Vec<(PathBuf, Vec<PathBuf>)>, after: impl FnOnce(Vec<(PathBuf, PathBuf)>, &mut App) + 'static) {
+    let jobs: Vec<_> = jobs.into_iter().filter(|(d, t)| !t.is_empty() && crate::archive_view::split(d).is_none()).collect();
+    let n: usize = jobs.iter().map(|(_, t)| t.len()).sum();
+    if n == 0 {
+        return;
+    }
+    let made = std::sync::Arc::new(parking_lot::Mutex::new(Vec::<(PathBuf, PathBuf)>::new()));
+    let m2 = made.clone();
+    let suffix = t!("link");
+    crate::status_center::start_with(
+        cx,
+        format!("{} {}", t!("Creating links:"), crate::i18n::items(n)),
+        move |_| {
+            for (dir, targets) in &jobs {
+                let (pairs, err) = fileops::create_links(targets, dir, suffix);
+                m2.lock().extend(pairs);
+                if let Some(e) = err {
+                    return Err(e.into());
+                }
+            }
+            Ok(true)
+        },
+        Some(Box::new(move |_, cx| {
+            let pairs = std::mem::take(&mut *made.lock());
+            if pairs.is_empty() {
+                return;
+            }
+            crate::undo::push(crate::undo::UndoOp::Linked { pairs: pairs.clone() });
+            after(pairs, cx);
+        })),
+    );
 }

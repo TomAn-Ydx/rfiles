@@ -200,6 +200,41 @@ pub enum ClickPref {
     Always,
 }
 
+/// What a drop does (Settings → Drag and drop): copy, move, a symbolic link, ask with the
+/// drop menu, or (for the modifier keys only) leave the drop alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum DndAction {
+    #[default]
+    Copy,
+    Move,
+    /// A symbolic link (as Dolphin's and Nautilus' Ctrl+Shift).
+    Link,
+    /// Ask: the drop menu (Copy here / Move here / Create link / Cancel).
+    Ask,
+    /// Only for the modifier keys: this modifier changes nothing.
+    Off,
+}
+
+fn dnd_same_drive() -> DndAction {
+    DndAction::Move
+}
+fn dnd_other_drive() -> DndAction {
+    DndAction::Copy
+}
+fn dnd_copy() -> DndAction {
+    DndAction::Copy
+}
+fn dnd_move() -> DndAction {
+    DndAction::Move
+}
+fn dnd_link() -> DndAction {
+    DndAction::Link
+}
+fn dnd_right() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum IdePref {
@@ -549,6 +584,24 @@ pub struct Settings {
     /// Folders left out of the name index (searching inside them walks the disk).
     pub index_excluded: Vec<String>,
 
+    // ---- Drag and drop (Settings → Drag and drop)
+    /// A plain drop within the same drive.
+    #[serde(default = "dnd_same_drive")]
+    pub dnd_same_drive: DndAction,
+    /// A plain drop to another drive.
+    #[serde(default = "dnd_other_drive")]
+    pub dnd_other_drive: DndAction,
+    /// What Ctrl + drag does (and, with Shift, a link — see `file_drag::action`).
+    #[serde(default = "dnd_copy")]
+    pub dnd_ctrl: DndAction,
+    #[serde(default = "dnd_move")]
+    pub dnd_shift: DndAction,
+    #[serde(default = "dnd_link")]
+    pub dnd_alt: DndAction,
+    /// Right-button drag: the drop menu on release (Settings → Drag and drop).
+    #[serde(default = "dnd_right")]
+    pub dnd_right_drag: bool,
+
     // ---- Developer tools
     pub ide_button: IdePref,
     /// Editor to open folders with ("code" when empty and VS Code is installed).
@@ -667,6 +720,12 @@ impl Default for Settings {
             open_after_extract: false,
             name_index: true,
             index_excluded: Vec::new(),
+            dnd_same_drive: DndAction::Move,
+            dnd_other_drive: DndAction::Copy,
+            dnd_ctrl: DndAction::Copy,
+            dnd_shift: DndAction::Move,
+            dnd_alt: DndAction::Link,
+            dnd_right_drag: true,
             ide_button: IdePref::GitRepos,
             ide_path: String::new(),
             show_flatten: false,

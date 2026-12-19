@@ -5856,5 +5856,85 @@
   "id": "a6442658",
   "en": "Calculating",
   "new": true
+ },
+ {
+  "id": "7f2c2a34",
+  "en": "Move",
+  "new": true
+ },
+ {
+  "id": "d25eb0c2",
+  "en": "Ask what to do",
+  "new": true
+ },
+ {
+  "id": "995514e3",
+  "en": "Plain drag",
+  "new": true
+ },
+ {
+  "id": "74734673",
+  "en": "Same drive",
+  "new": true
+ },
+ {
+  "id": "d0f51cdf",
+  "en": "A drop within the same drive",
+  "new": true
+ },
+ {
+  "id": "6082e464",
+  "en": "Another drive",
+  "new": true
+ },
+ {
+  "id": "aea54f84",
+  "en": "A drop to a different drive",
+  "new": true
+ },
+ {
+  "id": "80738634",
+  "en": "Modifier keys",
+  "new": true
+ },
+ {
+  "id": "1400b74d",
+  "en": "Ctrl + drag",
+  "new": true
+ },
+ {
+  "id": "8a767a84",
+  "en": "Ctrl and Shift together create a link",
+  "new": true
+ },
+ {
+  "id": "71f79a18",
+  "en": "Shift + drag",
+  "new": true
+ },
+ {
+  "id": "25da8205",
+  "en": "Alt + drag",
+  "new": true
+ },
+ {
+  "id": "880671b6",
+  "en": "Right-button drag",
+  "new": true
+ },
+ {
+  "id": "cb919e59",
+  "en": "Drop menu on release",
+  "new": true
+ },
+ {
+  "id": "be4a022c",
+  "en": "Drag with the right button and release over a folder: Copy here, Move here, Create link or Cancel",
+  "new": true
+ },
+ {
+  "id": "0f8483bb",
+  "en": "Drag and drop",
+  "new": true
  }
 ]

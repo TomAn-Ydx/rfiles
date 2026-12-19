@@ -6,13 +6,16 @@ pub fn cursor_pos() -> (i32, i32) {
     (0, 0)
 }
 
-/// Shift / Ctrl as last seen by a window (Linux has no global key state to ask; the
-/// workspace reports every change and every mouse move). Bit 0 Shift, bit 1 Ctrl.
+/// Shift / Ctrl / Alt as last seen by a window (Linux has no global key state to ask; the
+/// workspace reports every change and every mouse move). Bit 0 Shift, bit 1 Ctrl, bit 2 Alt.
 static MODIFIERS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 /// Records the modifier keys a window event carried (no-op on Windows, which asks the OS).
 pub fn note_modifiers(m: gpui_kit::Modifiers) {
-    MODIFIERS.store(u8::from(m.shift) | u8::from(m.control) << 1, std::sync::atomic::Ordering::Relaxed);
+    MODIFIERS.store(
+        u8::from(m.shift) | u8::from(m.control) << 1 | u8::from(m.alt) << 2,
+        std::sync::atomic::Ordering::Relaxed,
+    );
 }
 
 /// Whether Shift is held right now.
@@ -23,6 +26,11 @@ pub fn shift_down() -> bool {
 /// Whether Ctrl is held right now.
 pub fn ctrl_down() -> bool {
     MODIFIERS.load(std::sync::atomic::Ordering::Relaxed) & 2 != 0
+}
+
+/// Whether Alt is held right now.
+pub fn alt_down() -> bool {
+    MODIFIERS.load(std::sync::atomic::Ordering::Relaxed) & 4 != 0
 }
 
 /// The system double-click time in ms (GTK's default, 400, on Linux).

@@ -1203,6 +1203,10 @@ impl FolderView {
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| this.on_row_right_down(vi, window, cx)),
+                    )
+                    .on_mouse_up(
+                        MouseButton::Right,
+                        cx.listener(move |this, _: &MouseUpEvent, window, cx| this.on_row_right_up(vi, window, cx)),
                     );
             let row = self.draggable(row, ei, Look::Row { icon_px: px(16.) }, cx);
             out.push(row.into_any_element());
@@ -2464,6 +2468,14 @@ impl FolderView {
             GridStyle::List => 32,
         }
     }
+    /// The picture's size in a grid tile (the drag ghost is shaped by it too).
+    fn grid_visual_px(&self) -> Pixels {
+        match self.grid_style {
+            GridStyle::Tiles => px(self.grid_thumb_px() as f32 * 0.75),
+            GridStyle::Cards => px(60.),
+            GridStyle::List => px(20.),
+        }
+    }
 
     pub fn row_h(&self) -> Pixels {
         px(ROW_SIZES[(self.row_size as usize).min(ROW_SIZES.len() - 1)])
@@ -2636,11 +2648,7 @@ impl FolderView {
         let cols = self.grid_cols.max(1);
         let (tile_w, row_h, thumb_px) = (self.grid_tile_w(), self.grid_row_h(), self.grid_thumb_px());
         let style = self.grid_style;
-        let visual_px = match style {
-            GridStyle::Tiles => px(thumb_px as f32 * 0.75),
-            GridStyle::Cards => px(60.),
-            GridStyle::List => px(20.),
-        };
+        let visual_px = self.grid_visual_px();
         let show_ext = cx.global::<crate::settings::Settings>().show_extensions;
         let mut out = Vec::with_capacity(range.len());
         let units = self.grid_grouped().then(|| self.grid_units_now());
@@ -2850,11 +2858,20 @@ impl FolderView {
                 MouseButton::Right,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| this.on_row_right_down(vi, window, cx)),
             )
+            .on_mouse_up(
+                MouseButton::Right,
+                cx.listener(move |this, _: &MouseUpEvent, window, cx| this.on_row_right_up(vi, window, cx)),
+            )
             .when(e.is_dir(), |d| {
-                d.drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(drop_bg).border_1().border_color(drop_border))
-                    .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
+                let dest = self.path_of(ei);
+                d.drag_over::<ExternalPaths>(move |s, _, _, _| {
+                    // the ghost's badge follows the folder under the pointer
+                    crate::file_drag::hover(dest.clone());
+                    s.bg(drop_bg).border_1().border_color(drop_border)
+                })
+                    .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| {
                         if let Some(dest) = this.drop_target_row(ei) {
-                            this.drop_into(dest, paths, cx);
+                            this.drop_into(dest, paths, window, cx);
                         }
                     }))
             });
@@ -3342,10 +3359,20 @@ impl FolderView {
                 .upgrade()
                 .map(|v| v.update(cx, |v, cx2| v.drag_ghost(ei, count, look.clone(), cx2)))
                 .unwrap_or_else(|| Ghost::plain(count, look.clone()));
-            crate::file_drag::begin(anchor, items);
-            cx.new(|_| ghost)
+            let ghost = cx.new(|_| ghost);
+            crate::file_drag::begin(anchor, items, Some(ghost.clone()));
+            ghost
         })
         .external_drag_payload::<ExternalPaths>(|p, _, _| crate::file_drag::payload(p))
+    }
+
+    /// How the drag ghost is shaped right now: a grid tile of this view, or a compact row.
+    fn current_look(&self) -> Look {
+        if self.view_mode == ViewMode::Grid {
+            Look::Tile { style: self.grid_style, tile_w: self.grid_tile_w(), visual_px: self.grid_visual_px(), thumb_px: self.grid_thumb_px() }
+        } else {
+            Look::Row { icon_px: px(16.) }
+        }
     }
 
     /// The ghost for dragging the item at `ei`: its picture and name, in the folder view's
@@ -3504,12 +3531,41 @@ impl FolderView {
     fn on_row_right_down(&mut self, vi: usize, window: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
         window.focus(&self.focus, cx);
-        if let Some(&ei) = self.visible.get(vi) {
-            if !self.selected.contains(&ei) {
-                self.select_only(vi);
-            }
+        let ei = self.visible.get(vi).copied();
+        if let Some(ei) = ei
+            && !self.selected.contains(&ei)
+        {
+            self.select_only(vi);
         }
         cx.notify();
+        // Settings → Drag and drop: the right button can drag files; the menu waits for the
+        // release, so a press that moves starts a drag instead
+        let right_drag = cx.global::<crate::settings::Settings>().dnd_right_drag;
+        if right_drag
+            && let Some(ei) = ei
+        {
+            let sources = self.selection_paths();
+            if !sources.is_empty() {
+                let ghost = self.drag_ghost(ei, sources.len(), self.current_look(), cx);
+                crate::file_drag::right_begin(sources, cx.new(|_| ghost), window.mouse_position());
+                return;
+            }
+        }
+        self.show_context_menu(false, window, cx);
+    }
+
+    /// The right button was released over the row: with files under the button it asks what to
+    /// do with them (a drag), otherwise this is the item's right-click menu. A press this view
+    /// didn't start (Settings → Drag and drop off, or a right-click elsewhere) is left alone.
+    fn on_row_right_up(&mut self, vi: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if !crate::file_drag::right_present() {
+            return;
+        }
+        let dest = self.visible.get(vi).and_then(|&ei| self.drop_target_row(ei));
+        if crate::file_drag::right_release(dest.as_deref(), window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         self.show_context_menu(false, window, cx);
     }
 
@@ -4405,11 +4461,20 @@ impl FolderView {
                     MouseButton::Right,
                     cx.listener(move |this, _: &MouseDownEvent, window, cx| this.on_row_right_down(vi, window, cx)),
                 )
+                .on_mouse_up(
+                    MouseButton::Right,
+                    cx.listener(move |this, _: &MouseUpEvent, window, cx| this.on_row_right_up(vi, window, cx)),
+                )
                 .when(e.is_dir(), |d| {
-                    d.drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(drop_bg).border_1().border_color(drop_border))
-                        .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
+                    let dest = self.path_of(ei);
+                    d.drag_over::<ExternalPaths>(move |s, _, _, _| {
+                        // the ghost's badge follows the folder under the pointer
+                        crate::file_drag::hover(dest.clone());
+                        s.bg(drop_bg).border_1().border_color(drop_border)
+                    })
+                        .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| {
                             if let Some(dest) = this.drop_target_row(ei) {
-                                this.drop_into(dest, paths, cx);
+                                this.drop_into(dest, paths, window, cx);
                             }
                         }))
                 })
@@ -4814,17 +4879,24 @@ impl FolderView {
                     .children(self.render_marquee(p))
                     .on_drag_move::<ExternalPaths>(cx.listener(|this, ev: &DragMoveEvent<ExternalPaths>, window, cx| {
                         // every listener hears every move: only over the list
-                        let speed = if ev.bounds.contains(&ev.event.position) {
+                        let over = ev.bounds.contains(&ev.event.position);
+                        let speed = if over {
                             drag_edge_speed(f32::from(ev.event.position.y - ev.bounds.top()), f32::from(ev.bounds.size.height))
                         } else {
                             0.
                         };
                         this.drag_near_edge(speed, window, cx);
+                        // the ghost's badge: a folder row sets the folder while the list is painted,
+                        // so only leave the list without one
+                        if !over {
+                            crate::file_drag::hover(None);
+                        }
+                        crate::file_drag::refresh(cx);
                     }))
-                    .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                    .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                         this.drag_edge = None;
                         if let Some(dir) = this.current_dir() {
-                            this.drop_into(dir, paths, cx);
+                            this.drop_into(dir, paths, window, cx);
                         }
                     }))
                     .child(body)
