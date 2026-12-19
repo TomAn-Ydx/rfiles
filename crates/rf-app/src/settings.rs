@@ -485,6 +485,10 @@ pub struct Settings {
     /// Closing the last window keeps rfiles in the notification area (Files' "leave app
     /// running in the background"): the next window opens instantly.
     pub run_in_background: bool,
+    /// A second launch starts its own window instead of joining the running instance
+    /// (Settings → General). Off: later launches open their folder as a tab in the
+    /// running window — one rfiles at a time.
+    pub multi_instance: bool,
     /// Status bar: how long the folder took to list (developer info).
     pub show_perf_info: bool,
     /// A notification when a long operation finishes while rfiles is not in front.
@@ -676,6 +680,7 @@ impl Default for Settings {
             pinned: None,
             folder_aliases: Default::default(),
             run_in_background: false,
+            multi_instance: false,
             show_perf_info: false,
             notify_long_ops: true,
             auto_update: true,
@@ -970,6 +975,20 @@ impl Settings {
     }
 }
 
+/// Whether a second launch may start its own window instead of being handed to the running
+/// one (Settings → General → "Allow multiple instances"). Read straight from the file: the
+/// launch path needs the answer before the app (and its settings global) exists. Missing,
+/// unreadable or invalid = off, the same as every other setting falling back to its default.
+pub fn multi_instance_enabled() -> bool {
+    let Some(p) = path() else { return false };
+    let Ok(text) = rf_core::read_config(&p) else { return false };
+    // only this one key is wanted: a plain table read, no full (side-effecting) load
+    text.parse::<toml::Table>()
+        .ok()
+        .and_then(|t| t.get("multi_instance").and_then(toml::Value::as_bool))
+        .unwrap_or(false)
+}
+
 /// Keeps gpui-component widgets (inputs, menus) in the same light/dark mode as our palette.
 pub fn apply_component_theme(cx: &mut App) {
     use gpui_kit::component::theme::{Theme, ThemeMode};
@@ -1081,6 +1100,27 @@ mod tests {
         let partial: Settings = toml::from_str("theme = \"dark\"").unwrap();
         assert_eq!(partial.theme, ThemePref::Dark);
         assert!(partial.restore_session);
+    }
+
+    #[test]
+    fn multi_instance_round_trips() {
+        // off until chosen: a file without the key keeps the old one-instance behaviour
+        let partial: Settings = toml::from_str("theme = \"dark\"").unwrap();
+        assert!(!partial.multi_instance);
+        // on: survives a round trip
+        let s = Settings { multi_instance: true, ..Default::default() };
+        let t = toml::to_string_pretty(&s).unwrap();
+        let back: Settings = toml::from_str(&t).unwrap();
+        assert!(back.multi_instance);
+        // the app's own lenient parser accepts the key…
+        assert!(Settings::parse_lenient("multi_instance = true\n").unwrap().multi_instance);
+        // …and a value it cannot read falls back to the default, like every other setting
+        assert!(!Settings::parse_lenient("multi_instance = \"yes\"\n").unwrap().multi_instance);
+        // the pre-app reader (settings::multi_instance_enabled) sees what the file says
+        let table: toml::Table = "multi_instance = true\n".parse().unwrap();
+        assert_eq!(table.get("multi_instance").and_then(toml::Value::as_bool), Some(true));
+        let table: toml::Table = "multi_instance = \"yes\"\n".parse().unwrap();
+        assert_eq!(table.get("multi_instance").and_then(toml::Value::as_bool), None);
     }
 }
 

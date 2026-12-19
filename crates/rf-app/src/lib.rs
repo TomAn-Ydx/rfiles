@@ -338,9 +338,19 @@ pub fn main() {
         _ => String::new(),
     };
     // RFILES_MULTI_INSTANCE=1 skips forwarding (automated tests run several copies).
-    let multi = std::env::var_os("RFILES_MULTI_INSTANCE").is_some() || chooser;
-    let _instance = if multi {
+    // The setting is the user's own switch for the same behaviour: with it on, a
+    // launch starts its own instance with its own window instead of joining the
+    // running one — the remembered session and placement belong to whichever
+    // instance closes last. The quick search is the exception: it toggles the
+    // running instance's window, so it still goes there when one answers.
+    let env_multi = std::env::var_os("RFILES_MULTI_INSTANCE").is_some() || chooser;
+    let own_window = !env_multi && settings::multi_instance_enabled() && !quick_search;
+    let _instance = if env_multi {
         None
+    } else if own_window {
+        // Its own window either way; take the socket when no instance is running,
+        // so the quick search and DirectLook still have somewhere to go.
+        rf_linux::single_instance::bind_if_free()
     } else {
         match rf_linux::single_instance::acquire(&message) {
             rf_linux::single_instance::Role::Forwarded => return,
@@ -348,7 +358,7 @@ pub fn main() {
         }
     };
     let (ipc_tx, ipc_rx) = futures::channel::mpsc::unbounded::<String>();
-    if !multi {
+    if !env_multi && _instance.is_some() {
         rf_linux::single_instance::serve(move |m| {
             let _ = ipc_tx.unbounded_send(m);
         });
@@ -418,7 +428,7 @@ pub fn main() {
             status_center::offer_resume(cx);
         }
         // DirectLook ayrı süreç: önceden başlatılır ki ilk Boşluk beklemesin (testlerde değil)
-        if cx.global::<settings::Settings>().directlook_enabled && std::env::var_os("RFILES_MULTI_INSTANCE").is_none() {
+        if cx.global::<settings::Settings>().directlook_enabled && !env_multi {
             look::ipc::send(look::ipc::Msg::Wake, true);
         }
         // Second launches arrive here and go to whichever window is still open.

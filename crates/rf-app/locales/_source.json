@@ -5966,5 +5966,15 @@
   "id": "cf93764a",
   "en": "End",
   "new": true
+ },
+ {
+  "id": "29b3f106",
+  "en": "Allow multiple instances",
+  "new": true
+ },
+ {
+  "id": "bf0ead4f",
+  "en": "Each launch opens its own window instead of joining the running one",
+  "new": true
  }
 ]

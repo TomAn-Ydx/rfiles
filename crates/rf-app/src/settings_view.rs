@@ -988,6 +988,13 @@ fn general(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<
         },
         cx,
     ));
+    v.push(card(
+        p,
+        L::AppWindow,
+        t!("Allow multiple instances"),
+        Some(t!("Each launch opens its own window instead of joining the running one")),
+        sw("multi-instance", p, s.multi_instance, |s, v| s.multi_instance = v),
+    ));
     v.push(card(p, L::SquarePlus, t!("Always switch to the newly opened tab"), None, sw("focus-tab", p, s.focus_new_tab, |s, v| s.focus_new_tab = v)));
 
     v.push(section(p, t!("Dual pane")));

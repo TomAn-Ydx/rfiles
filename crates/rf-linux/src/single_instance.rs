@@ -72,6 +72,33 @@ pub fn acquire_app(app: &str, message: &str) -> Role {
     }
 }
 
+/// Takes the rfiles socket only when no instance is running: `Some(guard)` to keep
+/// (and `serve` on), `None` when one already holds it. For launches that open their
+/// own window anyway (the multi-instance setting) but should still leave a target
+/// for the quick search and DirectLook when they are the only rfiles up.
+pub fn bind_if_free() -> Option<InstanceGuard> {
+    let path = socket_for("rfiles");
+    // A connection that succeeds means an instance is running and serving: leave it
+    // alone — and send it nothing, an empty message would open a Home tab there.
+    if UnixStream::connect(&path).is_ok() {
+        return None;
+    }
+    // nobody answered: a socket file left by a crash is stale
+    let _ = std::fs::remove_file(&path);
+    match UnixListener::bind(&path) {
+        Ok(l) => {
+            BOUND.lock().unwrap().push(("rfiles".to_string(), l));
+            Some(InstanceGuard(Some(path)))
+        }
+        // taken between the probe and the bind: run without the socket, like a
+        // failed acquire (which still returns a Primary, minus the guard's path)
+        Err(e) => {
+            log::warn!("single instance socket {}: {e}", path.display());
+            None
+        }
+    }
+}
+
 /// Sends `message` to the running instance of `app` (false if none answers).
 pub fn send_to(app: &str, message: &str) -> bool {
     send(&socket_for(app), message)
