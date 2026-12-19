@@ -1508,5 +1508,17 @@
  "eeaa4268": "Daraltılmış sekme sütunu",
  "f7dc8a42": "Soldaki sekme sütunu ince bir simge şeridi olur; üstündeki düğmeyle yeniden açılır.",
  "22ee0d28": "Sekme sütununu aç",
- "2be481a3": "Sekme sütununu daralt"
+ "2be481a3": "Sekme sütununu daralt",
+ "e3ff3191": "Total Commander tuşları (F5 kopyala, F6 taşı, F7 yeni klasör, Insert işaretle)",
+ "a9b0b499": "Dosya listesinde F5 ve F6 seçimi diğer panele kopyalar ve taşır (tek panelde bir klasör sorarlar), F7 yeni klasör açar, Insert imleçteki öğeyi işaretleyip bir alta geçer. Yenileme Ctrl+R ile yapılır; paneller arasında Tab ya da komut paletiyle geçilir.",
+ "a8e2f79c": "Total Commander tuşları önce sorsun (F5, F6, F8)",
+ "dd738609": "F5 kopyalamadan, F6 taşımadan ve F8 silmeden önce öğelerin listesini gösteren bir soru açılır; kopyalama ve taşımada hedef klasör düzenlenebilir. Tamam (Enter) yapar, İptal (Esc) yapmaz. Total Commander tuşları açıkken çalışır.",
+ "d4f3adbe": "Klasöre kopyala",
+ "5f38871b": "ve {n} öğe daha",
+ "d68f0d67": "{items} şuraya kopyalansın:",
+ "7f2c2a34": "Taşıma",
+ "8cf6d2b7": "{items} şuraya taşınsın:",
+ "c5ed8549": "Hedef klasörü yazın.",
+ "9c11aafc": "Hedef klasör",
+ "80ca8c14": "{items} geri alınamayacak şekilde silinsin mi?"
 }

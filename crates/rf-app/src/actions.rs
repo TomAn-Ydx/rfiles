@@ -57,6 +57,11 @@ gpui_kit::actions!(
         ToggleDualPane,
         /// The two panes' folders compared: what one lacks, what is newer, what differs (Shift+F2, as in Total Commander).
         ComparePanes,
+        TcCopy,
+        TcMove,
+        TcNewFolder,
+        TcMark,
+        TcDelete,
         /// The files of the same name, size and time in the two compared panes read and compared byte by byte.
         CompareContents,
         /// The active pane of a compared tab selects what is worth copying to the other one (missing there, newer, or not the same).

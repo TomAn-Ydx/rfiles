@@ -6079,5 +6079,68 @@
  {
   "id": "2be481a3",
   "en": "Collapse the tabs column"
+ },
+ {
+  "id": "e3ff3191",
+  "en": "Total Commander keys (F5 copy, F6 move, F7 new folder, Insert marks)",
+  "new": true
+ },
+ {
+  "id": "a9b0b499",
+  "en": "In the file list F5 and F6 copy and move the selection to the other pane (with one pane they ask for a folder), F7 makes a new folder, Insert marks the item under the cursor and moves down. Refresh with Ctrl+R; switch panes with Tab or the command palette.",
+  "new": true
+ },
+ {
+  "id": "a8e2f79c",
+  "en": "Total Commander keys ask first (F5, F6, F8)",
+  "new": true
+ },
+ {
+  "id": "dd738609",
+  "en": "Before F5 copies, F6 moves or F8 deletes, a question lists the items; for a copy or a move the target folder can be edited. OK (Enter) does it, Cancel (Esc) does not. Works while the Total Commander keys are on.",
+  "new": true
+ },
+ {
+  "id": "d4f3adbe",
+  "en": "Copy to a folder",
+  "new": true
+ },
+ {
+  "id": "5f38871b",
+  "en": "and {n} more"
+ },
+ {
+  "id": "d68f0d67",
+  "en": "Copy {items} to:",
+  "new": true
+ },
+ {
+  "id": "7f2c2a34",
+  "en": "Move"
+ },
+ {
+  "id": "8cf6d2b7",
+  "en": "Move {items} to:",
+  "new": true
+ },
+ {
+  "id": "c5ed8549",
+  "en": "Type the target folder.",
+  "new": true
+ },
+ {
+  "id": "9c11aafc",
+  "en": "Target folder",
+  "new": true
+ },
+ {
+  "id": "80ca8c14",
+  "en": "Delete {items} for good? This cannot be undone.",
+  "new": true
+ },
+ {
+  "id": "8d67a8f3",
+  "en": "Move {items} to the Trash?",
+  "new": true
  }
 ]

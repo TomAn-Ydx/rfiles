@@ -2021,6 +2021,53 @@ impl Workspace {
             )
     }
 
+    /// The pane in front shows a folder or search results (not Home, the Trash or Settings, whose items are no files to copy, move
+    /// or make a folder in).
+    fn tc_folder_shown(&self, cx: &App) -> bool {
+        matches!(self.active_tab().read(cx).location(), Location::Path(_) | Location::Search { .. })
+    }
+
+    /// F5 / F6 of Total Commander's keys: the selection (or the item under the cursor) copied or moved into the other pane of a
+    /// split tab; in a tab with one pane they ask for a folder, as Total Commander asks.
+    fn tc_transfer(&mut self, kind: rf_linux::fileops::Transfer, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.tc_folder_shown(cx) {
+            return;
+        }
+        let view = self.active_tab().clone();
+        let paths = view.read(cx).selection_paths();
+        if paths.is_empty() {
+            return;
+        }
+        if self.tabs[self.active].right.is_some() {
+            // Settings → `tc_confirm_ops`: the question first, with the other pane's folder in its box
+            if cx.global::<crate::settings::Settings>().tc_confirm_ops {
+                let target = self.other_pane(&view).and_then(|o| match o.read(cx).location() {
+                    Location::Path(p) if rf_linux::network::server_root(p).is_none() => Some(p.to_string_lossy().into_owned()),
+                    _ => None,
+                });
+                if let Some(target) = target {
+                    crate::tc_confirm::show_transfer(kind, paths, target, window, cx);
+                }
+                return;
+            }
+            view.update(cx, |_, cx| cx.emit(FolderEvent::ToOtherPane(kind, paths)));
+            return;
+        }
+        // (one pane: a plain folder only, not an archive's inside or a server's list of shares)
+        let dir = match view.read(cx).location() {
+            Location::Path(p) => p.clone(),
+            _ => return,
+        };
+        if crate::archive_view::is_browsable_path(&dir) || rf_linux::network::server_root(&dir).is_some() {
+            return;
+        }
+        if kind == rf_linux::fileops::Transfer::Copy {
+            crate::status_center::copy_pick(cx, paths);
+        } else {
+            crate::status_center::move_pick(cx, paths);
+        }
+    }
+
     /// The tabs stand in the column at the left (`vertical_tabs`): not in the small compact window.
     fn vertical_tabs_shown(&self, cx: &App) -> bool {
         cx.global::<crate::settings::Settings>().vertical_tabs && self.compact.is_none()
@@ -4691,6 +4738,21 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ToggleCommandPalette, window, cx| this.toggle_palette(window, cx)))
             .on_action(cx.listener(|this, _: &GoSettings, window, cx| this.navigate(Location::Settings, window, cx)))
             .on_action(cx.listener(|this, _: &GoRecycleBin, window, cx| this.navigate(Location::RecycleBin, window, cx)))
+            // Settings → "tc_keys": F5, F6, F7 and Insert of Total Commander (`ops::tc_keys` sends them only while the list has the
+            // keyboard)
+            .on_action(cx.listener(|this, _: &TcCopy, window, cx| this.tc_transfer(rf_linux::fileops::Transfer::Copy, window, cx)))
+            .on_action(cx.listener(|this, _: &TcMove, window, cx| this.tc_transfer(rf_linux::fileops::Transfer::Move, window, cx)))
+            .on_action(cx.listener(|this, _: &TcNewFolder, _, cx| {
+                if this.tc_folder_shown(cx) {
+                    this.active_tab().clone().update(cx, |v, cx| v.create_new(true, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &TcMark, _, cx| this.active_tab().clone().update(cx, |v, cx| v.mark_and_step(cx))))
+            .on_action(cx.listener(|this, _: &TcDelete, window, cx| {
+                if this.tc_folder_shown(cx) {
+                    this.active_tab().clone().update(cx, |v, cx| v.delete_selected(false, window, cx));
+                }
+            }))
             .on_action(cx.listener(|this, _: &SwitchPane, window, cx| {
                 let r = !this.tabs[this.active].right_active;
                 this.set_active_pane(r, cx);

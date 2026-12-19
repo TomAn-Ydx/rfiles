@@ -506,6 +506,13 @@ pub struct Settings {
     pub confirm_delete: DeletePref,
     pub warn_extension_change: bool,
     pub select_on_hover: bool,
+    /// Total Commander's keys in the file list: F5 copies and F6 moves the selection to the other pane, F7 makes a folder, Insert
+    /// marks the item under the keyboard and steps on, Space marks, * marks all, F3 previews. Off: F5 refreshes and F6 switches
+    /// panes, as before.
+    pub tc_keys: bool,
+    /// With `tc_keys`: F5, F6 and F8 (Delete) first show Total Commander's question: the items, and for a copy or a move the target
+    /// folder in a box that can be edited. Off: they act at once, as before.
+    pub tc_confirm_ops: bool,
     /// Files dragged over a folder and held there for a moment open that folder (a list row, a sidebar place, a folder of the
     /// address bar), as in Finder, so the drop can go deeper (`spring_load`).
     pub spring_folders: bool,
@@ -648,6 +655,8 @@ impl Default for Settings {
             confirm_delete: DeletePref::PermanentOnly,
             warn_extension_change: true,
             select_on_hover: false,
+            tc_keys: false,
+            tc_confirm_ops: false,
             spring_folders: false,
             double_click_up: true,
             parent_row: false,
@@ -1012,6 +1021,18 @@ pub fn app_dir() -> Option<std::path::PathBuf> {
 #[cfg(test)]
 mod lenient_tests {
     use super::Settings;
+
+    /// Total Commander's keys change what F5 and F6 do: off until the user turns them on, and kept once on.
+    #[test]
+    fn tc_keys_default_off_and_round_trip() {
+        assert!(!Settings::default().tc_keys);
+        assert!(!Settings::parse_lenient("theme = \"dark\"\n").unwrap().tc_keys);
+        let custom = Settings { tc_keys: true, ..Default::default() };
+        assert!(Settings::parse_lenient(&toml::to_string_pretty(&custom).unwrap()).unwrap().tc_keys);
+        assert!(!Settings::default().tc_confirm_ops);
+        let custom = Settings { tc_confirm_ops: true, ..Default::default() };
+        assert!(Settings::parse_lenient(&toml::to_string_pretty(&custom).unwrap()).unwrap().tc_confirm_ops);
+    }
 
     #[test]
     fn vertical_tabs_default_off_and_round_trip() {

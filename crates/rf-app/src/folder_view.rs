@@ -712,6 +712,9 @@ pub struct FolderView {
     _watch: Option<rf_linux::watch::DirWatch>,
     _watch_task: Option<Task<()>>,
     pub renaming: Option<(u32, Entity<gpui_kit::component::input::InputState>)>,
+    /// Settings → `tc_keys` is on (set at every paint): with no item marked, the commands act on the item under the cursor, as in
+    /// Total Commander, and the arrow keys move the cursor and leave the marks alone.
+    pub(crate) tc_on: bool,
     recycle: Option<Entity<crate::recycle_view::RecycleView>>,
     /// The disk usage page of this tab (kept while the tab stays on that folder).
     disk_usage: Option<Entity<crate::disk_usage::DiskUsageView>>,
@@ -897,6 +900,7 @@ impl FolderView {
             _watch: None,
             _watch_task: None,
             renaming: None,
+            tc_on: false,
             _rename_sub: None,
             tree: tree::Tree::default(),
             drag_origin: None,
@@ -2865,12 +2869,13 @@ impl FolderView {
         cx.notify();
     }
 
-    fn move_cursor(&mut self, delta: isize, extend: bool, cx: &mut Context<Self>) {
+    /// Where a step of `delta` from the keyboard cursor lands (`None`: an empty list).
+    fn cursor_step(&mut self, delta: isize) -> Option<usize> {
         if self.visible.is_empty() {
-            return;
+            return None;
         }
         let last = self.visible.len() as isize - 1;
-        let next = match self.cursor {
+        Some(match self.cursor {
             None => {
                 if delta >= 0 {
                     0
@@ -2882,7 +2887,21 @@ impl FolderView {
             // across group headers)
             Some(c) if self.grid_grouped() && self.grid_cols > 1 && delta.unsigned_abs() == self.grid_cols => self.grid_vertical(c, delta > 0) as isize,
             Some(c) => (c as isize + delta).clamp(0, last),
-        } as usize;
+        } as usize)
+    }
+
+    /// Scrolls the list so the item `vi` is in view.
+    fn reveal_item(&mut self, vi: usize) {
+        if self.list_rows > 0 {
+            self.reveal_list_column(vi);
+        } else {
+            let row = if self.view_mode == ViewMode::Grid { self.grid_line_of(vi) } else { self.list_row(vi) };
+            self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        }
+    }
+
+    fn move_cursor(&mut self, delta: isize, extend: bool, cx: &mut Context<Self>) {
+        let Some(next) = self.cursor_step(delta) else { return };
         if extend {
             let anchor = self.anchor.unwrap_or(next);
             self.anchor = Some(anchor);
@@ -2890,13 +2909,78 @@ impl FolderView {
         } else {
             self.select_only(next);
         }
-        if self.list_rows > 0 {
-            self.reveal_list_column(next);
-        } else {
-            let row = if self.view_mode == ViewMode::Grid { self.grid_line_of(next) } else { self.list_row(next) };
-            self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
-        }
+        self.reveal_item(next);
         cx.notify();
+    }
+
+    /// Moves the keyboard cursor without touching the marks (Total Commander's keys).
+    fn move_focus(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let Some(next) = self.cursor_step(delta) else { return };
+        self.cursor = Some(next);
+        self.anchor = Some(next);
+        self.reveal_item(next);
+        cx.notify();
+    }
+
+    /// A move of the keyboard by an arrow, Page or Home / End key. In Total Commander's keys (Settings → `tc_keys`) it moves the
+    /// cursor only and the marks stay (they are what Insert, Space and * made); otherwise the selection follows the keyboard.
+    fn key_move(&mut self, delta: isize, cx: &mut Context<Self>) {
+        if self.tc_on && self.view_mode != ViewMode::Columns {
+            self.move_focus(delta, cx);
+        } else {
+            self.move_cursor(delta, false, cx);
+        }
+    }
+
+    /// Space in Total Commander's keys: the item under the cursor is marked, or unmarked, and the cursor stays (a list just opened:
+    /// the first item). False when the key is not ours: a rename, an empty list.
+    pub(crate) fn tc_space(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.renaming.is_some() {
+            return false;
+        }
+        let Some(vi) = space_target(self.cursor, self.visible.len()) else { return false };
+        toggle_mark(&mut self.selected, self.visible[vi]);
+        self.cursor = Some(vi);
+        self.anchor = Some(vi);
+        self.reveal_item(vi);
+        cx.notify();
+        true
+    }
+
+    /// * in Total Commander's keys: every item marked when one is not, else every mark taken off. The cursor stays where it is.
+    pub(crate) fn tc_mark_all(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.renaming.is_some() || self.visible.is_empty() {
+            return false;
+        }
+        toggle_all(&self.visible, &mut self.selected);
+        cx.notify();
+        true
+    }
+
+    /// Insert in Total Commander's keys: the item under the keyboard cursor is marked, or unmarked, and the others stay as they
+    /// are; then the cursor goes to the next item ([`insert_step`]).
+    pub(crate) fn mark_and_step(&mut self, cx: &mut Context<Self>) {
+        if self.renaming.is_some() {
+            return;
+        }
+        let Some((mark, next)) = insert_step(self.cursor, self.visible.len()) else { return };
+        if let Some(&ei) = mark.and_then(|vi| self.visible.get(vi)) {
+            toggle_mark(&mut self.selected, ei);
+        }
+        self.cursor = Some(next);
+        self.anchor = Some(next);
+        self.reveal_item(next);
+        cx.notify();
+    }
+
+    /// Items a command acts on: the marked ones, else (Total Commander's keys) the one under the cursor. Entry numbers, in order.
+    fn acted_on(&self) -> Vec<u32> {
+        let mut v: Vec<u32> = self.selected.iter().copied().collect();
+        if v.is_empty() && self.tc_on {
+            v.extend(self.cursor.and_then(|c| self.visible.get(c)).copied());
+        }
+        v.sort_unstable();
+        v
     }
 
     fn grid_tile_w(&self) -> Pixels {
@@ -3308,7 +3392,8 @@ impl FolderView {
             .rounded(theme::RADIUS)
             // tiles: quiet fill + a thin accent outline (a pill would read as a crop)
             .when(selected, |d| d.bg(p.selection).border_1().border_color(p.selection_border))
-            .when(!selected, |d| d.border_1().border_color(transparent_black()))
+            // (Total Commander's keys: the cursor on an unmarked tile has an outline of its own)
+            .when(!selected, |d| d.border_1().border_color(if self.tc_on && self.cursor == Some(vi) { p.selection_border } else { transparent_black() }))
             .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
             .on_mouse_down(
                 MouseButton::Left,
@@ -3650,8 +3735,36 @@ impl FolderView {
             return;
         }
         let now = Instant::now();
+        // Settings → "tc_keys", Total Commander's keys: Space marks or unmarks the item under the cursor (it stays), * marks all or
+        // none, F3 is the preview (Space's otherwise). The list has the keyboard here, so a text box never gets these; a name being
+        // typed ahead keeps its Space.
+        let tc_list = self.tc_on && !matches!(self.location(), Location::Home | Location::Settings);
+        if tc_list && !m.control && !m.alt && !m.platform {
+            let typing = !self.typeahead.0.is_empty() && now.duration_since(self.typeahead.1) <= std::time::Duration::from_millis(900);
+            let star = ev.keystroke.key_char.as_deref() == Some("*");
+            let space = ev.keystroke.key == "space" && !m.shift;
+            let f3 = ev.keystroke.key == "f3" && !m.shift;
+            if !typing && (star || space || f3) {
+                // (holding the key repeats it: one action per press)
+                let done = ev.is_held
+                    || if star {
+                        self.tc_mark_all(cx)
+                    } else if space {
+                        self.tc_space(cx)
+                    } else if self.cursor_entry().is_some() || QUICK_LOOK_OPEN.load(Ordering::Relaxed) {
+                        cx.emit(FolderEvent::QuickLook);
+                        true
+                    } else {
+                        false
+                    };
+                if done {
+                    cx.stop_propagation();
+                    return;
+                }
+            }
+        }
         // Space: Quick Look — unless a type-ahead name is being typed ("my file")
-        if ev.keystroke.key == "space" && !m.shift {
+        if ev.keystroke.key == "space" && !m.shift && !tc_list {
             let typing = !self.typeahead.0.is_empty() && now.duration_since(self.typeahead.1) <= std::time::Duration::from_millis(900);
             if !typing {
                 // holding Space repeats the key: one toggle per press
@@ -3708,9 +3821,7 @@ impl FolderView {
     }
 
     pub fn selection_paths(&self) -> Vec<PathBuf> {
-        let mut v: Vec<u32> = self.selected.iter().copied().collect();
-        v.sort_unstable();
-        v.into_iter().filter_map(|i| self.path_of(i)).collect()
+        self.acted_on().into_iter().filter_map(|i| self.path_of(i)).collect()
     }
 
     /// The selected items with whether each is a folder, in list order.
@@ -3721,9 +3832,7 @@ impl FolderView {
     }
 
     pub fn selection_with_kind(&self) -> Vec<(PathBuf, bool)> {
-        let mut v: Vec<u32> = self.selected.iter().copied().collect();
-        v.sort_unstable();
-        v.into_iter().filter_map(|i| Some((self.path_of(i)?, self.entries.get(i as usize)?.is_dir()))).collect()
+        self.acted_on().into_iter().filter_map(|i| Some((self.path_of(i)?, self.entries.get(i as usize)?.is_dir()))).collect()
     }
 
     pub fn item_count(&self) -> usize {
@@ -3919,6 +4028,8 @@ impl FolderView {
             .and_then(|c| self.visible.get(c).copied())
             .filter(|ei| self.selected.contains(ei))
             .or_else(|| (self.selected.len() == 1).then(|| *self.selected.iter().next().unwrap()))
+            // Total Commander's keys: with nothing marked, the item under the cursor is the one acted on
+            .or_else(|| self.cursor.filter(|_| self.tc_on && self.selected.is_empty()).and_then(|c| self.visible.get(c).copied()))
     }
 
     pub(crate) fn set_renaming(
@@ -4909,7 +5020,7 @@ impl FolderView {
                 .relative()
                 .when(selected, |d| d.bg(p.selection).child(theme::selection_pill(&p)))
                 .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
-                .when(is_cursor && selected && self.selected.len() > 1, |d| {
+                .when(cursor_outline(is_cursor, selected, self.selected.len(), self.tc_on), |d| {
                     d.border_1().border_color(p.selection_border)
                 })
                 .on_mouse_down(
@@ -5962,6 +6073,7 @@ pub(crate) fn open_in_background(path: PathBuf, cx: &mut App) {
 
 impl Render for FolderView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.tc_on = cx.global::<crate::settings::Settings>().tc_keys;
         if std::mem::take(&mut self.pending_rename) {
             // Create the editor now, but focus it on the next frame: a focus target that is not
             // part of the frame being drawn gets dropped by GPUI.
@@ -6022,7 +6134,7 @@ impl Render for FolderView {
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| {
                 // (from the ".." row the keyboard comes down onto the first item)
                 this.parent_focus = false;
-                this.move_cursor(this.row_step(), false, cx)
+                this.key_move(this.row_step(), cx)
             }))
             .on_action(cx.listener(|this, _: &SelectPrev, _, cx| {
                 // Settings → "parent_row": Up from the first row goes onto the ".." row, as in
@@ -6034,17 +6146,17 @@ impl Render for FolderView {
                     this.focus_parent_row(cx);
                     return;
                 }
-                this.move_cursor(-this.row_step(), false, cx)
+                this.key_move(-this.row_step(), cx)
             }))
             .on_action(cx.listener(|this, _: &ExtendNext, _, cx| this.move_cursor(this.row_step(), true, cx)))
             .on_action(cx.listener(|this, _: &ExtendPrev, _, cx| this.move_cursor(-this.row_step(), true, cx)))
             .on_action(cx.listener(|this, _: &SelectLeft, _, cx| match this.view_mode {
-                ViewMode::Grid => this.move_cursor(-this.side_step(), false, cx),
+                ViewMode::Grid => this.key_move(-this.side_step(), cx),
                 ViewMode::Columns => this.up_marking(cx),
                 ViewMode::Details => this.tree_left(cx),
             }))
             .on_action(cx.listener(|this, _: &SelectRight, _, cx| match this.view_mode {
-                ViewMode::Grid => this.move_cursor(this.side_step(), false, cx),
+                ViewMode::Grid => this.key_move(this.side_step(), cx),
                 ViewMode::Columns => {
                     if let Some(ei) = this.cursor_entry().filter(|&ei| this.entries[ei as usize].is_dir()) {
                         let dir = this.path_of(ei);
@@ -6054,10 +6166,10 @@ impl Render for FolderView {
                 }
                 ViewMode::Details => this.tree_right(cx),
             }))
-            .on_action(cx.listener(|this, _: &PageDown, _, cx| this.move_cursor(20, false, cx)))
-            .on_action(cx.listener(|this, _: &PageUp, _, cx| this.move_cursor(-20, false, cx)))
-            .on_action(cx.listener(|this, _: &SelectFirst, _, cx| this.move_cursor(isize::MIN / 2, false, cx)))
-            .on_action(cx.listener(|this, _: &SelectLast, _, cx| this.move_cursor(isize::MAX / 2, false, cx)))
+            .on_action(cx.listener(|this, _: &PageDown, _, cx| this.key_move(20, cx)))
+            .on_action(cx.listener(|this, _: &PageUp, _, cx| this.key_move(-20, cx)))
+            .on_action(cx.listener(|this, _: &SelectFirst, _, cx| this.key_move(isize::MIN / 2, cx)))
+            .on_action(cx.listener(|this, _: &SelectLast, _, cx| this.key_move(isize::MAX / 2, cx)))
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
                 this.selected = this.visible.iter().copied().collect();
                 cx.notify();
@@ -6449,4 +6561,107 @@ fn spring_target(d: Stateful<Div>, dir: Option<PathBuf>, bg: Hsla, border: Hsla,
             let inside = ev.bounds.contains(&ev.event.position);
             crate::spring_load::hover(&dir, ev, inside, window, cx, &open);
         })
+}
+
+/// What Insert does in Total Commander's keys, for a list of `len` items whose keyboard cursor is `cursor`: which item to mark or
+/// unmark and where the cursor goes, one item on (it stays on the last one). With nothing under the keyboard yet (a folder just
+/// opened) nothing is marked: the cursor comes onto the first item, where the next Insert marks it. `None` for an empty list.
+fn insert_step(cursor: Option<usize>, len: usize) -> Option<(Option<usize>, usize)> {
+    let last = len.checked_sub(1)?;
+    Some(match cursor {
+        None => (None, 0),
+        Some(c) => {
+            let here = c.min(last);
+            (Some(here), (here + 1).min(last))
+        }
+    })
+}
+
+/// The item Space marks in Total Commander's keys: the one under the cursor (a cursor left past the end by a shorter listing is the
+/// last item), the first when nothing is under the keyboard yet; `None` for an empty list.
+fn space_target(cursor: Option<usize>, len: usize) -> Option<usize> {
+    let last = len.checked_sub(1)?;
+    Some(cursor.map_or(0, |c| c.min(last)))
+}
+
+/// Marks `ei`, or takes its mark off; the other marks stay.
+fn toggle_mark(selected: &mut HashSet<u32>, ei: u32) {
+    if !selected.remove(&ei) {
+        selected.insert(ei);
+    }
+}
+
+/// * in Total Commander's keys: when any shown item is not marked, all of them are; when all are, no item is. Marks of items a
+/// filter hides are dropped with the rest.
+fn toggle_all(visible: &[u32], selected: &mut HashSet<u32>) {
+    if !visible.is_empty() && visible.iter().all(|ei| selected.contains(ei)) {
+        selected.clear();
+    } else {
+        *selected = visible.iter().copied().collect();
+    }
+}
+
+/// Whether a row has the cursor's outline: the cursor on an item of several marked; with Total Commander's keys always (the
+/// cursor and the marks are two things there).
+fn cursor_outline(is_cursor: bool, marked: bool, marks: usize, tc: bool) -> bool {
+    is_cursor && ((marked && marks > 1) || tc)
+}
+
+#[cfg(test)]
+mod tc_marks_tests {
+    use super::{cursor_outline, insert_step, space_target, toggle_all, toggle_mark};
+    use std::collections::HashSet;
+
+    #[test]
+    fn star_marks_all_then_all_off() {
+        let visible = [3u32, 5, 8];
+        let mut s: HashSet<u32> = HashSet::new();
+        toggle_all(&visible, &mut s);
+        assert_eq!(s.len(), 3, "nothing marked: all");
+        toggle_all(&visible, &mut s);
+        assert!(s.is_empty(), "all marked: none");
+        s.insert(5);
+        toggle_all(&visible, &mut s);
+        assert_eq!(s.len(), 3, "some marked: all");
+        // a mark of an item the filter hides does not count; the result is the shown ones
+        let mut s: HashSet<u32> = [3, 5, 8, 99].into_iter().collect();
+        toggle_all(&visible, &mut s);
+        assert!(s.is_empty());
+        let mut s: HashSet<u32> = HashSet::new();
+        toggle_all(&[], &mut s);
+        assert!(s.is_empty(), "an empty list stays empty");
+    }
+
+    #[test]
+    fn space_toggles_only_the_item_under_the_cursor() {
+        let mut s: HashSet<u32> = [1, 2].into_iter().collect();
+        toggle_mark(&mut s, 2);
+        assert_eq!(s, [1].into_iter().collect(), "the one is unmarked, the other stays");
+        toggle_mark(&mut s, 4);
+        assert_eq!(s.len(), 2);
+        assert_eq!(space_target(Some(2), 5), Some(2));
+        assert_eq!(space_target(None, 5), Some(0), "nothing under the keyboard: the first");
+        assert_eq!(space_target(Some(9), 3), Some(2));
+        assert_eq!(space_target(None, 0), None);
+    }
+
+    #[test]
+    fn the_cursor_has_an_outline_on_a_marked_row_only_in_total_commanders_keys() {
+        assert!(cursor_outline(true, true, 1, true), "TC: the cursor on the one marked item");
+        assert!(!cursor_outline(true, true, 1, false), "otherwise one item selected has no outline");
+        assert!(cursor_outline(true, true, 3, false), "several marked: as always");
+        assert!(cursor_outline(true, false, 0, true), "TC: the cursor on an unmarked item");
+        assert!(!cursor_outline(false, true, 3, true), "not the cursor's row");
+    }
+
+    #[test]
+    fn insert_marks_the_item_under_the_cursor_and_steps_on() {
+        assert_eq!(insert_step(Some(2), 5), Some((Some(2), 3)));
+        assert_eq!(insert_step(Some(4), 5), Some((Some(4), 4)), "the last item keeps the cursor");
+        assert_eq!(insert_step(None, 5), Some((None, 0)), "nothing under the keyboard yet: it comes onto the first item, unmarked");
+        // a cursor left past the end by a shorter listing is taken as the last item
+        assert_eq!(insert_step(Some(9), 3), Some((Some(2), 2)));
+        assert_eq!(insert_step(Some(0), 1), Some((Some(0), 0)));
+        assert_eq!(insert_step(None, 0), None, "an empty list has nothing to mark");
+    }
 }
