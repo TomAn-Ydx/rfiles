@@ -3198,6 +3198,17 @@ impl FolderView {
         (self.selected.len(), size, has_dir)
     }
 
+    /// The whole name of the one selected entry, when exactly one is selected: the status
+    /// bar shows it instead of a count.
+    pub fn single_selection_name(&self) -> Option<String> {
+        if self.selected.len() != 1 {
+            return None;
+        }
+        let &ei = self.selected.iter().next()?;
+        let e = self.entries.get(ei as usize)?;
+        Some(e.shown().to_string())
+    }
+
     /// Folders whose size was measured carry it in their entry, so sorting by Size puts them
     /// among the files by their real size. Returns whether anything changed.
     fn apply_dir_sizes(&mut self, on_disk: bool) -> bool {
