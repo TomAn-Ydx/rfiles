@@ -1433,5 +1433,7 @@
  "72ae5068": "Mappene lages i: {dir}",
  "5291675e": "Ett navn på hver linje",
  "ec1b873c": "Nye mapper",
- "ad2f9065": "Et arkiv inne i et arkiv kan ikke endres her"
+ "ad2f9065": "Et arkiv inne i et arkiv kan ikke endres her",
+ "7090c6d5": "Kolonner starter ved gjeldende mappe",
+ "8ca6fb2c": "Overordnede mapper blir værende til venstre for den; rull til venstre for å se dem."
 }

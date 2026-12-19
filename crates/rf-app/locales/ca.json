@@ -1433,5 +1433,7 @@
  "72ae5068": "Les carpetes es crearan a: {dir}",
  "5291675e": "Un nom a cada línia",
  "ec1b873c": "Carpetes noves",
- "ad2f9065": "Aquí no es pot canviar un arxiu dins d'un arxiu"
+ "ad2f9065": "Aquí no es pot canviar un arxiu dins d'un arxiu",
+ "7090c6d5": "Les columnes comencen a la carpeta actual",
+ "8ca6fb2c": "Les carpetes superiors queden a l'esquerra; desplaceu-vos a l'esquerra per veure-les."
 }

@@ -1433,5 +1433,7 @@
  "72ae5068": "Le cartelle vengono create in: {dir}",
  "5291675e": "Un nome per riga",
  "ec1b873c": "Nuove cartelle",
- "ad2f9065": "Qui non è possibile modificare un archivio contenuto in un altro archivio"
+ "ad2f9065": "Qui non è possibile modificare un archivio contenuto in un altro archivio",
+ "7090c6d5": "Le colonne iniziano dalla cartella corrente",
+ "8ca6fb2c": "Le cartelle superiori restano alla sua sinistra; scorri a sinistra per vederle."
 }

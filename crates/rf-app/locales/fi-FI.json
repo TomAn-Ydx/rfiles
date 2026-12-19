@@ -1433,5 +1433,7 @@
  "72ae5068": "Kansiot luodaan kohteeseen: {dir}",
  "5291675e": "Yksi nimi kullekin riville",
  "ec1b873c": "Uudet kansiot",
- "ad2f9065": "Arkistoa arkistossa ei voi muuttaa täällä"
+ "ad2f9065": "Arkistoa arkistossa ei voi muuttaa täällä",
+ "7090c6d5": "Sarakkeet alkavat nykyisestä kansiosta",
+ "8ca6fb2c": "Yläkansiot jäävät sen vasemmalle puolelle; vieritä vasemmalle nähdäksesi ne."
 }

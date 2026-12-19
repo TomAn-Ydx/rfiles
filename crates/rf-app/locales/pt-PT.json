@@ -1433,5 +1433,7 @@
  "72ae5068": "As pastas são criadas em: {dir}",
  "5291675e": "Um nome por linha",
  "ec1b873c": "Novas pastas",
- "ad2f9065": "Não é possível alterar aqui um arquivo dentro de outro arquivo"
+ "ad2f9065": "Não é possível alterar aqui um arquivo dentro de outro arquivo",
+ "7090c6d5": "As colunas começam na pasta atual",
+ "8ca6fb2c": "As pastas superiores ficam à esquerda dela; desloque-se para a esquerda para as ver."
 }

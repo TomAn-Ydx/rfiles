@@ -1433,5 +1433,7 @@
  "72ae5068": "Các thư mục sẽ được tạo trong: {dir}",
  "5291675e": "Mỗi dòng một tên",
  "ec1b873c": "Nhiều thư mục mới",
- "ad2f9065": "Không thể thay đổi tệp lưu trữ nằm trong một tệp lưu trữ khác tại đây"
+ "ad2f9065": "Không thể thay đổi tệp lưu trữ nằm trong một tệp lưu trữ khác tại đây",
+ "7090c6d5": "Cột bắt đầu từ thư mục hiện tại",
+ "8ca6fb2c": "Các thư mục cha nằm bên trái nó; cuộn sang trái để xem chúng."
 }

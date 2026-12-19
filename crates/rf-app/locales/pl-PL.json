@@ -1433,5 +1433,7 @@
  "72ae5068": "Foldery zostaną utworzone w: {dir}",
  "5291675e": "Jedna nazwa w każdym wierszu",
  "ec1b873c": "Nowe foldery",
- "ad2f9065": "Archiwum w archiwum nie może być tutaj zmieniane"
+ "ad2f9065": "Archiwum w archiwum nie może być tutaj zmieniane",
+ "7090c6d5": "Kolumny zaczynają się od bieżącego folderu",
+ "8ca6fb2c": "Foldery nadrzędne pozostają po jego lewej stronie; przewiń w lewo, aby je zobaczyć."
 }
