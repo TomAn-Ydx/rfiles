@@ -204,6 +204,10 @@ impl FolderView {
             let d = target_dir.clone();
             v.push(Item::action(t!("Pin to sidebar"), icon(L::Pin), act(me, move |v, _, cx| v.pin(d.clone(), cx))));
         }
+        // the sidebar's folder groups, while they are on: Add to group, Remove from group
+        if single_dir && crate::archive_view::split(&target_dir).is_none() && target_dir.parent().is_some() {
+            v.extend(crate::sidebar_groups::menu_items(&target_dir, cx));
+        }
         if single_dir && crate::archive_view::split(&target_dir).is_none() {
             let d = target_dir.clone();
             let label = match crate::aliases::name_of(&d) {

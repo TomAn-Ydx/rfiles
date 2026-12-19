@@ -1472,5 +1472,21 @@
  "03ff358f": "Két fájl összehasonlítása az előnézetben",
  "fb640aa2": "Ha két fájl van kijelölve (vagy a felosztott lap mindkét paneljén egy-egy), az előnézet felajánlja a különbségek megjelenítését",
  "fe21e060": "Mappa megnyitása, ha a húzás megáll rajta",
- "e7d7d1dd": "Ha fájlokat tart egy mappa fölé (a listában, az oldalsávon, a fában vagy a címsorban), az egy pillanat múlva megnyílik, így az ejtés mélyebbre juthat"
+ "e7d7d1dd": "Ha fájlokat tart egy mappa fölé (a listában, az oldalsávon, a fában vagy a címsorban), az egy pillanat múlva megnyílik, így az ejtés mélyebbre juthat",
+ "8d77e4a7": "Mappacsoportok",
+ "f76c5e54": "Saját nevű mappacsoportok a rögzített mappák alatt, és egy Új csoport gomb",
+ "c8cf6c71": "Írjon be egy nevet.",
+ "e0ded510": "Már van csoport ilyen névvel.",
+ "b7b3f75a": "Új csoport",
+ "1f8de81f": "Csoport neve",
+ "68981be8": "Biztos benne?",
+ "539a4916": "A csoport kikerül az oldalsávról. A benne lévő mappák nem törlődnek.",
+ "3b250031": "Csoport törlése",
+ "2c0113fa": "Új csoport…",
+ "a90d8676": "Hozzáadás a csoporthoz",
+ "28d12b38": "Eltávolítás a csoportból",
+ "a491822b": "A megnyitott mappa hozzáadása ehhez a csoporthoz",
+ "ea7d231a": "Csoportbeállítások",
+ "e6379e41": "Feljebb",
+ "2b87faa8": "Lejjebb"
 }

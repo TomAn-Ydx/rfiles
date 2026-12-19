@@ -1486,5 +1486,21 @@
  "03ff358f": "Önizlemede iki dosyayı karşılaştır",
  "fb640aa2": "İki dosya seçiliyken (ya da bölünmüş sekmenin her panelinde birer dosya) önizleme farklarını göstermeyi önerir",
  "fe21e060": "Sürüklerken üzerinde bekletilen klasör açılsın",
- "e7d7d1dd": "Dosyaları bir klasörün (listede, kenar çubuğunda, ağaçta ya da adres çubuğunda) üzerinde bir an tutunca o klasör açılır; bırakma daha derine yapılabilir"
+ "e7d7d1dd": "Dosyaları bir klasörün (listede, kenar çubuğunda, ağaçta ya da adres çubuğunda) üzerinde bir an tutunca o klasör açılır; bırakma daha derine yapılabilir",
+ "8d77e4a7": "Klasör grupları",
+ "f76c5e54": "Sabitlenenlerin altında kendi adlarınızla klasör grupları ve bir Yeni grup düğmesi",
+ "c8cf6c71": "Bir ad yazın.",
+ "e0ded510": "Bu adla bir grup var.",
+ "b7b3f75a": "Yeni grup",
+ "1f8de81f": "Grup adı",
+ "68981be8": "Emin misiniz?",
+ "539a4916": "Bu grup kenar çubuğundan kaldırılacak. İçindeki klasörler silinmez.",
+ "3b250031": "Grubu sil",
+ "2c0113fa": "Yeni grup…",
+ "a90d8676": "Gruba ekle",
+ "28d12b38": "Gruptan kaldır",
+ "a491822b": "Açık klasörü bu gruba ekle",
+ "ea7d231a": "Grup seçenekleri",
+ "e6379e41": "Yukarı taşı",
+ "2b87faa8": "Aşağı taşı"
 }

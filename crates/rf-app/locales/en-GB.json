@@ -1472,5 +1472,21 @@
  "03ff358f": "Compare two files in the preview",
  "fb640aa2": "With two files selected (or one in each pane of a split tab), the preview offers to show their differences",
  "fe21e060": "Open a folder when a drag rests on it",
- "e7d7d1dd": "Holding files over a folder (in the list, the sidebar, the tree or the address bar) for a moment opens it, so the drop can go deeper"
+ "e7d7d1dd": "Holding files over a folder (in the list, the sidebar, the tree or the address bar) for a moment opens it, so the drop can go deeper",
+ "8d77e4a7": "Folder groups",
+ "f76c5e54": "Groups of folders under names of your own, under the pinned folders, and a New group button",
+ "c8cf6c71": "Type a name.",
+ "e0ded510": "There is a group with this name already.",
+ "b7b3f75a": "New group",
+ "1f8de81f": "Group name",
+ "68981be8": "Are you sure?",
+ "539a4916": "The group leaves the sidebar. The folders in it are not deleted.",
+ "3b250031": "Delete group",
+ "2c0113fa": "New group…",
+ "a90d8676": "Add to group",
+ "28d12b38": "Remove from group",
+ "a491822b": "Add the open folder to this group",
+ "ea7d231a": "Group options",
+ "e6379e41": "Move up",
+ "2b87faa8": "Move down"
 }

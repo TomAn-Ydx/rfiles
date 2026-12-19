@@ -1472,5 +1472,21 @@
  "03ff358f": "Comparar dois arquivos na pré-visualização",
  "fb640aa2": "Com dois arquivos selecionados (ou um em cada painel de uma guia dividida), a pré-visualização oferece mostrar as diferenças entre eles",
  "fe21e060": "Abrir uma pasta quando um arrasto para sobre ela",
- "e7d7d1dd": "Manter arquivos arrastados sobre uma pasta (na lista, na barra lateral, na árvore ou na barra de endereço) por um momento a abre, para que a soltura possa ir mais fundo"
+ "e7d7d1dd": "Manter arquivos arrastados sobre uma pasta (na lista, na barra lateral, na árvore ou na barra de endereço) por um momento a abre, para que a soltura possa ir mais fundo",
+ "8d77e4a7": "Grupos de pastas",
+ "f76c5e54": "Grupos de pastas com nomes próprios, abaixo das pastas fixadas, e um botão Novo grupo",
+ "c8cf6c71": "Digite um nome.",
+ "e0ded510": "Já existe um grupo com este nome.",
+ "b7b3f75a": "Novo grupo",
+ "1f8de81f": "Nome do grupo",
+ "68981be8": "Tem certeza?",
+ "539a4916": "O grupo sai da barra lateral. As pastas dele não são excluídas.",
+ "3b250031": "Excluir grupo",
+ "2c0113fa": "Novo grupo…",
+ "a90d8676": "Adicionar ao grupo",
+ "28d12b38": "Remover do grupo",
+ "a491822b": "Adicionar a pasta aberta a este grupo",
+ "ea7d231a": "Opções do grupo",
+ "e6379e41": "Mover para cima",
+ "2b87faa8": "Mover para baixo"
 }

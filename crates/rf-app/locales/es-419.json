@@ -1472,5 +1472,21 @@
  "03ff358f": "Comparar dos archivos en la vista previa",
  "fb640aa2": "Con dos archivos seleccionados (o uno en cada panel de una pestaña dividida), la vista previa ofrece mostrar sus diferencias",
  "fe21e060": "Abrir una carpeta cuando un arrastre se detiene sobre ella",
- "e7d7d1dd": "Mantener archivos arrastrados sobre una carpeta (en la lista, la barra lateral, el árbol o la barra de direcciones) un momento la abre, para que el arrastre pueda llegar más adentro"
+ "e7d7d1dd": "Mantener archivos arrastrados sobre una carpeta (en la lista, la barra lateral, el árbol o la barra de direcciones) un momento la abre, para que el arrastre pueda llegar más adentro",
+ "8d77e4a7": "Grupos de carpetas",
+ "f76c5e54": "Grupos de carpetas con nombres propios, debajo de las carpetas fijadas, y un botón para crear un grupo nuevo",
+ "c8cf6c71": "Escriba un nombre.",
+ "e0ded510": "Ya existe un grupo con este nombre.",
+ "b7b3f75a": "Grupo nuevo",
+ "1f8de81f": "Nombre del grupo",
+ "68981be8": "¿Está seguro?",
+ "539a4916": "El grupo sale de la barra lateral. Las carpetas que contiene no se eliminan.",
+ "3b250031": "Eliminar grupo",
+ "2c0113fa": "Grupo nuevo…",
+ "a90d8676": "Agregar al grupo",
+ "28d12b38": "Quitar del grupo",
+ "a491822b": "Agregar la carpeta abierta a este grupo",
+ "ea7d231a": "Opciones del grupo",
+ "e6379e41": "Subir",
+ "2b87faa8": "Bajar"
 }

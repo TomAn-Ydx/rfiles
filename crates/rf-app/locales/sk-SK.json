@@ -1472,5 +1472,21 @@
  "03ff358f": "Porovnať dva súbory v náhľade",
  "fb640aa2": "Ak sú vybraté dva súbory (alebo jeden v každej table rozdeleného panela), náhľad ponúkne zobrazenie ich rozdielov",
  "fe21e060": "Otvoriť priečinok, keď sa nad ním zastaví presúvanie",
- "e7d7d1dd": "Podržanie súborov nad priečinkom (v zozname, bočnom paneli, strome alebo v paneli adresy) na chvíľu ho otvorí, aby sa dalo pustiť hlbšie"
+ "e7d7d1dd": "Podržanie súborov nad priečinkom (v zozname, bočnom paneli, strome alebo v paneli adresy) na chvíľu ho otvorí, aby sa dalo pustiť hlbšie",
+ "8d77e4a7": "Skupiny priečinkov",
+ "f76c5e54": "Skupiny priečinkov pod vlastnými názvami, pod pripnutými priečinkami, a tlačidlo Nová skupina",
+ "c8cf6c71": "Zadajte názov.",
+ "e0ded510": "Skupina s týmto názvom už existuje.",
+ "b7b3f75a": "Nová skupina",
+ "1f8de81f": "Názov skupiny",
+ "68981be8": "Naozaj?",
+ "539a4916": "Skupina zmizne z bočného panela. Priečinky v nej sa nevymažú.",
+ "3b250031": "Odstrániť skupinu",
+ "2c0113fa": "Nová skupina…",
+ "a90d8676": "Pridať do skupiny",
+ "28d12b38": "Odstrániť zo skupiny",
+ "a491822b": "Pridať otvorený priečinok do tejto skupiny",
+ "ea7d231a": "Možnosti skupiny",
+ "e6379e41": "Posunúť vyššie",
+ "2b87faa8": "Posunúť nižšie"
 }

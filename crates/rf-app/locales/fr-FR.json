@@ -1472,5 +1472,21 @@
  "03ff358f": "Comparer deux fichiers dans l'aperçu",
  "fb640aa2": "Lorsque deux fichiers sont sélectionnés (ou un dans chaque volet d'un onglet divisé), l'aperçu propose d'afficher leurs différences",
  "fe21e060": "Ouvrir un dossier quand un glisser s'y arrête",
- "e7d7d1dd": "Maintenir des fichiers au-dessus d'un dossier (dans la liste, le panneau latéral, l'arborescence ou la barre d'adresse) l'ouvre au bout d'un instant, pour que le dépôt puisse aller plus loin"
+ "e7d7d1dd": "Maintenir des fichiers au-dessus d'un dossier (dans la liste, le panneau latéral, l'arborescence ou la barre d'adresse) l'ouvre au bout d'un instant, pour que le dépôt puisse aller plus loin",
+ "8d77e4a7": "Groupes de dossiers",
+ "f76c5e54": "Groupes de dossiers sous des noms personnalisés, sous les dossiers épinglés, avec un bouton Nouveau groupe",
+ "c8cf6c71": "Saisissez un nom.",
+ "e0ded510": "Un groupe porte déjà ce nom.",
+ "b7b3f75a": "Nouveau groupe",
+ "1f8de81f": "Nom du groupe",
+ "68981be8": "Êtes-vous sûr ?",
+ "539a4916": "Le groupe disparaît du panneau latéral. Les dossiers qu'il contient ne sont pas supprimés.",
+ "3b250031": "Supprimer le groupe",
+ "2c0113fa": "Nouveau groupe…",
+ "a90d8676": "Ajouter au groupe",
+ "28d12b38": "Retirer du groupe",
+ "a491822b": "Ajouter le dossier ouvert à ce groupe",
+ "ea7d231a": "Options du groupe",
+ "e6379e41": "Monter",
+ "2b87faa8": "Descendre"
 }

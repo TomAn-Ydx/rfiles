@@ -1472,5 +1472,21 @@
  "03ff358f": "Jämför två filer i förhandsgranskningen",
  "fb640aa2": "Med två filer markerade (eller en i varje ruta i en delad flik) erbjuder förhandsgranskningen att visa skillnaderna",
  "fe21e060": "Öppna en mapp när en dragning stannar över den",
- "e7d7d1dd": "Att hålla filer över en mapp (i listan, sidofältet, trädet eller adressfältet) en stund öppnar den, så att släppet kan gå djupare"
+ "e7d7d1dd": "Att hålla filer över en mapp (i listan, sidofältet, trädet eller adressfältet) en stund öppnar den, så att släppet kan gå djupare",
+ "8d77e4a7": "Mappgrupper",
+ "f76c5e54": "Grupper av mappar med egna namn, under de fastnålade mapparna, och en knapp för Ny grupp",
+ "c8cf6c71": "Skriv ett namn.",
+ "e0ded510": "Det finns redan en grupp med det här namnet.",
+ "b7b3f75a": "Ny grupp",
+ "1f8de81f": "Gruppnamn",
+ "68981be8": "Är du säker?",
+ "539a4916": "Gruppen försvinner från sidofältet. Mapparna i den tas inte bort.",
+ "3b250031": "Ta bort grupp",
+ "2c0113fa": "Ny grupp…",
+ "a90d8676": "Lägg till i grupp",
+ "28d12b38": "Ta bort från grupp",
+ "a491822b": "Lägg till den öppna mappen i den här gruppen",
+ "ea7d231a": "Gruppalternativ",
+ "e6379e41": "Flytta upp",
+ "2b87faa8": "Flytta ned"
 }

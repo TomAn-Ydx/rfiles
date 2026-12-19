@@ -1472,5 +1472,21 @@
  "03ff358f": "Ihambing ang dalawang file sa preview",
  "fb640aa2": "Kapag dalawang file ang napili (o isa sa bawat pane ng hati-hating tab), nag-aalok ang preview na ipakita ang pagkakaiba nila",
  "fe21e060": "Magbukas ng folder kapag nakahinto rito ang drag",
- "e7d7d1dd": "Ang pagpapanatili ng mga file sa ibabaw ng folder (sa listahan, sidebar, tree o address bar) nang sandali ay bubuksan ito, para lumalim pa ang pagbagsak"
+ "e7d7d1dd": "Ang pagpapanatili ng mga file sa ibabaw ng folder (sa listahan, sidebar, tree o address bar) nang sandali ay bubuksan ito, para lumalim pa ang pagbagsak",
+ "8d77e4a7": "Mga pangkat ng folder",
+ "f76c5e54": "Mga pangkat ng folder na may sarili mong pangalan, sa ilalim ng mga naka-pin na folder, at button na Bagong pangkat",
+ "c8cf6c71": "Maglagay ng pangalan.",
+ "e0ded510": "May pangkat na na may ganitong pangalan.",
+ "b7b3f75a": "Bagong pangkat",
+ "1f8de81f": "Pangalan ng pangkat",
+ "68981be8": "Sigurado ka ba?",
+ "539a4916": "Aalis sa sidebar ang pangkat. Hindi made-delete ang mga folder dito.",
+ "3b250031": "Burahin ang pangkat",
+ "2c0113fa": "Bagong pangkat…",
+ "a90d8676": "Idagdag sa pangkat",
+ "28d12b38": "Alisin sa pangkat",
+ "a491822b": "Idagdag ang bukas na folder sa pangkat na ito",
+ "ea7d231a": "Mga opsyon ng pangkat",
+ "e6379e41": "Ilipat pataas",
+ "2b87faa8": "Ilipat pababa"
 }

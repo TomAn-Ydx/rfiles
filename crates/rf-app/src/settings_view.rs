@@ -1129,6 +1129,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     ));
     let hidden = s.sidebar_hidden.clone();
     let tree = s.sidebar_tree;
+    let groups_on = s.sidebar_groups_on;
     let recent = s.sidebar_recent;
     let pp = *p;
     v.push(expander(
@@ -1174,6 +1175,9 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 })),
                 sub(&pp, t!("Folder tree"), Some(t!("Pinned folders and drives open into their subfolders")), switch("sb-tree", &pp, tree, move |_, cx| {
                     settings::update(cx, |s| s.sidebar_tree = !tree)
+                })),
+                sub(&pp, t!("Folder groups"), Some(t!("Groups of folders under names of your own, under the pinned folders, and a New group button")), switch("sb-groups", &pp, groups_on, move |_, cx| {
+                    settings::update(cx, |s| s.sidebar_groups_on = !groups_on)
                 })),
             ]
         },

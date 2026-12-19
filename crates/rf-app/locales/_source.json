@@ -5991,5 +5991,69 @@
  {
   "id": "e7d7d1dd",
   "en": "Holding files over a folder (in the list, the sidebar, the tree or the address bar) for a moment opens it, so the drop can go deeper"
+ },
+ {
+  "id": "8d77e4a7",
+  "en": "Folder groups"
+ },
+ {
+  "id": "f76c5e54",
+  "en": "Groups of folders under names of your own, under the pinned folders, and a New group button"
+ },
+ {
+  "id": "c8cf6c71",
+  "en": "Type a name."
+ },
+ {
+  "id": "e0ded510",
+  "en": "There is a group with this name already."
+ },
+ {
+  "id": "b7b3f75a",
+  "en": "New group"
+ },
+ {
+  "id": "1f8de81f",
+  "en": "Group name"
+ },
+ {
+  "id": "68981be8",
+  "en": "Are you sure?"
+ },
+ {
+  "id": "539a4916",
+  "en": "The group leaves the sidebar. The folders in it are not deleted."
+ },
+ {
+  "id": "3b250031",
+  "en": "Delete group"
+ },
+ {
+  "id": "2c0113fa",
+  "en": "New group…"
+ },
+ {
+  "id": "a90d8676",
+  "en": "Add to group"
+ },
+ {
+  "id": "28d12b38",
+  "en": "Remove from group"
+ },
+ {
+  "id": "a491822b",
+  "en": "Add the open folder to this group"
+ },
+ {
+  "id": "ea7d231a",
+  "en": "Group options"
+ },
+ {
+  "id": "e6379e41",
+  "en": "Move up"
+ },
+ {
+  "id": "2b87faa8",
+  "en": "Move down"
  }
 ]

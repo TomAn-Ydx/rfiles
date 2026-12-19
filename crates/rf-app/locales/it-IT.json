@@ -1472,5 +1472,21 @@
  "03ff358f": "Confronta due file nell'anteprima",
  "fb640aa2": "Con due file selezionati (o uno in ciascun riquadro di una scheda divisa), l'anteprima propone di mostrarne le differenze",
  "fe21e060": "Apri una cartella quando il trascinamento si ferma su di essa",
- "e7d7d1dd": "Tenere i file sopra una cartella (nell'elenco, nella barra laterale, nell'albero o nella barra dell'indirizzo) per un momento la apre, così il rilascio può andare più in profondità"
+ "e7d7d1dd": "Tenere i file sopra una cartella (nell'elenco, nella barra laterale, nell'albero o nella barra dell'indirizzo) per un momento la apre, così il rilascio può andare più in profondità",
+ "8d77e4a7": "Gruppi di cartelle",
+ "f76c5e54": "Gruppi di cartelle con nomi a scelta, sotto le cartelle fissate, e un pulsante Nuovo gruppo",
+ "c8cf6c71": "Digita un nome.",
+ "e0ded510": "Esiste già un gruppo con questo nome.",
+ "b7b3f75a": "Nuovo gruppo",
+ "1f8de81f": "Nome del gruppo",
+ "68981be8": "Confermare?",
+ "539a4916": "Il gruppo esce dalla barra laterale. Le cartelle al suo interno non vengono eliminate.",
+ "3b250031": "Elimina gruppo",
+ "2c0113fa": "Nuovo gruppo…",
+ "a90d8676": "Aggiungi al gruppo",
+ "28d12b38": "Rimuovi dal gruppo",
+ "a491822b": "Aggiungi la cartella aperta a questo gruppo",
+ "ea7d231a": "Opzioni del gruppo",
+ "e6379e41": "Sposta su",
+ "2b87faa8": "Sposta giù"
 }

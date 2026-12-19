@@ -1472,5 +1472,21 @@
  "03ff358f": "Usporedi dvije datoteke u pregledu",
  "fb640aa2": "Kad su odabrane dvije datoteke (ili po jedna u svakom oknu podijeljene kartice), pregled nudi prikaz njihovih razlika",
  "fe21e060": "Otvori mapu kad povlačenje miruje na njoj",
- "e7d7d1dd": "Zadržavanje datoteka iznad mape (u popisu, bočnoj traci, stablu ili adresnoj traci) na trenutak je otvara, pa spuštanje može ići dublje"
+ "e7d7d1dd": "Zadržavanje datoteka iznad mape (u popisu, bočnoj traci, stablu ili adresnoj traci) na trenutak je otvara, pa spuštanje može ići dublje",
+ "8d77e4a7": "Grupe mapa",
+ "f76c5e54": "Grupe mapa pod vlastitim nazivima, ispod prikvačenih mapa, i gumb Nova grupa",
+ "c8cf6c71": "Upišite naziv.",
+ "e0ded510": "Grupa s ovim nazivom već postoji.",
+ "b7b3f75a": "Nova grupa",
+ "1f8de81f": "Naziv grupe",
+ "68981be8": "Jeste li sigurni?",
+ "539a4916": "Grupa nestaje s bočne trake. Mape u njoj nisu izbrisane.",
+ "3b250031": "Izbriši grupu",
+ "2c0113fa": "Nova grupa…",
+ "a90d8676": "Dodaj u grupu",
+ "28d12b38": "Ukloni iz grupe",
+ "a491822b": "Dodaj otvorenu mapu u ovu grupu",
+ "ea7d231a": "Mogućnosti grupe",
+ "e6379e41": "Pomakni gore",
+ "2b87faa8": "Pomakni dolje"
 }

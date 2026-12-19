@@ -18,6 +18,10 @@ use crate::preview::Preview;
 use crate::places::{self, Places};
 use crate::theme::{self, Palette};
 
+// the sidebar's folder groups under the pins (setting `sidebar_groups_on`): their headings, rows and New group button
+#[path = "sidebar_groups_view.rs"]
+mod sidebar_groups_view;
+
 /// Payload while a pinned sidebar entry is dragged (reordering).
 #[derive(Clone)]
 struct PinDrag {
@@ -2262,6 +2266,10 @@ impl Workspace {
             .hint("Alt+Enter"),
         ];
         let mut items = items;
+        // the sidebar's folder groups, while they are on: Add to group, Remove from group (after Pin to sidebar)
+        if path.parent().is_some() {
+            items.splice(5..5, crate::sidebar_groups::menu_items(&path, cx));
+        }
         if cx.global::<crate::settings::Settings>().sidebar_recent > 0 && crate::folder_history::is_listed(&path) {
             items.insert(
                 5,
@@ -3276,6 +3284,9 @@ impl Workspace {
                     .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.pin_dropped(paths, cx))),
             );
         }
+        // the user's folder groups, under the pins (`sidebar_groups_on`, off by default)
+        let (with_groups, _) = self.append_sidebar_groups(col, &cur, rail, p, cx);
+        col = with_groups;
         // The folders visited last (`sidebar_recent`, off by default), in view with the pins. Not on the rail, where
         // they all look alike.
         let recent = cx.global::<crate::settings::Settings>().sidebar_recent;

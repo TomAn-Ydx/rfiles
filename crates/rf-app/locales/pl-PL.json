@@ -1472,5 +1472,21 @@
  "03ff358f": "Porównaj dwa pliki w podglądzie",
  "fb640aa2": "Po zaznaczeniu dwóch plików (albo jednego w każdym panelu podzielonej karty) podgląd oferuje pokazanie ich różnic",
  "fe21e060": "Otwieranie folderu, gdy przeciągany element zatrzyma się nad nim",
- "e7d7d1dd": "Przytrzymanie plików nad folderem (na liście, pasku bocznym, drzewie lub pasku adresu) przez chwilę otwiera go, aby upuszczenie mogło sięgnąć głębiej"
+ "e7d7d1dd": "Przytrzymanie plików nad folderem (na liście, pasku bocznym, drzewie lub pasku adresu) przez chwilę otwiera go, aby upuszczenie mogło sięgnąć głębiej",
+ "8d77e4a7": "Grupy folderów",
+ "f76c5e54": "Grupy folderów o własnych nazwach, pod przypiętymi folderami, oraz przycisk Nowa grupa",
+ "c8cf6c71": "Wpisz nazwę.",
+ "e0ded510": "Grupa o tej nazwie już istnieje.",
+ "b7b3f75a": "Nowa grupa",
+ "1f8de81f": "Nazwa grupy",
+ "68981be8": "Czy na pewno?",
+ "539a4916": "Grupa znika z paska bocznego. Foldery w niej nie są usuwane.",
+ "3b250031": "Usuń grupę",
+ "2c0113fa": "Nowa grupa…",
+ "a90d8676": "Dodaj do grupy",
+ "28d12b38": "Usuń z grupy",
+ "a491822b": "Dodaj otwarty folder do tej grupy",
+ "ea7d231a": "Opcje grupy",
+ "e6379e41": "Przesuń w górę",
+ "2b87faa8": "Przesuń w dół"
 }

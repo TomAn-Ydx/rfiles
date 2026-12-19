@@ -1472,5 +1472,21 @@
  "03ff358f": "Porovnat dva soubory v náhledu",
  "fb640aa2": "Když jsou vybrané dva soubory (nebo jeden v každém podokně rozděleného panelu), náhled nabídne zobrazení jejich rozdílů",
  "fe21e060": "Otevřít složku, když nad ní přetahování setrvá",
- "e7d7d1dd": "Podržení souborů nad složkou (v seznamu, postranním panelu, stromu nebo na adresním řádku) ji na chvíli otevře, aby se přetažení mohlo dostat hlouběji"
+ "e7d7d1dd": "Podržení souborů nad složkou (v seznamu, postranním panelu, stromu nebo na adresním řádku) ji na chvíli otevře, aby se přetažení mohlo dostat hlouběji",
+ "8d77e4a7": "Skupiny složek",
+ "f76c5e54": "Skupiny složek pod vlastními názvy, pod připnutými složkami, a tlačítko Nová skupina",
+ "c8cf6c71": "Zadejte název.",
+ "e0ded510": "Skupina s tímto názvem již existuje.",
+ "b7b3f75a": "Nová skupina",
+ "1f8de81f": "Název skupiny",
+ "68981be8": "Opravdu?",
+ "539a4916": "Skupina zmizí z postranního panelu. Složky v ní se nesmažou.",
+ "3b250031": "Smazat skupinu",
+ "2c0113fa": "Nová skupina…",
+ "a90d8676": "Přidat do skupiny",
+ "28d12b38": "Odebrat ze skupiny",
+ "a491822b": "Přidat otevřenou složku do této skupiny",
+ "ea7d231a": "Možnosti skupiny",
+ "e6379e41": "Posunout nahoru",
+ "2b87faa8": "Posunout dolů"
 }

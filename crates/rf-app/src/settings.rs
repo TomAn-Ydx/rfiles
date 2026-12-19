@@ -325,6 +325,17 @@ pub struct SessionTabMark {
     pub name: String,
 }
 
+/// A group of folders in the sidebar (`Settings::sidebar_groups`): its name, its folders in the user's order, and whether it is folded
+/// shut with a click on its heading. Groups are told apart by their names, which are kept unique (`sidebar_groups::checked_name`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SidebarGroup {
+    pub name: String,
+    pub folders: Vec<std::path::PathBuf>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub folded: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -355,6 +366,12 @@ pub struct Settings {
     pub sidebar_folded: Vec<String>,
     /// Pinned folders and drives open into their subfolders in the sidebar.
     pub sidebar_tree: bool,
+    /// Groups of folders in the sidebar under names of the user's own, under the pinned folders, as OneCommander has them
+    /// (`crate::sidebar_groups`). Shown while `sidebar_groups_on` is; kept when it is switched off. The pins stay a list of their own.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sidebar_groups: Vec<SidebarGroup>,
+    /// The sidebar's folder groups and their New group button (Settings › Appearance › Sidebar sections; off by default).
+    pub sidebar_groups_on: bool,
     /// How many folders the sidebar's "Recent folders" section lists, the last visited ones, under the pins; 0, the
     /// default: no such section.
     pub sidebar_recent: usize,
@@ -552,6 +569,8 @@ impl Default for Settings {
             sidebar_hidden: Vec::new(),
             sidebar_folded: Vec::new(),
             sidebar_tree: false,
+            sidebar_groups: Vec::new(),
+            sidebar_groups_on: false,
             sidebar_recent: 0,
             list_columns_first: false,
             expand_folders: true,
@@ -982,6 +1001,21 @@ pub fn app_dir() -> Option<std::path::PathBuf> {
 #[cfg(test)]
 mod lenient_tests {
     use super::Settings;
+
+    #[test]
+    fn folder_groups_default_off_and_round_trip_beside_the_pins() {
+        let s = Settings::parse_lenient("pinned = ['/home/u/Work']\n").unwrap();
+        assert!(!s.sidebar_groups_on && s.sidebar_groups.is_empty(), "older settings files have no groups");
+        let groups = vec![
+            super::SidebarGroup { name: "Projects".into(), folders: vec!["/home/u/Projects/website".into(), "/home/u/Projects/app".into()], folded: false },
+            super::SidebarGroup { name: "Work".into(), folders: vec!["/home/u/Work/clients".into()], folded: true },
+        ];
+        let on = Settings { sidebar_groups_on: true, sidebar_groups: groups.clone(), pinned: s.pinned.clone(), ..Default::default() };
+        let back = Settings::parse_lenient(&toml::to_string_pretty(&on).unwrap()).unwrap();
+        assert!(back.sidebar_groups_on);
+        assert_eq!(back.sidebar_groups, groups);
+        assert_eq!(back.pinned, Some(vec![std::path::PathBuf::from("/home/u/Work")]), "the pins are a list of their own");
+    }
 
     #[test]
     fn unknown_values_fall_back_per_field() {

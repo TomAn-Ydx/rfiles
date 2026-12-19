@@ -1475,5 +1475,21 @@
  "03ff358f": "Zwei Dateien in der Vorschau vergleichen",
  "fb640aa2": "Wenn zwei Dateien ausgewählt sind (oder je eine in jedem Bereich eines geteilten Reiters), bietet die Vorschau an, ihre Unterschiede anzuzeigen",
  "fe21e060": "Ordner öffnen, wenn ein Ziehen darüber verweilt",
- "e7d7d1dd": "Dateien einen Moment über einen Ordner halten (in der Liste, der Seitenleiste, der Baumansicht oder der Adressleiste) öffnet ihn, damit das Ablegen tiefer gehen kann"
+ "e7d7d1dd": "Dateien einen Moment über einen Ordner halten (in der Liste, der Seitenleiste, der Baumansicht oder der Adressleiste) öffnet ihn, damit das Ablegen tiefer gehen kann",
+ "8d77e4a7": "Ordnergruppen",
+ "f76c5e54": "Gruppen von Ordnern unter eigenen Namen, unter den angehefteten Ordnern, sowie eine Schaltfläche „Neue Gruppe“",
+ "c8cf6c71": "Geben Sie einen Namen ein.",
+ "e0ded510": "Es gibt bereits eine Gruppe mit diesem Namen.",
+ "b7b3f75a": "Neue Gruppe",
+ "1f8de81f": "Gruppenname",
+ "68981be8": "Sind Sie sicher?",
+ "539a4916": "Die Gruppe verschwindet aus der Seitenleiste. Die Ordner darin werden nicht gelöscht.",
+ "3b250031": "Gruppe löschen",
+ "2c0113fa": "Neue Gruppe…",
+ "a90d8676": "Zur Gruppe hinzufügen",
+ "28d12b38": "Aus der Gruppe entfernen",
+ "a491822b": "Den geöffneten Ordner dieser Gruppe hinzufügen",
+ "ea7d231a": "Gruppenoptionen",
+ "e6379e41": "Nach oben",
+ "2b87faa8": "Nach unten"
 }

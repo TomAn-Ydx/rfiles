@@ -1472,5 +1472,21 @@
  "03ff358f": "Vertaa kahta tiedostoa esikatselussa",
  "fb640aa2": "Kun kaksi tiedostoa on valittu (tai yksi kummassakin ruudussa jaetussa välilehdessä), esikatselu tarjoaa niiden erojen näyttämistä",
  "fe21e060": "Avaa kansio, kun vedettävät kohteet viipyvät sen päällä",
- "e7d7d1dd": "Tiedostojen pitäminen kansion päällä hetken (luettelossa, sivupalkissa, puussa tai osoitepalkissa) avaa kansion, jotta pudotus voi mennä syvemmälle"
+ "e7d7d1dd": "Tiedostojen pitäminen kansion päällä hetken (luettelossa, sivupalkissa, puussa tai osoitepalkissa) avaa kansion, jotta pudotus voi mennä syvemmälle",
+ "8d77e4a7": "Kansioryhmät",
+ "f76c5e54": "Omilla nimillä varustettuja kansioryhmiä kiinnitettyjen kansioiden alla sekä Uusi ryhmä -painike",
+ "c8cf6c71": "Kirjoita nimi.",
+ "e0ded510": "Tämän niminen ryhmä on jo olemassa.",
+ "b7b3f75a": "Uusi ryhmä",
+ "1f8de81f": "Ryhmän nimi",
+ "68981be8": "Oletko varma?",
+ "539a4916": "Ryhmä poistuu sivupalkista. Sen kansioita ei poisteta.",
+ "3b250031": "Poista ryhmä",
+ "2c0113fa": "Uusi ryhmä…",
+ "a90d8676": "Lisää ryhmään",
+ "28d12b38": "Poista ryhmästä",
+ "a491822b": "Lisää avoin kansio tähän ryhmään",
+ "ea7d231a": "Ryhmän asetukset",
+ "e6379e41": "Siirrä ylös",
+ "2b87faa8": "Siirrä alas"
 }
