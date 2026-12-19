@@ -3985,7 +3985,11 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ToggleTerminal, window, cx| this.toggle_terminal(window, cx)))
             // Shift / Ctrl as GPUI sees them, for drops and menus (Linux; see sys::shift_down);
             // mouse moves carry them too, so a key released outside the window can't stick
-            .on_modifiers_changed(|e: &ModifiersChangedEvent, _, _| crate::sys::note_modifiers(e.modifiers))
+            .on_modifiers_changed(|e: &ModifiersChangedEvent, window, cx| {
+                crate::sys::note_modifiers(e.modifiers);
+                // the cursor's answer follows the keys even when the pointer stands still
+                crate::file_drag::refresh(window, cx);
+            })
             .on_mouse_move(|e: &MouseMoveEvent, _, _| crate::sys::note_modifiers(e.modifiers))
             .relative()
             .children(backdrop_layers)
