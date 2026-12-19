@@ -24,6 +24,7 @@ use crate::actions::*;
 
 #[path = "folder_tree.rs"]
 mod tree;
+use crate::column_header::{self, Cell as HCell, ColumnGhost, ColumnHeader, Event as HeaderEvent, Spec as HSpec};
 use crate::icons::{self, Category};
 use crate::file_drag::{Ghost, Look};
 use crate::image_cache::ImageCache;
@@ -305,16 +306,8 @@ struct Cols {
     unix: [bool; 3],
 }
 
-/// Drag payload of a details-header column edge.
-#[derive(Clone)]
-struct ColumnResize;
-struct ColumnGhost;
 /// The details list's sideways scrollbar thumb in the hand.
 struct SidewaysDrag;
-/// A details column header in the hand, to be put in another place (as Explorer moves a
-/// column by dragging its header). From rustyfiles 1.0.2.
-#[derive(Clone, Copy)]
-struct ColumnMove(ColKey);
 
 /// The details columns after Name that can be put in another order (Name stays first).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -418,7 +411,7 @@ pub(crate) fn col_moved(order: &[ColKey], from: ColKey, to: ColKey) -> Vec<ColKe
 
 /// Cells (or header cells) in the order of `order`; a column without a cell (switched off, or
 /// not shown here) is skipped.
-fn in_col_order(order: &[ColKey], mut cells: Vec<(ColKey, AnyElement)>) -> Vec<AnyElement> {
+fn in_col_order<T>(order: &[ColKey], mut cells: Vec<(ColKey, T)>) -> Vec<T> {
     let mut out = Vec::with_capacity(cells.len());
     for k in order {
         if let Some(i) = cells.iter().position(|(c, _)| c == k) {
@@ -448,12 +441,6 @@ mod col_order_tests {
         assert_eq!(col_moved(&o, ColKey::Size, ColKey::Modified), vec![ColKey::Size, ColKey::Modified, ColKey::Created, ColKey::Kind]);
         assert_eq!(col_moved(&o, ColKey::Modified, ColKey::Size), vec![ColKey::Created, ColKey::Kind, ColKey::Size, ColKey::Modified]);
         assert_eq!(col_moved(&o, ColKey::Kind, ColKey::Kind), o.to_vec(), "on itself: nothing");
-    }
-}
-
-impl Render for ColumnGhost {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
     }
 }
 
@@ -577,8 +564,9 @@ pub struct FolderView {
     grid_size: u8,
     /// Index into ROW_SIZES (Details row height), the "Size" slider in Details.
     row_size: u8,
-    /// Column resize in progress: (column, mouse x at start, width at start), live widths.
-    col_drag: Option<(usize, f32, f32)>,
+    /// The shared column header (the details view's own component): built on the first
+    /// details render, fed the column spec and the sort state ever since.
+    header: Option<Entity<ColumnHeader>>,
     /// The grouped Grid's lines and, per visible index, the line its row of tiles starts at;
     /// with what they were made for (rows, visible items, columns, slices per row).
     grid_units: std::rc::Rc<(Vec<GridUnit>, Vec<usize>)>,
@@ -762,7 +750,7 @@ impl FolderView {
             grid_cols: 1,
             grid_size: DEFAULT_GRID_SIZE,
             row_size: DEFAULT_ROW_SIZE,
-            col_drag: None,
+            header: None,
             grid_units: Default::default(),
             grid_units_for: (0, 0, 0, 0),
             list_rows: 0,
@@ -3807,160 +3795,169 @@ impl FolderView {
         self.scroll_sideways_to(to, cx);
     }
 
-    fn render_header(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_header(&mut self, _p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let w = self.col_widths(cx);
         let search = self.is_search();
-        // drag handle on a column's right edge: dragging right widens it (the sideways room
-        // shrinks); the handle belongs to the column it stands on, as in a table
         let order = col_order(&cx.global::<crate::settings::Settings>().columns.order);
-        let handle = |ix: usize, cx: &mut Context<Self>| {
-            div()
-                .id(("col-resize", ix))
-                .absolute()
-                .right(px(-4.))
-                .top_0()
-                .h_full()
-                .w(px(8.))
-                .cursor_col_resize()
-                .child(div().mx_auto().w(px(1.)).h_full().bg(p.divider))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        // a double click fits the column to what's in it, as Excel does
-                        if ev.click_count == 2 {
-                            this.col_drag = None;
-                            this.fit_column(ix, window, cx);
-                            return;
-                        }
-                        let cur = this.col_widths(cx)[ix];
-                        this.col_drag = Some((ix, f32::from(ev.position.x), cur));
-                    }),
-                )
-                .on_drag(ColumnResize, |_, _, _, cx| cx.new(|_| ColumnGhost))
-        };
         let vis = self.visible_cols(cx);
         let (show_tags, show_git, show_sync) = (vis.tags, vis.git, vis.sync);
-        // columns that don't sort: plain label + resize handle
-        let plain = |id: &'static str, label: &'static str, width: f32| {
-            h_flex()
-                .id(id)
-                .h_full()
-                .px_2()
-                .items_center()
-                .w(px(width))
-                .flex_shrink_0()
-                .overflow_hidden()
-                .text_color(p.text_secondary)
-                .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(label))
-                .relative()
+        // one cell's spec: the label, what it sorts by (None: a plain label), its width…
+        let cell = |id: &'static str, label: &'static str, key: Option<SortKey>, width: f32, right: bool, resize: bool, ix: usize| HCell {
+            id,
+            label,
+            sortable: key.is_some(),
+            active: key.is_some_and(|k| self.sort.key == k),
+            width,
+            right,
+            resize,
+            reorderable: true,
+            ix,
         };
-        let col = |id: &'static str, label: &'static str, key: SortKey, w: Pixels, right: bool, cx: &mut Context<Self>| {
-            let active = self.sort.key == key;
-            let arrow = if self.sort.dir == SortDir::Asc { L::ChevronUp } else { L::ChevronDown };
-            let mut d = h_flex()
-                .id(id)
-                .h_full()
-                .px_2()
-                .gap_1()
-                .items_center()
-                .rounded(theme::RADIUS_SM)
-                .cursor_pointer()
-                .hover(|s| s.bg(p.hover))
-                .text_color(if active { p.text } else { p.text_secondary })
-                .when(right, |d| d.justify_end())
-                .overflow_hidden()
-                .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(label))
-                .when(active, |d| d.child(Icon::new(arrow).size(px(12.)).flex_shrink_0().text_color(p.text_secondary)))
-                .on_click(cx.listener(move |this, _, _, cx| this.set_sort(key, cx)));
-            // every column stands at its saved width: they keep to the left and the leftover
-            // space stays empty on the right
-            d.w(w).flex_shrink_0()
+        let mut cells: Vec<(ColKey, HCell)> = Vec::new();
+        if show_tags {
+            cells.push((ColKey::Tags, cell("h-tags", t!("File tag"), None, w[4], false, true, 4)));
+        }
+        if show_git {
+            cells.push((ColKey::Git, cell("h-git", t!("Git status"), None, w[5], false, true, 5)));
+        }
+        if show_sync {
+            cells.push((ColKey::Sync, cell("h-sync", t!("Sync status"), None, w[6], false, true, 6)));
+        }
+        let commit = [("h-gmsg", t!("Last commit message")), ("h-gauth", t!("Commit author")), ("h-gdate", t!("Commit date")), ("h-ghash", t!("Commit hash"))];
+        for (i, (id, label)) in commit.into_iter().enumerate() {
+            if vis.commit[i] {
+                cells.push((ColKey::commit(i), cell(id, label, None, w[7 + i], false, true, 7 + i)));
+            }
+        }
+        let unix = [("h-owner", t!("Owner"), SortKey::Owner), ("h-group", t!("Group"), SortKey::Group), ("h-perms", t!("Permissions"), SortKey::Permissions)];
+        for (i, (id, label, key)) in unix.into_iter().enumerate() {
+            if vis.unix[i] {
+                cells.push((ColKey::unix(i), cell(id, label, Some(key), w[11 + i], false, true, 11 + i)));
+            }
+        }
+        if vis.modified {
+            cells.push((ColKey::Modified, cell("h-mod", t!("Date modified"), Some(SortKey::Modified), w[0], false, true, 0)));
+        }
+        if vis.created {
+            cells.push((ColKey::Created, cell("h-created", t!("Date created"), Some(SortKey::Created), w[1], false, true, 1)));
+        }
+        if vis.kind {
+            // in search the Type column shows where each hit lives
+            cells.push((
+                ColKey::Kind,
+                HCell {
+                    id: "h-type",
+                    label: if search { t!("Location") } else { t!("Type") },
+                    sortable: true,
+                    active: self.sort.key == SortKey::Type,
+                    width: f32::from(self.type_col_w(cx)),
+                    right: false,
+                    resize: !search,
+                    reorderable: true,
+                    ix: 2,
+                },
+            ));
+        }
+        if vis.size {
+            cells.push((ColKey::Size, cell("h-size", t!("Size"), Some(SortKey::Size), w[3], true, true, 3)));
+        }
+        // the header itself — the shared component — gets its spec and answers the events
+        let spec = HSpec {
+            name: HCell {
+                id: "h-name",
+                label: t!("Name"),
+                sortable: true,
+                active: self.sort.key == SortKey::Name,
+                width: w[14],
+                right: false,
+                resize: true,
+                reorderable: false,
+                ix: 14,
+            },
+            name_flex: false,
+            cells: in_col_order(&order, cells),
+            h_off: self.h_off,
+            dir: self.sort.dir,
+            menu: true,
         };
-        h_flex()
-            .h(px(30.))
-            .px(px(10.))
-            .overflow_hidden()
-            .text_xs()
-            .border_b_1()
-            .border_color(p.divider)
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(|_, _: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    let me = cx.entity().downgrade();
-                    let fit = crate::fluent_menu::Item::action(t!("Size all columns to fit"), crate::fluent_menu::MenuIcon::Lucide(L::MoveHorizontal), move |window, cx| {
-                        let _ = me.update(cx, |v, cx| v.fit_all_columns(window, cx));
-                    });
-                    crate::fluent_menu::show(crate::fluent_menu::Menu { quick: Vec::new(), items: vec![fit] }, window.mouse_position(), window, cx);
-                }),
-            )
-            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ColumnResize>, _, cx| {
-                let Some((ix, sx, sw)) = this.col_drag else { return };
-                let mut w = this.col_widths(cx);
-                // the columns after Name scroll sideways: a column may grow past the pane's
-                // edge; the Name handle stands on its right edge, so dragging right widens it
-                // every handle stands on its column's right edge: dragging right widens it
-                let dx = f32::from(e.event.position.x) - sx;
-                w[ix] = (sw + dx).clamp(70., 1000.).round();
-                this.col_live = Some(w);
-                this.schedule_col_save(cx);
+        let header = match self.header.clone() {
+            Some(h) => {
+                h.update(cx, |h, cx| h.set_spec(spec, cx));
+                h
+            }
+            None => {
+                let h = cx.new(|_| ColumnHeader::new(spec));
+                cx.subscribe_in(&h, window, Self::header_event).detach();
+                self.header = Some(h.clone());
+                h
+            }
+        };
+        header.into_any_element()
+    }
+
+    /// What the shared column header asks of the folder: sort, resize, fit, reorder, menu.
+    fn header_event(&mut self, _source: &Entity<ColumnHeader>, ev: &HeaderEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match ev {
+            HeaderEvent::Sort(ix) => {
+                let Some(key) = Self::sort_key_of(*ix) else { return };
+                self.set_sort(key, cx);
+            }
+            HeaderEvent::Resize(ix, w) => {
+                let mut widths = self.col_widths(cx);
+                widths[*ix] = *w;
+                self.col_live = Some(widths);
+                self.schedule_col_save(cx);
                 cx.notify();
-            }))
-            .child(col("h-name", t!("Name"), SortKey::Name, px(w[14]), false, cx).relative().child(handle(14, cx)))
-            // the columns after Name: clipped to what the pane shows and scrolled sideways as the
-            // rows are (Name stands still)
-            .child(div().h_full().flex().flex_shrink(1.).min_w_0().overflow_hidden().child(h_flex().h_full().flex_shrink_0().relative().left(px(-self.h_off)).children({
-                // in the order the user dragged them to: a header picked up and dropped on
-                // another takes its place
-                let mut cells: Vec<(ColKey, Stateful<Div>)> = Vec::new();
-                if show_tags {
-                    cells.push((ColKey::Tags, plain("h-tags", t!("File tag"), w[4]).child(handle(4, cx))));
-                }
-                if show_git {
-                    cells.push((ColKey::Git, plain("h-git", t!("Git status"), w[5]).child(handle(5, cx))));
-                }
-                if show_sync {
-                    cells.push((ColKey::Sync, plain("h-sync", t!("Sync status"), w[6]).child(handle(6, cx))));
-                }
-                let commit = [("h-gmsg", t!("Last commit message")), ("h-gauth", t!("Commit author")), ("h-gdate", t!("Commit date")), ("h-ghash", t!("Commit hash"))];
-                for (i, (id, label)) in commit.into_iter().enumerate() {
-                    if vis.commit[i] {
-                        cells.push((ColKey::commit(i), plain(id, label, w[7 + i]).child(handle(7 + i, cx))));
-                    }
-                }
-                let unix = [("h-owner", t!("Owner"), SortKey::Owner), ("h-group", t!("Group"), SortKey::Group), ("h-perms", t!("Permissions"), SortKey::Permissions)];
-                for (i, (id, label, key)) in unix.into_iter().enumerate() {
-                    if vis.unix[i] {
-                        cells.push((ColKey::unix(i), col(id, label, key, px(w[11 + i]), false, cx).relative().child(handle(11 + i, cx))));
-                    }
-                }
-                if vis.modified {
-                    cells.push((ColKey::Modified, col("h-mod", t!("Date modified"), SortKey::Modified, px(w[0]), false, cx).relative().child(handle(0, cx))));
-                }
-                if vis.created {
-                    cells.push((ColKey::Created, col("h-created", t!("Date created"), SortKey::Created, px(w[1]), false, cx).relative().child(handle(1, cx))));
-                }
-                if vis.kind {
-                    let c = col("h-type", if search { t!("Location") } else { t!("Type") }, SortKey::Type, self.type_col_w(cx), false, cx).relative();
-                    cells.push((ColKey::Kind, if search { c } else { c.child(handle(2, cx)) }));
-                }
-                if vis.size {
-                    cells.push((ColKey::Size, col("h-size", t!("Size"), SortKey::Size, px(w[3]), true, cx).relative().child(handle(3, cx))));
-                }
-                let (drop_bg, drop_line) = (p.hover, p.accent);
-                let cells: Vec<(ColKey, AnyElement)> = cells
-                    .into_iter()
-                    .map(|(k, c)| {
-                        let c = c
-                            .on_drag(ColumnMove(k), |_, _, _, cx| cx.new(|_| ColumnGhost))
-                            .drag_over::<ColumnMove>(move |s, _, _, _| s.bg(drop_bg).border_l_2().border_color(drop_line))
-                            .on_drop(cx.listener(move |this, m: &ColumnMove, _, cx| this.move_column(m.0, k, cx)));
-                        (k, c.into_any_element())
-                    })
-                    .collect();
-                in_col_order(&order, cells)
-            })))
+            }
+            HeaderEvent::Fit(ix) => self.fit_column(*ix, window, cx),
+            HeaderEvent::Reorder(from, to) => {
+                let (Some(a), Some(b)) = (Self::col_key_of(*from), Self::col_key_of(*to)) else { return };
+                self.move_column(a, b, cx);
+            }
+            HeaderEvent::MenuRight => {
+                let me = cx.entity().downgrade();
+                let fit = crate::fluent_menu::Item::action(t!("Size all columns to fit"), crate::fluent_menu::MenuIcon::Lucide(L::MoveHorizontal), move |window, cx| {
+                    let _ = me.update(cx, |v, cx| v.fit_all_columns(window, cx));
+                });
+                crate::fluent_menu::show(crate::fluent_menu::Menu { quick: Vec::new(), items: vec![fit] }, window.mouse_position(), window, cx);
+            }
+        }
+    }
+
+    /// The sort a details column answers to, by its width index (None: the plain columns).
+    fn sort_key_of(ix: usize) -> Option<SortKey> {
+        Some(match ix {
+            0 => SortKey::Modified,
+            1 => SortKey::Created,
+            2 => SortKey::Type,
+            3 => SortKey::Size,
+            11 => SortKey::Owner,
+            12 => SortKey::Group,
+            13 => SortKey::Permissions,
+            14 => SortKey::Name,
+            _ => return None,
+        })
+    }
+
+    /// The reorderable column, by its width index.
+    fn col_key_of(ix: usize) -> Option<ColKey> {
+        Some(match ix {
+            0 => ColKey::Modified,
+            1 => ColKey::Created,
+            2 => ColKey::Kind,
+            3 => ColKey::Size,
+            4 => ColKey::Tags,
+            5 => ColKey::Git,
+            6 => ColKey::Sync,
+            7 => ColKey::GitMessage,
+            8 => ColKey::GitAuthor,
+            9 => ColKey::GitDate,
+            10 => ColKey::GitHash,
+            11 => ColKey::Owner,
+            12 => ColKey::Group,
+            13 => ColKey::Permissions,
+            _ => return None,
+        })
     }
 
     /// The text column `ix` shows for entry `ei`, and what goes before it (a tag's dot, the
@@ -4093,18 +4090,6 @@ impl FolderView {
     /// The width column `ix` needs for its title and its widest entry, px.
     fn fit_width(&self, ix: usize, window: &mut Window, cx: &App) -> f32 {
         let rem = f32::from(window.rem_size());
-        let font = window.text_style().font();
-        let measure = |s: &str, size: f32, mono: bool| -> f32 {
-            if s.is_empty() {
-                return 0.;
-            }
-            let mut f = font.clone();
-            if mono {
-                f.family = "monospace".into();
-            }
-            let run = TextRun { len: s.len(), font: f, color: Hsla::default(), background_color: None, underline: None, strikethrough: None };
-            f32::from(window.text_system().shape_line(s.to_string().into(), px(size), &[run], None).width)
-        };
         let header = match ix {
             0 => t!("Date modified"),
             1 => t!("Date created"),
@@ -4123,16 +4108,16 @@ impl FolderView {
             _ => t!("Name"),
         };
         // the label, and the sort arrow it may carry
-        let mut widest = measure(header, rem * 0.75, false) + 16.;
+        let mut widest = column_header::text_px(window, header, rem * 0.75, false) + 16.;
         let mut seen = HashSet::new();
         for &ei in self.visible.iter().take(5000) {
             let (text, before) = self.cell_text(ix, ei, cx);
             if seen.insert(text.clone()) || before > 0. {
-                widest = widest.max(before + measure(&text, rem * 0.875, ix == 13));
+                widest = widest.max(before + column_header::text_px(window, &text, rem * 0.875, ix == 13));
             }
         }
         // the cell's padding, and a little room so the text isn't cut by a pixel
-        (widest + 16. + 6.).clamp(70., 1000.).round()
+        column_header::fit_px(widest)
     }
 
     /// A column header dropped on another: it takes that one's place, and the order is saved.
@@ -4158,7 +4143,6 @@ impl FolderView {
                     return;
                 }
                 if let Some(w) = v.col_live.take() {
-                    v.col_drag = None;
                     crate::settings::update(cx, |s| {
                         s.columns.name_width = w[14] as u16;
                         s.columns.widths = [w[0], w[1], w[2], w[3]].map(|x| x as u16);
@@ -4815,7 +4799,7 @@ impl FolderView {
         )
         .absolute()
         .size_full();
-        let header = (self.view_mode == ViewMode::Details).then(|| self.render_header(p, cx));
+        let header = (self.view_mode == ViewMode::Details).then(|| self.render_header(p, window, cx));
         v_flex()
             .size_full()
             .relative()

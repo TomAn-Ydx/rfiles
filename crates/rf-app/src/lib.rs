@@ -10,6 +10,7 @@ mod command_palette;
 mod conflict_dialog;
 mod ctx_menu;
 mod cut_marks;
+mod column_header;
 mod file_drag;
 mod drag_image;
 mod format_dialog;
