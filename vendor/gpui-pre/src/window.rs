@@ -5959,23 +5959,6 @@ impl Window {
                     })
                 }
                 FileDropEvent::Pending { position } => {
-                    // A drag that left the window and came back is restored into the
-                    // window on entry, but the native session still runs until a drop or
-                    // a cancel — and while it runs, the desktop owns the cursor and only
-                    // answers the two keys it hardcodes (Ctrl copy, Shift move). The
-                    // first motion inside the window after the drag came home ends the
-                    // session: the window owns the drag again, and its cursor and drop
-                    // rules follow the drag-and-drop settings — every modifier key
-                    // counts, whatever it is configured to mean today. An entry that is
-                    // not followed by motion (the pointer flickers over the edge and is
-                    // gone again) leaves the session running, so the drag simply stays
-                    // with the desktop, as before.
-                    let source_window = self.handle.window_id();
-                    if cx.platform_drag_restored(source_window)
-                        && self.platform_window.end_external_drag()
-                    {
-                        cx.drop_platform_drag(source_window);
-                    }
                     self.mouse_position = position;
                     PlatformInput::MouseMove(MouseMoveEvent {
                         position,
@@ -6082,30 +6065,47 @@ impl Window {
     ) {
         // Moves translated from the desktop's drag events (a drag entering, moving, or
         // dropped over the window) feed the drag; they are not the pointer moving under
-        // its own power. Letting them hand the drag over would re-start a session the
-        // window may have just taken back on purpose — and the desktop's position for
-        // them sits at the window edge, which reads as "outside". Only real pointer
-        // moves decide that the drag has left.
+        // its own power. They must not decide the hand-over in either direction: the
+        // desktop's position for them sits at the window edge (reads as "outside"), and
+        // right after a hand-over the desktop flickers them in before the pointer has
+        // really moved. Only real pointer moves decide.
         if from_file_drop {
             return;
         }
         let PlatformInput::MouseMove(mouse_move) = event else {
             return;
         };
+        let inside =
+            Bounds::new(Point::default(), self.viewport_size).contains(&mouse_move.position);
+
+        // Take the drag back: a real pointer move inside the window means the pointer
+        // physically came home (the desktop's flicker is filtered above, and while the
+        // pointer is outside no real move reaches the window at all). End the native
+        // session so the window owns the drag, the cursor and the ghost again — and the
+        // drag-and-drop settings answer every modifier key, whatever it means today.
+        if inside && cx.platform_drag_restored(self.handle.window_id()) {
+            // TEMP (drag-debug)
+            dbg_log_file("take-back: real move inside, ending the native session");
+            if self.platform_window.end_external_drag() {
+                cx.drop_platform_drag(self.handle.window_id());
+                self.refresh();
+            }
+            return;
+        }
+
         if cx.drag_button.is_none() || mouse_move.pressed_button != cx.drag_button {
             return;
         }
-        if Bounds::new(Point::default(), self.viewport_size).contains(&mouse_move.position) {
+        if inside {
             return;
         }
         if !self.platform_window.can_start_external_drag() {
             return;
         }
-        // A session is already in flight for this window — the drag is with the desktop,
-        // or just came back and the desktop still owns it until the window ends the
-        // session itself (see the `FileDropEvent::Pending` handling). Handing it over
-        // again would start a second session: the first is cancelled, and the cancel
-        // cleanup would end the drag for good.
+        // A session is already in flight for this window — the drag is with the desktop
+        // (or just flickered back and the desktop still owns it until the real pointer
+        // move above takes it back). Handing it over again would start a second session:
+        // the first is cancelled, and the cancel cleanup would end the drag for good.
         if cx.platform_drag_active() {
             // TEMP (drag-debug)
             dbg_log_file("promote: skipped, a platform drag is already active");

@@ -738,10 +738,14 @@ impl WaylandClientStatePtr {
         surface: &wl_surface::WlSurface,
         payload: &ExternalDragPayload,
     ) -> bool {
-        // TEMP (drag-debug)
-        crate::dbg_log("drag: handing the drag to the platform");
         let client = self.get_client();
         let mut state = client.borrow_mut();
+        // TEMP (drag-debug): a `true` here means a second start_drag while one session
+        // already runs — the double-promotion that once destroyed the drag.
+        crate::dbg_log(&format!(
+            "drag: handing the drag to the platform (session_already_exists={})",
+            state.external_drag.is_some()
+        ));
 
         let Some(window) = get_window(&mut state, &surface.id()) else {
             return false;
@@ -2564,6 +2568,11 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 surface_y,
                 ..
             } => {
+                // TEMP (drag-debug)
+                crate::dbg_log(&format!(
+                    "EV: ptr-enter ({surface_x},{surface_y}) ext_drag={}",
+                    state.external_drag.is_some()
+                ));
                 let position = point(px(surface_x as f32), px(surface_y as f32));
                 state.serial_tracker.update(SerialKind::MouseEnter, serial);
                 state.mouse_location = Some(position);
@@ -2602,6 +2611,11 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 }
             }
             wl_pointer::Event::Leave { .. } => {
+                // TEMP (drag-debug)
+                crate::dbg_log(&format!(
+                    "EV: ptr-leave ext_drag={}",
+                    state.external_drag.is_some()
+                ));
                 if let Some(focused_window) = state.mouse_focused_window.clone() {
                     let input = PlatformInput::MouseExited(MouseExitEvent {
                         position: state.mouse_location.unwrap(),
@@ -2623,6 +2637,15 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 surface_y,
                 ..
             } => {
+                // TEMP (drag-debug): the make-or-break question — does pointer motion
+                // arrive at all while a drag session runs, and is the window still
+                // mouse-focused (if KWin cleared focus at drag start, it is not)?
+                if state.external_drag.is_some() {
+                    crate::dbg_log(&format!(
+                        "EV: ptr-motion ({surface_x},{surface_y}) mouse_focused={}",
+                        state.mouse_focused_window.is_some()
+                    ));
+                }
                 if state.mouse_focused_window.is_none() {
                     return;
                 }
@@ -2677,6 +2700,12 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 state: WEnum::Value(button_state),
                 ..
             } => {
+                // TEMP (drag-debug)
+                crate::dbg_log(&format!(
+                    "EV: ptr-button {button:?} {:?} ext_drag={}",
+                    button_state,
+                    state.external_drag.is_some()
+                ));
                 // Record presses only. Requests referencing this serial (popup grabs,
                 // interactive moves) are declined when given a release serial.
                 if button_state == wl_pointer::ButtonState::Pressed {
@@ -3173,13 +3202,20 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                 // A leave caused by our own cancel-because-it-came-home is not a drag
                 // leaving — clean up the drag state, but don't tell the window.
                 let suppress = std::mem::replace(&mut state.suppress_next_drag_leave, false);
+                let had_window = state.drag.window.is_some();
                 let input = state.drag.handle_leave();
+                // TEMP (drag-debug)
+                crate::dbg_log(&format!(
+                    "EV: datadev-leave suppressed={suppress} had_window={had_window}"
+                ));
                 drop(state);
                 if let Some((drag_window, input)) = input.filter(|_| !suppress) {
                     drag_window.handle_input(input);
                 }
             }
             wl_data_device::Event::Drop => {
+                // TEMP (drag-debug)
+                crate::dbg_log("EV: datadev-drop");
                 let input = state.drag.handle_drop();
                 drop(state);
                 if let Some((drag_window, input)) = input {
