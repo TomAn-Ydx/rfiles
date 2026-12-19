@@ -53,6 +53,7 @@ fn commands() -> Vec<Cmd> {
         cmd!("Columns view", "Ctrl+Shift+3", L::Columns3, ViewColumns),
         cmd!("Cards view", "Ctrl+Shift+4", L::LayoutList, ViewCards),
         cmd!("List view", "Ctrl+Shift+5", L::TextAlignJustify, ViewList),
+        cmd!("Photos view", "Ctrl+Shift+6", L::Images, ViewPhotos),
         cmd!("Zoom in", "Ctrl+=", L::ZoomIn, ZoomIn),
         cmd!("Add to shelf", "Ctrl+Shift+S", L::Inbox, AddToShelf),
         cmd!("Show/hide shelf", "", L::Inbox, ToggleShelf),

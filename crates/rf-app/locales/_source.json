@@ -3240,6 +3240,10 @@
   "en": "List view"
  },
  {
+  "id": "caeb3b61",
+  "en": "Photos view"
+ },
+ {
   "id": "ffb0ff72",
   "en": "Format"
  },
@@ -6185,5 +6189,9 @@
  {
   "id": "700560f3",
   "en": "Address"
+ },
+ {
+  "id": "cde554d0",
+  "en": "Photos"
  }
 ]

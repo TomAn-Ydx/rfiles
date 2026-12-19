@@ -14,7 +14,8 @@ use crate::folder_view::{FolderView, GridStyle, ViewMode};
 use crate::t;
 use crate::theme::{self, Palette};
 
-const WIDTH: f32 = 436.;
+/// (six layout tiles of 68 px since Photos came: the five of 76 px did not leave room for a sixth)
+const WIDTH: f32 = 476.;
 const STOPS: usize = 5;
 
 pub fn open(view: WeakEntity<FolderView>, dual: bool, shelf: bool, pos: Point<Pixels>, window: &mut Window, cx: &mut App) {
@@ -50,7 +51,7 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
         let w = weak.clone();
         v_flex()
             .id(id)
-            .w(px(76.))
+            .w(px(68.))
             .h(px(68.))
             .gap_1()
             .items_center()
@@ -74,7 +75,8 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
         .child(tile("lt-list", L::TextAlignJustify, t!("List"), ViewMode::Grid, GridStyle::List))
         .child(tile("lt-cards", L::LayoutList, t!("Cards"), ViewMode::Grid, GridStyle::Cards))
         .child(tile("lt-grid", L::LayoutGrid, t!("Grid"), ViewMode::Grid, GridStyle::Tiles))
-        .child(tile("lt-cols", L::Columns3, t!("Columns"), ViewMode::Columns, GridStyle::Tiles));
+        .child(tile("lt-cols", L::Columns3, t!("Columns"), ViewMode::Columns, GridStyle::Tiles))
+        .child(tile("lt-photos", L::Images, t!("Photos"), ViewMode::Grid, GridStyle::Photos));
 
     // ---- size slider (Details row height / grid tile size)
     let enabled = size.is_some();
