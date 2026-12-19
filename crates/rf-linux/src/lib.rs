@@ -26,6 +26,7 @@ pub mod ctxmenu;
 pub mod default_fm;
 pub mod dialogs;
 pub mod diskusage;
+pub mod duplicates;
 pub mod dnd;
 pub mod drives;
 pub mod encoding;

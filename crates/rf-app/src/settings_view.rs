@@ -1579,6 +1579,19 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         Some(t!("The Size column shows folders by the space they take on disk (rounded up to whole clusters) instead of the sum of their file sizes; sorting follows it")),
         sw("folder-on-disk", p, s.folder_size_on_disk, |s, v| s.folder_size_on_disk = v),
     ));
+    v.push(card(
+        p,
+        L::Copy,
+        t!("Smallest duplicate file"),
+        Some(t!("Disk usage's Duplicates tab does not compare files smaller than this")),
+        dropdown(
+            "dupes-min",
+            p,
+            s.duplicates_min_mb,
+            std::iter::once((0, t!("Any size").to_string())).chain([1u32, 10, 100, 1024].into_iter().map(|m| (m, rf_core::format::size(m as u64 * 1024 * 1024)))).collect(),
+            |s, v| s.duplicates_min_mb = v,
+        ),
+    ));
 
     // Files' folder aliases: "@name" in the address box
     v.push(section(p, t!("Folder aliases")));

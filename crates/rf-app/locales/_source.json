@@ -6193,5 +6193,150 @@
  {
   "id": "cde554d0",
   "en": "Photos"
+ },
+ {
+  "id": "6783f996",
+  "en": "The search was stopped."
+ },
+ {
+  "id": "e631a76f",
+  "en": "One copy of each file stays: the last one can't be ticked."
+ },
+ {
+  "id": "3ffea6b1",
+  "en": "1 file changed since the search and was left alone."
+ },
+ {
+  "id": "d46f6adf",
+  "en": "{n} files changed since the search and were left alone."
+ },
+ {
+  "id": "0f663bca",
+  "en": "{items} ({size}) will be moved to the Trash. One copy of each file stays where it is.",
+  "new": true
+ },
+ {
+  "id": "790b49a5",
+  "en": "Move the copies to the Trash?",
+  "new": true
+ },
+ {
+  "id": "7d57a724",
+  "en": "Move to the Trash",
+  "new": true
+ },
+ {
+  "id": "e3862163",
+  "en": "Keep the copies in this folder"
+ },
+ {
+  "id": "5839a743",
+  "en": "Comparing sizes…"
+ },
+ {
+  "id": "e762c0da",
+  "en": "Reading the start of {n} files…"
+ },
+ {
+  "id": "43b5ba15",
+  "en": "Reading {n} files whole…"
+ },
+ {
+  "id": "65de5537",
+  "en": "Files of every size are compared (Settings › Files).",
+  "new": true
+ },
+ {
+  "id": "ca9ff05d",
+  "en": "Files under {size} are left out (Settings › Files).",
+  "new": true
+ },
+ {
+  "id": "983564f3",
+  "en": "Find files with the same content"
+ },
+ {
+  "id": "0b745a1d",
+  "en": "The files are read to compare them: on a big drive this takes a while."
+ },
+ {
+  "id": "69f1b264",
+  "en": "Find duplicates"
+ },
+ {
+  "id": "ee148dd3",
+  "en": "The copies were moved to the Trash.",
+  "new": true
+ },
+ {
+  "id": "418b9e0a",
+  "en": "No duplicates found."
+ },
+ {
+  "id": "b389baf7",
+  "en": "1 file with copies · {size} could be freed"
+ },
+ {
+  "id": "0770c823",
+  "en": "{groups} files with copies · {size} could be freed"
+ },
+ {
+  "id": "fe458544",
+  "en": "1 file could not be read (no access, or changed)",
+  "new": true
+ },
+ {
+  "id": "2c6daeba",
+  "en": "{n} files could not be read (no access, or changed)",
+  "new": true
+ },
+ {
+  "id": "b2d2014e",
+  "en": "Move {n} to the Trash ({size})",
+  "new": true
+ },
+ {
+  "id": "370108b7",
+  "en": "Keep the newest"
+ },
+ {
+  "id": "cd78da6a",
+  "en": "Keep the oldest"
+ },
+ {
+  "id": "1f01df71",
+  "en": "Search again"
+ },
+ {
+  "id": "8fae72f6",
+  "en": "{size} could be freed"
+ },
+ {
+  "id": "8578515a",
+  "en": "+1 hard link"
+ },
+ {
+  "id": "c1a4d1ca",
+  "en": "+{n} hard links"
+ },
+ {
+  "id": "740f2048",
+  "en": "Usage"
+ },
+ {
+  "id": "494e259f",
+  "en": "Duplicates"
+ },
+ {
+  "id": "fe16b2e9",
+  "en": "Smallest duplicate file"
+ },
+ {
+  "id": "9c87bfcb",
+  "en": "Disk usage's Duplicates tab does not compare files smaller than this"
+ },
+ {
+  "id": "6e253dce",
+  "en": "Any size"
  }
 ]

@@ -13,6 +13,7 @@ mod conflict_dialog;
 mod ctx_menu;
 mod cut_marks;
 mod file_drag;
+mod disk_dupes;
 mod disk_usage;
 mod fluent_menu;
 mod flyout;

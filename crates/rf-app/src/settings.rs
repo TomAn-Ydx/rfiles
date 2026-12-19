@@ -403,6 +403,9 @@ pub struct Settings {
     pub notify_long_ops: bool,
     /// A sound when a copy, move or other long operation ends (off; "like in TeraCopy"): the desktop's own event sounds.
     pub sound_long_ops: bool,
+    /// Disk usage's Duplicates tab leaves out files under this many MB (0: every file that is not empty). 1 MB by default: small
+    /// files are many, take long to compare and free little.
+    pub duplicates_min_mb: u32,
     /// Newer releases (GitHub Releases) are looked for in the background (never installed
     /// without asking).
     pub auto_update: bool,
@@ -606,6 +609,7 @@ impl Default for Settings {
             show_perf_info: false,
             notify_long_ops: true,
             sound_long_ops: false,
+            duplicates_min_mb: 1,
             auto_update: true,
             first_start_ms: 0,
             starts: 0,
