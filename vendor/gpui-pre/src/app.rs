@@ -3126,26 +3126,13 @@ impl App {
 
     /// Is the platform drag of `source_window` back inside the window — its drag restored
     /// into `active_drag`, while the native session it was handed over with still runs?
-    /// Used to end that session once the drag is seen moving inside (see the
-    /// `FileDropEvent::Pending` handling in the window).
-    pub(crate) fn platform_drag_restored(&self, source_window: WindowId) -> bool {
+    /// Inside, the window owns the cursor and the drop rules again (the settings answer the
+    /// keys); the session keeps serving whatever the pointer moves to outside.
+    pub fn platform_drag_restored(&self, source_window: WindowId) -> bool {
         self.platform_owned_drag.as_ref().is_some_and(|drag| {
             drag.source_window == source_window
                 && matches!(&drag.state, PlatformOwnedDragState::RestoredInSourceWindow)
         })
-    }
-
-    /// Drops the platform-drag marker once the native session it describes has ended on
-    /// the platform side and the drag is back in the window (`active_drag` holds it). The
-    /// window owns the drag again: it draws the ghost and answers the keys itself.
-    pub(crate) fn drop_platform_drag(&mut self, source_window: WindowId) {
-        if self
-            .platform_owned_drag
-            .as_ref()
-            .is_some_and(|drag| drag.source_window == source_window)
-        {
-            self.platform_owned_drag = None;
-        }
     }
 
     /// Sets the cursor style for the currently active drag operation.

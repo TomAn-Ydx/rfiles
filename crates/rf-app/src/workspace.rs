@@ -4023,10 +4023,15 @@ impl Render for Workspace {
                 crate::sys::note_modifiers(e.modifiers);
                 // the cursor's answer follows the keys even when the pointer stands still
                 crate::file_drag::refresh(window, cx);
+                // and so does the desktop's drag cursor while it owns our drag
+                crate::file_drag::sync_platform_actions(window, cx);
             })
-            .on_mouse_move(|e: &MouseMoveEvent, _, cx| {
+            .on_mouse_move(|e: &MouseMoveEvent, window, cx| {
                 crate::sys::note_modifiers(e.modifiers);
                 crate::file_drag::forget_stale(cx);
+                // the folder under the pointer (and the keys) decide the mask the desktop
+                // offers while it owns our drag
+                crate::file_drag::sync_platform_actions(window, cx);
             })
             .relative()
             .children(backdrop_layers)

@@ -755,6 +755,12 @@ impl DragActions {
     pub const fn new(bits: u32) -> Self {
         Self(bits)
     }
+
+    /// The neutral pair — copy and move, the two actions every target expresses: what a
+    /// source offers when it is not (yet) narrowing the choice to a single action.
+    pub const fn neutral() -> Self {
+        Self(Self::COPY | Self::MOVE)
+    }
 }
 
 /// A picture shown under the pointer while a native drag runs outside the window.

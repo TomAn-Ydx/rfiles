@@ -88,11 +88,11 @@ pub fn payload(p: &ExternalPaths) -> Option<ExternalDragPayload> {
         (p, dir)
     }));
     let icon = DRAG.lock().as_ref().and_then(|cur| cur.icon.clone());
-    // The actions the desktop is offered: copy and move, the two the protocol can express.
-    // The desktop picks between them with the keys held during the drag (Ctrl for copy) and
-    // shows the matching cursor; which action a drop into another app performs is the
-    // target's call. Link and Ask have no protocol equivalent and stay rfiles' own business:
-    // drops into rfiles follow the drag-and-drop settings (see `action`).
+    // The actions the desktop is offered when the drag starts: copy and move, the two the
+    // protocol can express. While the drag runs, the drag-and-drop settings narrow this to
+    // the single action a drop would perform (see `sync_platform_actions`), and the
+    // desktop's cursor follows the mask. Which action a drop into another app performs
+    // stays the target's call; drops into rfiles follow the settings (see `action`).
     let actions = DragActions::new(DragActions::COPY | DragActions::MOVE);
     Some(ExternalDragPayload::Files {
         paths,
@@ -207,6 +207,23 @@ pub fn hover(dest: Option<PathBuf>) {
     *HOVER.lock() = dest;
 }
 
+/// What a drop would do right now: the folder under the pointer (when one that takes drops
+/// is there) and the keys held, after the drag-and-drop settings. Also reports whether a
+/// folder is under the pointer and how many files the drag carries (the log uses both).
+fn resolved_action(cx: &mut App) -> (Option<Action>, bool, usize) {
+    let (dest, src) = (HOVER.lock().clone(), sources());
+    let s = cx.global::<crate::settings::Settings>();
+    let (dbg_dest, dbg_src) = (dest.is_some(), src.len());
+    let act = match (dest, src.first()) {
+        (Some(dest), Some(src)) => action(std::slice::from_ref(src), &dest, Mods::held(), s),
+        // nothing under the pointer — the drag's own icon, or a spot that takes no drop:
+        // the keys held still say what a drop would do, so the cursor keeps answering
+        (None, Some(src)) => action(std::slice::from_ref(src), src, Mods::held(), s),
+        _ => None,
+    };
+    (act, dbg_dest, dbg_src)
+}
+
 /// Recomputes what a drop would do from the folder under the pointer and the keys held, and
 /// shows it as the mouse cursor — the system's copy cursor for a copy, its alias cursor for a
 /// link, the plain arrow for a move.
@@ -216,24 +233,12 @@ pub fn refresh(window: &mut Window, cx: &mut App) {
         let m = Mods::held();
         crate::dbg_log(&format!("refresh mods ctrl={} shift={} alt={}", m.ctrl, m.shift, m.alt));
     }
-    let (act, dbg_dest, dbg_src) = {
-        let (dest, src) = (HOVER.lock().clone(), sources());
-        let s = cx.global::<crate::settings::Settings>();
-        let (dbg_dest, dbg_src) = (dest.is_some(), src.len());
-        let act = match (dest, src.first()) {
-            (Some(dest), Some(src)) => action(std::slice::from_ref(src), &dest, Mods::held(), s),
-            // nothing under the pointer — the drag's own icon, or a spot that takes no drop:
-            // the keys held still say what a drop would do, so the cursor keeps answering
-            (None, Some(src)) => action(std::slice::from_ref(src), src, Mods::held(), s),
-            _ => None,
-        };
-        // TEMP (drag-debug)
-        crate::dbg_log(&format!(
-            "refresh act={:?} prev={:?} dest={} src={}",
-            act, *ACTION.lock(), dbg_dest, dbg_src
-        ));
-        (act, dbg_dest, dbg_src)
-    };
+    let (act, dbg_dest, dbg_src) = resolved_action(cx);
+    // TEMP (drag-debug)
+    crate::dbg_log(&format!(
+        "refresh act={:?} prev={:?} dest={} src={}",
+        act, *ACTION.lock(), dbg_dest, dbg_src
+    ));
     let _ = (dbg_dest, dbg_src);
     if *ACTION.lock() == act {
         return;
@@ -247,6 +252,47 @@ pub fn refresh(window: &mut Window, cx: &mut App) {
     let ok = cx.set_active_drag_cursor_style(style, window);
     // TEMP (drag-debug)
     crate::dbg_log(&format!("refresh set_cursor {style:?} ok={ok}"));
+}
+
+// ---------------------------------------------------------------------------------------------
+// The desktop's drag cursor while the platform owns the drag
+// ---------------------------------------------------------------------------------------------
+
+/// The action mask the native drag offers the desktop for a resolved drop action: the
+/// single action a drop would perform, so the desktop's cursor — picked from the source's
+/// mask — has nothing else to choose and follows the drag-and-drop settings. Link has no
+/// protocol bit (it goes as copy; the drop itself still links), and Ask and Off have no
+/// safe wire form (an ask mask starts a post-drop negotiation, an empty mask hits a KWin
+/// bug on drop) — both fall back to the neutral pair, and the real action still happens on
+/// the drop itself (see [`perform`]).
+fn wire_actions(act: Option<Action>) -> DragActions {
+    match act {
+        Some(Action::Copy) | Some(Action::Link) => DragActions::new(DragActions::COPY),
+        Some(Action::Move) => DragActions::new(DragActions::MOVE),
+        Some(Action::Ask) | None => DragActions::neutral(),
+    }
+}
+
+/// Keeps the desktop's drag cursor in step with the drag-and-drop settings while the
+/// platform owns the drag: while the drag is inside our window the source offers exactly
+/// the action a drop would perform (the desktop picks its cursor from the mask and
+/// re-matches when it changes); outside, the neutral pair again, because the target
+/// outside decides. Called on key changes and pointer moves; the platform skips a mask
+/// it already offered, and compositors that do not tolerate a mid-drag mask change keep
+/// the static mask from the payload.
+pub fn sync_platform_actions(window: &mut Window, cx: &mut App) {
+    if !cx.platform_drag_active() {
+        return;
+    }
+    // Inside means the drag was restored into the window: a data-device enter followed the
+    // hand-over, and no leave has followed since.
+    let inside = cx.platform_drag_restored(window.window_handle().window_id());
+    let mask = if inside {
+        wire_actions(resolved_action(cx).0)
+    } else {
+        DragActions::neutral()
+    };
+    window.update_platform_drag_actions(mask);
 }
 
 /// How the ghost should be shaped: like a grid tile of the folder's current view, or like a
@@ -319,9 +365,23 @@ impl Render for Ghost {
 
 #[cfg(test)]
 mod tests {
-    use super::{Mods, action, begin, peek, take, Action};
-    use gpui_kit::ExternalPaths;
+    use super::{Mods, action, begin, peek, take, wire_actions, Action};
+    use gpui_kit::{DragActions, ExternalPaths};
     use std::path::PathBuf;
+
+    #[test]
+    fn the_wire_mask_narrows_to_the_resolved_action() {
+        // the action a drop would perform becomes the single action offered, so the
+        // desktop's cursor — picked from the mask — follows the settings
+        assert_eq!(wire_actions(Some(Action::Copy)), DragActions::new(DragActions::COPY));
+        assert_eq!(wire_actions(Some(Action::Move)), DragActions::new(DragActions::MOVE));
+        // link has no protocol bit: it goes as copy (the drop itself still links)
+        assert_eq!(wire_actions(Some(Action::Link)), DragActions::new(DragActions::COPY));
+        // ask and off have no safe wire form: the neutral pair stands, and the drop itself
+        // still asks (the menu) / does nothing
+        assert_eq!(wire_actions(Some(Action::Ask)), DragActions::neutral());
+        assert_eq!(wire_actions(None), DragActions::neutral());
+    }
 
     #[test]
     fn a_row_stands_for_its_selection() {

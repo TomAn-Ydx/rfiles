@@ -10,7 +10,7 @@ use crate::{
     Action, AnyDrag, AnyElement, AnyImageCache, AnyTooltip, AnyView, App, AppContext, Arena, Asset,
     AsyncWindowContext, AtlasTile, AvailableSpace, Background, BorderStyle, Bounds, BoxShadow,
     Capslock, Context, Corners, CursorHideMode, CursorStyle, Decorations, DevicePixels,
-    DispatchActionListener, DispatchNodeId, DispatchTree, DisplayId, Edges, Effect, Entity,
+    DragActions, DispatchActionListener, DispatchNodeId, DispatchTree, DisplayId, Edges, Effect, Entity,
     EntityId, EventEmitter, FileDropEvent, FontId, Global, GlobalElementId, GlyphId, GpuSpecs,
     Hsla, InputHandler, InputPreference, IsZero, KeyBinding, KeyContext, KeyDownEvent, KeyEvent,
     Keystroke, KeystrokeEvent, LayoutId, LineLayoutIndex, Modifiers, ModifiersChangedEvent,
@@ -5987,6 +5987,12 @@ impl Window {
                     if !handed {
                         cx.active_drag.take();
                     }
+                    // The drag is outside our window now: offer the neutral pair again, so
+                    // the target outside decides the action. The single-action mask that
+                    // follows the drag-and-drop settings applies while the drag is inside
+                    // (a no-op unless one of our native drags is running).
+                    self.platform_window
+                        .update_external_drag_actions(DragActions::neutral());
                     self.refresh();
                     PlatformInput::FileDrop(FileDropEvent::Exited)
                 }
@@ -6078,21 +6084,6 @@ impl Window {
         let inside =
             Bounds::new(Point::default(), self.viewport_size).contains(&mouse_move.position);
 
-        // Take the drag back: a real pointer move inside the window means the pointer
-        // physically came home (the desktop's flicker is filtered above, and while the
-        // pointer is outside no real move reaches the window at all). End the native
-        // session so the window owns the drag, the cursor and the ghost again — and the
-        // drag-and-drop settings answer every modifier key, whatever it means today.
-        if inside && cx.platform_drag_restored(self.handle.window_id()) {
-            // TEMP (drag-debug)
-            dbg_log_file("take-back: real move inside, ending the native session");
-            if self.platform_window.end_external_drag() {
-                cx.drop_platform_drag(self.handle.window_id());
-                self.refresh();
-            }
-            return;
-        }
-
         if cx.drag_button.is_none() || mouse_move.pressed_button != cx.drag_button {
             return;
         }
@@ -6102,10 +6093,10 @@ impl Window {
         if !self.platform_window.can_start_external_drag() {
             return;
         }
-        // A session is already in flight for this window — the drag is with the desktop
-        // (or just flickered back and the desktop still owns it until the real pointer
-        // move above takes it back). Handing it over again would start a second session:
-        // the first is cancelled, and the cancel cleanup would end the drag for good.
+        // A session is already in flight for this window — one native drag serves the whole
+        // gesture: while the pointer is over another app, the desktop keeps delivering the
+        // drag there, so there is nothing to hand over again. Starting a second session
+        // would cancel the first, and the cancel cleanup would end the drag for good.
         if cx.platform_drag_active() {
             // TEMP (drag-debug)
             dbg_log_file("promote: skipped, a platform drag is already active");
@@ -6126,6 +6117,14 @@ impl Window {
         {
             self.refresh();
         }
+    }
+
+    /// Changes the actions the native drag running for this window offers — the desktop's
+    /// drag cursor is picked from the mask, so offering exactly one action makes the cursor
+    /// follow it (see [`PlatformWindow::update_external_drag_actions`]). A no-op where a
+    /// mid-drag mask change is not tolerated.
+    pub fn update_platform_drag_actions(&self, actions: DragActions) -> bool {
+        self.platform_window.update_external_drag_actions(actions)
     }
 
     /// Whether recognized touch pans may use the platform's predicted touch

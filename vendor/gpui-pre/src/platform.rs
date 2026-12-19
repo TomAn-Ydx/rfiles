@@ -38,9 +38,9 @@ pub(crate) type PlatformScreenCaptureFrame =
 
 use crate::{
     Action, AnyWindowHandle, App, AsyncWindowContext, BackgroundExecutor, Bounds, Corners,
-    DEFAULT_WINDOW_SIZE, DevicePixels, DispatchEventResult, Edges, ExternalDragPayload, Font,
-    FontId, FontMetrics, FontRun, ForegroundExecutor, GlyphId, GpuSpecs, Hsla, ImageSource, Keymap,
-    LineLayout, MissingGlyphSink, Pixels, PlatformGestures, PlatformInput, Point, Priority,
+    DEFAULT_WINDOW_SIZE, DevicePixels, DispatchEventResult, DragActions, Edges, ExternalDragPayload,
+    Font, FontId, FontMetrics, FontRun, ForegroundExecutor, GlyphId, GpuSpecs, Hsla, ImageSource,
+    Keymap, LineLayout, MissingGlyphSink, Pixels, PlatformGestures, PlatformInput, Point, Priority,
     RenderGlyphParams, RenderImage, RenderImageParams, RenderSvgParams, Scene, ShapedGlyph,
     ShapedRun, SharedString, Size, SvgRenderer, SystemWindowTab, Task, Window, WindowControlArea,
     hash, point, px, size,
@@ -1382,11 +1382,11 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn start_external_drag(&self, _payload: &ExternalDragPayload) -> bool {
         false
     }
-    /// Ends the native drag session [`Self::start_external_drag`] started, if one is running.
-    /// Returns whether a session was ended. Used when a drag that was handed to the desktop
-    /// comes back into the window: the window takes the drag back, and the desktop stops
-    /// owning the cursor and the ghost under the pointer.
-    fn end_external_drag(&self) -> bool {
+    /// Changes the actions the native drag session [`Self::start_external_drag`] started
+    /// offers, mid-drag: the desktop picks its drag cursor from the source's action mask, so
+    /// offering exactly one action makes the cursor follow that action. Compositors that do
+    /// not tolerate a mid-drag mask change keep the payload's static mask (the default here).
+    fn update_external_drag_actions(&self, _actions: DragActions) -> bool {
         false
     }
     fn start_window_resize(&self, _edge: ResizeEdge) {}
