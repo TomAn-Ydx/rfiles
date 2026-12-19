@@ -406,6 +406,9 @@ pub(crate) struct WaylandClientState {
     compose_state: Option<xkb::compose::State>,
     drag: DragState,
     external_drag: Option<ExternalDrag>,
+    /// The registry announced a KWin-only global (see `kwin_live_drag_actions`): this
+    /// compositor tolerates action-mask changes mid-drag.
+    kwin_global_seen: bool,
     click: ClickState,
     repeat: KeyRepeat,
     pub modifiers: Modifiers,
@@ -544,8 +547,11 @@ pub(crate) struct ExternalDrag {
     /// The drag icon surface and the buffer it shows, kept alive for the drag.
     icon: Option<(wl_surface::WlSurface, wl_buffer::WlBuffer)>,
     /// The action mask the source last offered — the desktop's cursor is picked from it, and
-    /// [`Self::update_external_drag_actions`] is only sent when it changes.
+    /// the mask change (`update_external_drag_actions`) is only sent when it differs.
     mask: DndAction,
+    /// The drop was performed: the action is frozen from here on, and no further mask
+    /// change may be sent (see `update_external_drag_actions`).
+    dropped: bool,
 }
 
 /// Whether the drag-and-drop settings may drive the native drag's action mask mid-drag.
@@ -553,22 +559,23 @@ pub(crate) struct ExternalDrag {
 /// once, before the call"), and KWin is the compositor known to tolerate it — it validates
 /// the bits and re-matches its cursor against the new mask. Other compositors (wlroots,
 /// Mutter) may post a protocol error and kill the connection, so the feature stays off
-/// there: the static mask from the payload stands. `RFILES_DISABLE_LIVE_DND_ACTIONS`
-/// turns it off even on KWin.
-fn kwin_live_drag_actions() -> bool {
+/// there: the static mask from the payload stands. Two checks keep the gate honest:
+/// `XDG_CURRENT_DESKTOP` says KDE (which Sway/Hyprland setups also export for portal
+/// reasons), and the registry showed a KWin-only global (`kwin_global_seen`).
+/// `RFILES_DISABLE_LIVE_DND_ACTIONS` turns it off even on KWin.
+fn kwin_live_drag_actions(kwin_global_seen: bool) -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| {
         if std::env::var_os("RFILES_DISABLE_LIVE_DND_ACTIONS").is_some() {
             return false;
         }
-        // KDE sets this to "KDE" (sometimes with further components); KWin is the window
-        // manager of every KDE Plasma session.
-        std::env::var("XDG_CURRENT_DESKTOP")
-            .map(|desktop| {
-                let desktop = desktop.to_ascii_uppercase();
-                desktop.contains("KDE") || desktop.contains("PLASMA")
-            })
-            .unwrap_or(false)
+        kwin_global_seen
+            && std::env::var("XDG_CURRENT_DESKTOP")
+                .map(|desktop| {
+                    let desktop = desktop.to_ascii_uppercase();
+                    desktop.contains("KDE") || desktop.contains("PLASMA")
+                })
+                .unwrap_or(false)
     })
 }
 
@@ -835,6 +842,7 @@ impl WaylandClientStatePtr {
             window,
             icon,
             mask: dnd_actions,
+            dropped: false,
         });
         true
     }
@@ -847,14 +855,32 @@ impl WaylandClientStatePtr {
     /// mask from the payload stands, and the settings still decide the drop itself).
     /// `RFILES_DISABLE_LIVE_DND_ACTIONS` turns the feature off even on KWin.
     pub fn update_external_drag_actions(&self, actions: DragActions) -> bool {
-        if !kwin_live_drag_actions() {
+        // The mask is cosmetic: dropping a single push is fine (the next move or key sends
+        // the next one), but this runs inside a window's input dispatch — a borrowed
+        // client state must not turn into a panic.
+        let client = self.get_client();
+        let Ok(mut state) = client.try_borrow_mut() else {
+            return false;
+        };
+        if !kwin_live_drag_actions(state.kwin_global_seen) {
             return false;
         }
-        let client = self.get_client();
-        let mut state = client.borrow_mut();
         let Some(external_drag) = state.external_drag.as_mut() else {
             return false;
         };
+        // After the drop was performed the action is frozen — and the data-device leave can
+        // arrive before DndFinished, so the window may still ask for a mask now. Re-matching
+        // at that point is exactly the kind of thing that bites on KWin: skip it.
+        if external_drag.dropped {
+            return false;
+        }
+        // Only the two expressible actions may drive the live mask (the settings resolve
+        // Ask and Off to the neutral pair — see `file_drag::wire_actions`).
+        debug_assert_eq!(
+            actions.0 & !(DragActions::COPY | DragActions::MOVE),
+            0,
+            "only copy|move may drive the live drag mask"
+        );
         let mask = DndAction::from_bits_truncate(actions.0);
         if external_drag.mask == mask {
             // already offered: skip the request (the desktop only re-matches on a change)
@@ -1254,6 +1280,7 @@ impl WaylandConnection {
                 uri_read_generation: 0,
             },
             external_drag: None,
+            kwin_global_seen: false,
             click: ClickState {
                 last_click: Instant::now(),
                 last_mouse_button: None,
@@ -1808,6 +1835,9 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for WaylandClientStat
                     state.output_globals.insert(name, output.id());
                     state.wl_outputs.insert(output.id(), output);
                 }
+                // KWin only (verified against a Plasma session's registry): its presence is
+                // what lets the drag-and-drop settings drive the action mask mid-drag.
+                "org_kde_kwin_server_decoration_manager" => state.kwin_global_seen = true,
                 _ => {}
             },
             wl_registry::Event::GlobalRemove { name } => {
@@ -3131,14 +3161,15 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                     };
                     let uri_read_generation = state.drag.begin_uri_read();
 
-                    // What this window takes as a drop. The desktop picks the drag's action
-                    // from the source's mask and this offer — the intersection must never be
-                    // empty, so all three expressible actions are always declared (a source
-                    // offering only "ask", say, would otherwise find no match). The preferred
-                    // action keeps a plain drag a move, the way a keyless drag behaves
-                    // everywhere else; the drag-and-drop settings answer the keys themselves
-                    // (see `file_drag::sync_platform_actions` on the source side).
-                    let supported = DndAction::Copy | DndAction::Move | DndAction::Ask;
+                    // What this window takes as a drop: copy and move. The desktop picks the
+                    // drag's action from the source's mask and this offer. Our own source
+                    // never offers Ask (the settings resolve it to the neutral pair — see
+                    // `file_drag::wire_actions`), so the intersection stays non-empty; and
+                    // declaring Ask here would let an external source's Ask match, which
+                    // starts a post-drop negotiation this window does not implement (a hung
+                    // drop, a source waiting for `finish`). Preferring move keeps a plain
+                    // drag a move, the way a keyless drag behaves everywhere else.
+                    let supported = DndAction::Copy | DndAction::Move;
                     let preferred = DndAction::Move;
                     data_offer.set_actions(supported, preferred);
 
@@ -3293,6 +3324,9 @@ impl Dispatch<wl_data_source::WlDataSource, DataSourceKind> for WaylandClientSta
         if matches!(kind, DataSourceKind::Drag) {
             match &event {
                 wl_data_source::Event::DndFinished => crate::dbg_log("drag: source DndFinished"),
+                wl_data_source::Event::DndDropPerformed => {
+                    crate::dbg_log("drag: source DndDropPerformed")
+                }
                 wl_data_source::Event::Cancelled => crate::dbg_log("drag: source Cancelled"),
                 // the action the compositor settled on — the ack for the mask offered last
                 wl_data_source::Event::Action { dnd_action } => {
@@ -3317,6 +3351,14 @@ impl Dispatch<wl_data_source::WlDataSource, DataSourceKind> for WaylandClientSta
                 };
                 let bytes = external_drag.bytes.clone();
                 state.clipboard.send_bytes(fd, bytes);
+            }
+            // The drop was performed: the action is frozen from here, and no further mask
+            // change may be sent — the window may still be processing the data device's
+            // leave, which can arrive after this event.
+            (DataSourceKind::Drag, wl_data_source::Event::DndDropPerformed) => {
+                if let Some(external_drag) = state.external_drag.as_mut() {
+                    external_drag.dropped = true;
+                }
             }
             (
                 DataSourceKind::Drag,

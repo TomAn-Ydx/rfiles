@@ -207,6 +207,20 @@ pub fn hover(dest: Option<PathBuf>) {
     *HOVER.lock() = dest;
 }
 
+/// The last answer and what produced it: the drive rule inside [`action`] stats the file
+/// system (slow on network mounts), and the pointer moves fast — the same folder, drag,
+/// keys and settings answer the same way, so the stats run only when something relevant
+/// changes.
+static RESOLVED: Mutex<
+    Option<(
+        Option<PathBuf>,
+        Option<PathBuf>,
+        Mods,
+        [crate::settings::DndAction; 5],
+        Option<Action>,
+    )>,
+> = Mutex::new(None);
+
 /// What a drop would do right now: the folder under the pointer (when one that takes drops
 /// is there) and the keys held, after the drag-and-drop settings. Also reports whether a
 /// folder is under the pointer and how many files the drag carries (the log uses both).
@@ -214,13 +228,36 @@ fn resolved_action(cx: &mut App) -> (Option<Action>, bool, usize) {
     let (dest, src) = (HOVER.lock().clone(), sources());
     let s = cx.global::<crate::settings::Settings>();
     let (dbg_dest, dbg_src) = (dest.is_some(), src.len());
+    let mods = Mods::held();
+    // everything `action` reads: the folder, the drag's first file, the keys, the settings
+    let key = (
+        dest.clone(),
+        src.first().cloned(),
+        mods,
+        [
+            s.dnd_same_drive,
+            s.dnd_other_drive,
+            s.dnd_ctrl,
+            s.dnd_shift,
+            s.dnd_alt,
+        ],
+    );
+    if let Some(hit) = RESOLVED.lock().as_ref()
+        && hit.0 == key.0
+        && hit.1 == key.1
+        && hit.2 == key.2
+        && hit.3 == key.3
+    {
+        return (hit.4, dbg_dest, dbg_src);
+    }
     let act = match (dest, src.first()) {
-        (Some(dest), Some(src)) => action(std::slice::from_ref(src), &dest, Mods::held(), s),
+        (Some(dest), Some(src)) => action(std::slice::from_ref(src), &dest, mods, s),
         // nothing under the pointer — the drag's own icon, or a spot that takes no drop:
         // the keys held still say what a drop would do, so the cursor keeps answering
-        (None, Some(src)) => action(std::slice::from_ref(src), src, Mods::held(), s),
+        (None, Some(src)) => action(std::slice::from_ref(src), src, mods, s),
         _ => None,
     };
+    *RESOLVED.lock() = Some((key.0, key.1, key.2, key.3, act));
     (act, dbg_dest, dbg_src)
 }
 
