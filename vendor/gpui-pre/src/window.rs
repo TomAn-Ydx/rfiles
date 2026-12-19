@@ -9,7 +9,7 @@ use crate::taffy::TaffyLayoutEngine;
 use crate::{
     Action, AnyDrag, AnyElement, AnyImageCache, AnyTooltip, AnyView, App, AppContext, Arena, Asset,
     AsyncWindowContext, AtlasTile, AvailableSpace, Background, BorderStyle, Bounds, BoxShadow,
-    Capslock, Context, Corners, CursorHideMode, CursorStyle, Decorations, DevicePixels,
+    Capslock, Context, Corners, CursorHideMode, CursorStyle, Decorations, DevicePixels, DragActions,
     DispatchActionListener, DispatchNodeId, DispatchTree, DisplayId, Edges, Effect, Entity,
     EntityId, EventEmitter, FileDropEvent, FontId, Global, GlobalElementId, GlyphId, GpuSpecs,
     Hsla, InputHandler, InputPreference, IsZero, KeyBinding, KeyContext, KeyDownEvent, KeyEvent,
@@ -6078,6 +6078,13 @@ impl Window {
         {
             self.refresh();
         }
+    }
+
+    /// Updates the action mask of the drag already handed to the platform, so the desktop's
+    /// drag cursor and the action a drop reports follow keys pressed while the drag runs
+    /// (Ctrl → copy). No-op when no native drag is in progress.
+    pub fn set_platform_drag_actions(&self, actions: DragActions) {
+        self.platform_window.set_external_drag_actions(actions);
     }
 
     /// Whether recognized touch pans may use the platform's predicted touch

@@ -116,7 +116,7 @@ use crate::linux::{
     xdg_desktop_portal::{Event as XDPEvent, XDPEventSource},
 };
 use gpui::{
-    AnyWindowHandle, Bounds, Capslock, CursorStyle, DevicePixels, DragIcon, ExternalDragPayload,
+    AnyWindowHandle, Bounds, Capslock, CursorStyle, DevicePixels, DragActions, DragIcon, ExternalDragPayload,
     FileDragPaths, FileDropEvent, ForegroundExecutor, GraphicalEnvironment, KeyDownEvent,
     KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent,
     MouseExitEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, Pixels, PlatformDisplay,
@@ -543,6 +543,8 @@ pub(crate) struct ExternalDrag {
     window: WaylandWindowStatePtr,
     /// The drag icon surface and the buffer it shows, kept alive for the drag.
     icon: Option<(wl_surface::WlSurface, wl_buffer::WlBuffer)>,
+    /// The action mask last offered, so updates that change nothing are not re-sent.
+    actions: DndAction,
 }
 
 /// A `wl_surface` holding the picture the compositor moves under the pointer during a native
@@ -803,8 +805,27 @@ impl WaylandClientStatePtr {
             bytes: uri_list.into_bytes(),
             window,
             icon,
+            actions: dnd_actions,
         });
         true
+    }
+
+    /// Keeps a running native drag's offered actions in step with the keys held. The desktop
+    /// re-matches source and target actions whenever the mask changes (`wl_data_source`
+    /// `source_actions`), so its drag cursor — and the action a drop reports — follows Ctrl
+    /// pressed mid-drag, after the drag left the window and came back.
+    pub fn update_external_drag_actions(&self, actions: DragActions) {
+        let client = self.get_client();
+        let mut state = client.borrow_mut();
+        let Some(external_drag) = state.external_drag.as_mut() else {
+            return;
+        };
+        let mask = DndAction::from_bits_truncate(actions.0);
+        if external_drag.actions == mask {
+            return;
+        }
+        external_drag.actions = mask;
+        external_drag.source.set_actions(mask);
     }
 
     pub fn enable_ime(&self) {
@@ -3046,8 +3067,14 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                     };
                     let uri_read_generation = state.drag.begin_uri_read();
 
-                    const ACTIONS: DndAction = DndAction::Copy;
-                    data_offer.set_actions(ACTIONS, ACTIONS);
+                    // What this window takes as a drop: copy and move. The desktop picks
+                    // between them with the keys held during the drag (Ctrl → copy) and
+                    // shows the matching cursor — but it can only pick an action the target
+                    // declares it supports. Preferring move keeps a plain drag a move, the
+                    // way a keyless drag behaves everywhere else.
+                    let supported = DndAction::Copy | DndAction::Move;
+                    let preferred = DndAction::Move;
+                    data_offer.set_actions(supported, preferred);
 
                     let pipe = Pipe::new().unwrap();
                     data_offer.receive(FILE_LIST_MIME_TYPE.to_string(), unsafe {
