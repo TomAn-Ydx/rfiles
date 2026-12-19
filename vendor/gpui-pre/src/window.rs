@@ -6080,6 +6080,16 @@ impl Window {
         if !self.platform_window.can_start_external_drag() {
             return;
         }
+        // A session is already in flight for this window — the drag is with the desktop,
+        // or just came back and the desktop still owns it until the window ends the
+        // session itself (see the `FileDropEvent::Pending` handling). Handing it over
+        // again would start a second session: the first is cancelled, and the cancel
+        // cleanup would end the drag for good.
+        if cx.platform_drag_active() {
+            // TEMP (drag-debug)
+            dbg_log_file("promote: skipped, a platform drag is already active");
+            return;
+        }
         let Some(payload_source) = cx
             .active_drag
             .as_ref()

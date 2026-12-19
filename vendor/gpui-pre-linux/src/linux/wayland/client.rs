@@ -826,6 +826,8 @@ impl WaylandClientStatePtr {
         let Some(external_drag) = state.external_drag.take() else {
             return false;
         };
+        // TEMP (drag-debug)
+        crate::dbg_log("drag: ending the native session (the drag came back inside)");
         external_drag.source.destroy();
         if let Some((surface, buffer)) = &external_drag.icon {
             surface.destroy();
