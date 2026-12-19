@@ -4010,7 +4010,8 @@ impl FolderView {
     /// drag). The scroll runs on its own timer and stops once no drag event has come for a
     /// moment: the drag left the list or ended.
     fn drag_near_edge(&mut self, speed: f32, window: &mut Window, cx: &mut Context<Self>) {
-        if speed == 0. {
+        // a Ctrl drag holds the list still: no scrolling at the edges either
+        if speed == 0. || crate::sys::ctrl_down() {
             self.drag_edge = None;
             return;
         }
@@ -4753,14 +4754,23 @@ impl FolderView {
         let details = self.view_mode == ViewMode::Details && list_body;
         self.h_off = if details { self.h_off.clamp(0., self.sideways_most(cx)) } else { 0. };
         let sideways = if details { self.sideways_bar(p, cx) } else { None };
-        // Shift and the wheel, or a sideways wheel (a touchpad): the details columns after Name
-        // scroll sideways, when there's somewhere to go
+        // Over the list, wheel events: Shift and the wheel, or a sideways wheel (a touchpad)
+        // scroll the details columns after Name sideways, when there's somewhere to go; and a
+        // Ctrl drag turns the wheel off entirely (the list holds still under the drag)
         let me = cx.entity().downgrade();
         let wheel = canvas(
             |_, _, _| {},
             move |bounds, _, window, _| {
                 let side = me.clone();
                 window.on_mouse_event(move |ev: &ScrollEvent, phase, _, cx| {
+                    // a Ctrl drag holds the list still: the wheel turns nothing at all
+                    if phase == DispatchPhase::Capture
+                        && crate::sys::ctrl_down()
+                        && crate::file_drag::dragging()
+                    {
+                        cx.stop_propagation();
+                        return;
+                    }
                     if phase != DispatchPhase::Capture || ev.modifiers.control || !bounds.contains(&ev.position) {
                         return;
                     }
@@ -4795,7 +4805,7 @@ impl FolderView {
             .size_full()
             .relative()
             .child(width_probe)
-            .when(details, |d| d.child(wheel))
+            .child(wheel)
             .children(header)
             .child(
                 div()

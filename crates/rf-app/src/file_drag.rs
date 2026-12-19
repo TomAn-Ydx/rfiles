@@ -52,6 +52,11 @@ pub fn sources() -> Vec<PathBuf> {
     DRAG.lock().as_ref().map(|(_, items)| items.clone()).unwrap_or_default()
 }
 
+/// One of our drags is in progress (a row was grabbed and not dropped yet).
+pub fn dragging() -> bool {
+    DRAG.lock().is_some()
+}
+
 /// What the desktop gets when the drag leaves the window.
 pub fn payload(p: &ExternalPaths) -> Option<ExternalDragPayload> {
     let items = peek(p);
