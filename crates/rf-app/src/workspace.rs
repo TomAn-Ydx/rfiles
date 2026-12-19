@@ -2281,6 +2281,8 @@ impl Workspace {
         let preview_open = self.preview_open;
         let dual_open = self.tabs[self.active].right.is_some();
         let filter_on = self.filter_bar;
+        // read while the tab guard is still fresh: the chain below needs cx back
+        let details = tab.view_mode == ViewMode::Details;
         let paste_ok = in_folder && rf_linux::clipboard::has_files();
 
         let cmd = |id: &'static str, icon: L, tip: &'static str, enabled: bool, cx: &mut Context<Self>, run: fn(&mut Self, &mut Window, &mut Context<Self>)| {
@@ -2376,6 +2378,29 @@ impl Workspace {
                 this.with_tab(cx, |v, cx| if v.selection_paths().is_empty() { v.folder_properties(cx) } else { v.properties(cx) })
             }))
             .child(div().flex_1())
+            // expandable folders (Dolphin's), Details view only: the same toggle as the
+            // Appearance flyout's, one click away, with the same "on" look as the filter's
+            .when(details, |d| {
+                let on = cx.global::<crate::settings::Settings>().expand_folders;
+                d.child(
+                    div()
+                        .id("cb-expand")
+                        .h(px(32.))
+                        .w(px(36.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(theme::RADIUS_SM)
+                        .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Expandable folders")).build(w, cx))
+                        .when(on, |d| d.bg(p.selection).text_color(p.accent))
+                        .when(!on, |d| d.hover(|s| s.bg(p.hover)))
+                        .on_click(cx.listener(|_, _, window, cx| {
+                            crate::settings::update(cx, |s| s.expand_folders = !s.expand_folders);
+                            window.refresh();
+                        }))
+                        .child(Icon::new(L::FolderTree).size(px(16.))),
+                )
+            })
             .child(
                 div()
                     .id("cb-filter")
