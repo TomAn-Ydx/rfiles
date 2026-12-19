@@ -32,6 +32,8 @@ static DRAG: Mutex<Option<Current>> = Mutex::new(None);
 /// The drag of `anchor` started; `items` are all the files it carries, `icon` is the ghost's
 /// picture (handed to the desktop as the native drag icon when the pointer leaves the window).
 pub fn begin(anchor: PathBuf, items: Vec<PathBuf>, icon: Option<DragIcon>) {
+    // TEMP (drag-debug)
+    crate::dbg_log(&format!("drag begin: {} item(s)", items.len()));
     *DRAG.lock() = Some(Current { anchor, items, icon });
     *ACTION.lock() = None;
     *HOVER.lock() = None;
@@ -213,29 +215,42 @@ pub fn hover(dest: Option<PathBuf>) {
 /// shows it as the mouse cursor — the system's copy cursor for a copy, its alias cursor for a
 /// link, the plain arrow for a move.
 pub fn refresh(window: &mut Window, cx: &mut App) {
-    let act = {
+    // TEMP (drag-debug)
+    {
+        let m = Mods::held();
+        crate::dbg_log(&format!("refresh mods ctrl={} shift={} alt={}", m.ctrl, m.shift, m.alt));
+    }
+    let (act, dbg_dest, dbg_src) = {
         let (dest, src) = (HOVER.lock().clone(), sources());
         let s = cx.global::<crate::settings::Settings>();
-        match (dest, src.first()) {
+        let (dbg_dest, dbg_src) = (dest.is_some(), src.len());
+        let act = match (dest, src.first()) {
             (Some(dest), Some(src)) => action(std::slice::from_ref(src), &dest, Mods::held(), s),
             // nothing under the pointer — the drag's own icon, or a spot that takes no drop:
             // the keys held still say what a drop would do, so the cursor keeps answering
             (None, Some(src)) => action(std::slice::from_ref(src), src, Mods::held(), s),
             _ => None,
-        }
+        };
+        // TEMP (drag-debug)
+        crate::dbg_log(&format!(
+            "refresh act={:?} prev={:?} dest={} src={}",
+            act, *ACTION.lock(), dbg_dest, dbg_src
+        ));
+        (act, dbg_dest, dbg_src)
     };
+    let _ = (dbg_dest, dbg_src);
     if *ACTION.lock() == act {
         return;
     }
     *ACTION.lock() = act;
-    cx.set_active_drag_cursor_style(
-        match act {
-            Some(Action::Copy) => CursorStyle::DragCopy,
-            Some(Action::Link) => CursorStyle::DragLink,
-            _ => CursorStyle::Arrow,
-        },
-        window,
-    );
+    let style = match act {
+        Some(Action::Copy) => CursorStyle::DragCopy,
+        Some(Action::Link) => CursorStyle::DragLink,
+        _ => CursorStyle::Arrow,
+    };
+    let ok = cx.set_active_drag_cursor_style(style, window);
+    // TEMP (drag-debug)
+    crate::dbg_log(&format!("refresh set_cursor {style:?} ok={ok}"));
 }
 
 /// How the ghost should be shaped: like a grid tile of the folder's current view, or like a

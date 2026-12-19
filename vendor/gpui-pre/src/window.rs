@@ -353,6 +353,16 @@ thread_local! {
 /// arrive re-entrantly while a draw is already on the stack (e.g. via nested
 /// message pumping in the Windows window procedure), instead of running a
 /// nested draw or panicking on the already-borrowed App.
+/// TEMP (drag-debug): append one line to /tmp/rfiles-drag.log; removed once the drag
+/// modifier-key bug is found.
+fn dbg_log_file(msg: &str) {
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/rfiles-drag.log") {
+        let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        let _ = writeln!(f, "[{ms}] {msg}");
+    }
+}
+
 fn draw_in_progress() -> bool {
     CURRENT_ELEMENT_ARENA.with(|current| current.get().is_some())
 }
@@ -5911,7 +5921,16 @@ impl Window {
                 FileDropEvent::Entered { position, paths } => {
                     self.mouse_position = position;
                     let source_window = self.handle.window_id();
-                    if !cx.restore_platform_drag(source_window) && cx.active_drag.is_none() {
+                    let restored = cx.restore_platform_drag(source_window);
+                    // TEMP (drag-debug)
+                    dbg_log_file(&format!(
+                        "FileDrop Entered pos=({:.0},{:.0}) platform_active={} restored={}",
+                        f32::from(position.x),
+                        f32::from(position.y),
+                        cx.platform_drag_active(),
+                        restored
+                    ));
+                    if !restored && cx.active_drag.is_none() {
                         // another app's drag: no preview offset of our own
                         cx.drag_preview_offset = None;
                         cx.active_drag = Some(AnyDrag {
@@ -5944,6 +5963,8 @@ impl Window {
                 FileDropEvent::Submit { position } => {
                     cx.activate(true);
                     self.mouse_position = position;
+                    // TEMP (drag-debug)
+                    dbg_log_file(&format!("FileDrop Submit pos=({:.0},{:.0})", f32::from(position.x), f32::from(position.y)));
                     PlatformInput::MouseUp(MouseUpEvent {
                         button: MouseButton::Left,
                         position,
@@ -5953,13 +5974,18 @@ impl Window {
                     })
                 }
                 FileDropEvent::Exited => {
-                    if !cx.hand_restored_drag_to_platform(self.handle.window_id()) {
+                    let handed = cx.hand_restored_drag_to_platform(self.handle.window_id());
+                    // TEMP (drag-debug)
+                    dbg_log_file(&format!("FileDrop Exited handed_back={}", handed));
+                    if !handed {
                         cx.active_drag.take();
                     }
                     self.refresh();
                     PlatformInput::FileDrop(FileDropEvent::Exited)
                 }
                 FileDropEvent::Ended => {
+                    // TEMP (drag-debug)
+                    dbg_log_file("FileDrop Ended");
                     cx.end_platform_drag(self.handle.window_id());
                     self.refresh();
                     PlatformInput::FileDrop(FileDropEvent::Ended)

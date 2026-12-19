@@ -734,6 +734,8 @@ impl WaylandClientStatePtr {
         surface: &wl_surface::WlSurface,
         payload: &ExternalDragPayload,
     ) -> bool {
+        // TEMP (drag-debug)
+        crate::dbg_log("drag: handing the drag to the platform");
         let client = self.get_client();
         let mut state = client.borrow_mut();
 
@@ -770,6 +772,12 @@ impl WaylandClientStatePtr {
         // draws it; the top-left corner sits at the pointer).
         let drag_icon = icon.as_ref();
         let icon = drag_icon.and_then(|icon| create_drag_icon(&state.globals, icon));
+        // TEMP (drag-debug)
+        crate::dbg_log(&format!(
+            "drag: platform started, icon={}, actions={:?}",
+            icon.is_some(),
+            DndAction::from_bits_truncate(actions.0)
+        ));
         data_device.start_drag(
             Some(&source),
             surface,
@@ -1455,6 +1463,16 @@ impl WaylandConnection {
                     .mouse_focused_window
                     .as_ref()
                     .is_some_and(|w| !w.is_blocked()));
+
+        // TEMP (drag-debug): only on a real change, or every frame floods the log
+        if need_update {
+            crate::dbg_log(&format!(
+                "cursor-style {style:?} hidden={} shape_device={} ext_drag={}",
+                state.cursor_hidden_window.is_some(),
+                state.cursor_shape_device.is_some(),
+                state.external_drag.is_some()
+            ));
+        }
 
         if !need_update {
             return;
@@ -2239,7 +2257,13 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                     modifiers: state.modifiers,
                     capslock: state.capslock,
                 });
+                // TEMP (drag-debug): is the key state arriving, and to whom?
+                let dbg = format!(
+                    "kbd-mods ctrl={} shift={} alt={} focused={}",
+                    state.modifiers.control, state.modifiers.shift, state.modifiers.alt, focused_window.is_some()
+                );
                 drop(state);
+                crate::dbg_log(&dbg);
 
                 if let Some(focused_window) = focused_window {
                     focused_window.handle_input(input);
@@ -3013,6 +3037,8 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                 y,
                 id: data_offer,
             } => {
+                // TEMP (drag-debug)
+                crate::dbg_log("data-dev: enter (a drag entered the window)");
                 state.serial_tracker.update(SerialKind::DataDevice, serial);
                 if let Some(data_offer) = data_offer {
                     let Some(drag_window) = get_window(&mut state, &surface.id()) else {
@@ -3165,6 +3191,15 @@ impl Dispatch<wl_data_source::WlDataSource, DataSourceKind> for WaylandClientSta
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        // TEMP (drag-debug)
+        if matches!(kind, DataSourceKind::Drag)
+            && matches!(&event, wl_data_source::Event::DndFinished | wl_data_source::Event::Cancelled)
+        {
+            crate::dbg_log(match &event {
+                wl_data_source::Event::DndFinished => "drag: source DndFinished",
+                _ => "drag: source Cancelled",
+            });
+        }
         let client = this.get_client();
         let mut state = client.borrow_mut();
 

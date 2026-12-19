@@ -12,10 +12,12 @@ static MODIFIERS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new
 
 /// Records the modifier keys a window event carried (no-op on Windows, which asks the OS).
 pub fn note_modifiers(m: gpui_kit::Modifiers) {
-    MODIFIERS.store(
-        u8::from(m.shift) | u8::from(m.control) << 1 | u8::from(m.alt) << 2,
-        std::sync::atomic::Ordering::Relaxed,
-    );
+    let v = u8::from(m.shift) | u8::from(m.control) << 1 | u8::from(m.alt) << 2;
+    let old = MODIFIERS.swap(v, std::sync::atomic::Ordering::Relaxed);
+    // TEMP (drag-debug): only when the value changes, or every mouse move floods the log
+    if old != v {
+        crate::dbg_log(&format!("note_modifiers {} -> {} (ctrl={} shift={} alt={})", old, v, m.control, m.shift, m.alt));
+    }
 }
 
 /// Whether Shift is held right now.

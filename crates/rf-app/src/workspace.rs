@@ -3443,7 +3443,10 @@ fn drop_files(paths: &ExternalPaths, dest: PathBuf, window: &mut Window, cx: &mu
     }
     let act = {
         let s = cx.global::<crate::settings::Settings>();
-        crate::file_drag::action(&sources, &dest, crate::file_drag::Mods::held(), s)
+        let m = crate::file_drag::Mods::held();
+        // TEMP (drag-debug)
+        crate::dbg_log(&format!("drop_files mods ctrl={} shift={} alt={}", m.ctrl, m.shift, m.alt));
+        crate::file_drag::action(&sources, &dest, m, s)
     };
     crate::file_drag::perform(cx, sources, dest, act, window);
 }

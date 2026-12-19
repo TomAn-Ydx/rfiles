@@ -705,7 +705,10 @@ impl FolderView {
         }
         let act = {
             let s = cx.global::<crate::settings::Settings>();
-            crate::file_drag::action(&sources, &dest, crate::file_drag::Mods::held(), s)
+            let m = crate::file_drag::Mods::held();
+            // TEMP (drag-debug)
+            crate::dbg_log(&format!("drop_into mods ctrl={} shift={} alt={}", m.ctrl, m.shift, m.alt));
+            crate::file_drag::action(&sources, &dest, m, s)
         };
         // a link lands in this folder and is selected here, like "Create link" in the menu
         if act == Some(crate::file_drag::Action::Link) {
