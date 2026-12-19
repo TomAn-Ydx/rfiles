@@ -11,6 +11,7 @@ mod conflict_dialog;
 mod ctx_menu;
 mod cut_marks;
 mod file_drag;
+mod drag_image;
 mod format_dialog;
 mod disk_usage;
 mod fluent_menu;

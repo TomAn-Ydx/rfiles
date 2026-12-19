@@ -11,20 +11,28 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName as L;
-use gpui_kit::component::{Icon, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use parking_lot::Mutex;
 
 use crate::folder_view::GridStyle;
 use crate::icons::Category;
 
-/// The drag in progress: (the row's path, everything dragged).
-static DRAG: Mutex<Option<(PathBuf, Vec<PathBuf>)>> = Mutex::new(None);
+/// The drag in progress: the row's path, everything dragged, and the picture the desktop
+/// shows under the pointer once the drag leaves the window.
+struct Current {
+    anchor: PathBuf,
+    items: Vec<PathBuf>,
+    /// The ghost's picture, premultiplied BGRA, handed to the desktop as the native drag
+    /// icon when the pointer leaves the window.
+    icon: Option<DragIcon>,
+}
 
-/// The drag of `anchor` started; `items` are all the files it carries.
-pub fn begin(anchor: PathBuf, items: Vec<PathBuf>) {
-    *DRAG.lock() = Some((anchor, items));
+static DRAG: Mutex<Option<Current>> = Mutex::new(None);
+
+/// The drag of `anchor` started; `items` are all the files it carries, `icon` is the ghost's
+/// picture (handed to the desktop as the native drag icon when the pointer leaves the window).
+pub fn begin(anchor: PathBuf, items: Vec<PathBuf>, icon: Option<DragIcon>) {
+    *DRAG.lock() = Some(Current { anchor, items, icon });
     *ACTION.lock() = None;
     *HOVER.lock() = None;
 }
@@ -34,7 +42,7 @@ pub fn take(p: &ExternalPaths) -> Vec<PathBuf> {
     *ACTION.lock() = None;
     let mut d = DRAG.lock();
     match d.take() {
-        Some((anchor, items)) if p.paths() == std::slice::from_ref(&anchor) => items,
+        Some(cur) if p.paths() == std::slice::from_ref(&cur.anchor) => cur.items,
         _ => p.paths().to_vec(),
     }
 }
@@ -42,14 +50,14 @@ pub fn take(p: &ExternalPaths) -> Vec<PathBuf> {
 /// Like [`take`], for hovering (the record stays).
 pub fn peek(p: &ExternalPaths) -> Vec<PathBuf> {
     match &*DRAG.lock() {
-        Some((anchor, items)) if p.paths() == std::slice::from_ref(anchor) => items.clone(),
+        Some(cur) if p.paths() == std::slice::from_ref(&cur.anchor) => cur.items.clone(),
         _ => p.paths().to_vec(),
     }
 }
 
 /// The files the drag in progress carries (for the rules; `[]` when another app drags).
 pub fn sources() -> Vec<PathBuf> {
-    DRAG.lock().as_ref().map(|(_, items)| items.clone()).unwrap_or_default()
+    DRAG.lock().as_ref().map(|cur| cur.items.clone()).unwrap_or_default()
 }
 
 /// One of our drags is in progress (a row was grabbed and not dropped yet).
@@ -57,13 +65,42 @@ pub fn dragging() -> bool {
     DRAG.lock().is_some()
 }
 
-/// What the desktop gets when the drag leaves the window.
+/// Drops the record of a drag that ended outside our window (where no drop handler runs).
+pub fn forget_stale(cx: &App) {
+    if !cx.has_active_drag() && DRAG.lock().is_some() {
+        *DRAG.lock() = None;
+        *ACTION.lock() = None;
+        *HOVER.lock() = None;
+    }
+}
+
+/// What the desktop gets when the drag leaves the window: the files, the ghost's picture
+/// as the drag icon the compositor moves under the pointer, and the drag actions to offer.
 pub fn payload(p: &ExternalPaths) -> Option<ExternalDragPayload> {
     let items = peek(p);
-    (!items.is_empty()).then(|| ExternalDragPayload::Files(FileDragPaths::new(items.into_iter().map(|p| {
+    if items.is_empty() {
+        return None;
+    }
+    let paths = FileDragPaths::new(items.into_iter().map(|p| {
         let dir = p.is_dir();
         (p, dir)
-    }))))
+    }));
+    let icon = DRAG.lock().as_ref().and_then(|cur| cur.icon.clone());
+    // The actions the desktop offers, decided by the keys held when the drag leaves the
+    // window: with Ctrl the drop is a copy, so copy is offered and the desktop shows its
+    // copy cursor; without it the drop is a move, and only move is offered so the desktop
+    // shows its move cursor instead of the copy one. (The mask can only be set once, at
+    // drag start, so keys pressed later don't change it.)
+    let actions = DragActions::new(if Mods::held().ctrl {
+        DragActions::COPY | DragActions::MOVE
+    } else {
+        DragActions::MOVE
+    });
+    Some(ExternalDragPayload::Files {
+        paths,
+        icon,
+        actions,
+    })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -178,11 +215,12 @@ pub fn hover(dest: Option<PathBuf>) {
 pub fn refresh(window: &mut Window, cx: &mut App) {
     let act = {
         let (dest, src) = (HOVER.lock().clone(), sources());
+        let s = cx.global::<crate::settings::Settings>();
         match (dest, src.first()) {
-            (Some(dest), Some(src)) => {
-                let s = cx.global::<crate::settings::Settings>();
-                action(std::slice::from_ref(src), &dest, Mods::held(), s)
-            }
+            (Some(dest), Some(src)) => action(std::slice::from_ref(src), &dest, Mods::held(), s),
+            // nothing under the pointer — the drag's own icon, or a spot that takes no drop:
+            // the keys held still say what a drop would do, so the cursor keeps answering
+            (None, Some(src)) => action(std::slice::from_ref(src), src, Mods::held(), s),
             _ => None,
         }
     };
@@ -212,7 +250,8 @@ pub enum Look {
 
 /// The drag ghost: the dragged item's own picture and name, in the folder view's shape and
 /// look - not a card of its own. The folder view snapshots the item's visuals at drag start
-/// (the preview is a standalone entity), then renders them here.
+/// (the preview is a standalone entity) and composes them into one picture with
+/// [`crate::drag_image::build`], shown inside the window and handed to the desktop outside.
 pub struct Ghost {
     pub name: SharedString,
     /// The file's picture or thumbnail, when the folder view has one.
@@ -227,6 +266,10 @@ pub struct Ghost {
     /// How many items the drag carries; more than one shows a count badge.
     pub count: usize,
     pub look: Look,
+    /// The ghost's picture, built once at drag start; see [`crate::drag_image`].
+    pub image: Option<Arc<RenderImage>>,
+    /// The logical size to draw `image` at.
+    pub size: Size<Pixels>,
 }
 
 impl Ghost {
@@ -239,131 +282,26 @@ impl Ghost {
             is_thumb: false,
             symlink: false,
             dim: false,
-            count,
+            // the name already says "N items", so no count pill on top
+            count: 1,
             look,
+            image: None,
+            size: Size::default(),
         }
     }
 }
 
-/// A small badge on the picture's corner: bottom right, or top right when `top`.
-fn with_badge(visual: AnyElement, p: &crate::theme::Palette, top: bool, inner: impl IntoElement) -> AnyElement {
-    let mut badge = div()
-        .absolute()
-        .right_0()
-        .px(px(3.))
-        .py(px(1.))
-        .rounded(px(4.))
-        .bg(p.card_bg)
-        .border_1()
-        .border_color(p.border)
-        .text_xs();
-    badge = if top { badge.top_0() } else { badge.bottom_0() };
-    div().relative().child(visual).child(badge.child(inner)).into_any_element()
-}
-
 impl Render for Ghost {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let p = crate::theme::Palette::for_window(window);
-        let look = self.look.clone();
-        let (visual_px, is_row) = match &look {
-            Look::Tile { visual_px, .. } => (*visual_px, false),
-            Look::Row { icon_px } => (*icon_px, true),
-        };
-        // the picture or the file-type icon, exactly as the folder view draws it
-        let mut visual: AnyElement = match &self.thumb {
-            Some(im) => img(im.clone())
-                .size(visual_px)
-                .object_fit(ObjectFit::Contain)
-                .when(self.is_thumb, |i| i.rounded(px(4.)))
-                .into_any_element(),
-            None => Icon::new(crate::icons::icon_for(self.cat))
-                .size(if is_row { visual_px } else { visual_px * 0.6 })
-                .text_color(crate::theme::kind_color(self.cat, p.dark))
-                .into_any_element(),
-        };
-        // a symbolic link: a badge on the icon's corner
-        if self.symlink {
-            visual = div()
-                .relative()
-                .child(visual)
-                .child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .bottom_0()
-                        .p(px(2.))
-                        .rounded(px(4.))
-                        .bg(p.card_bg)
-                        .border_1()
-                        .border_color(p.border)
-                        .child(Icon::new(L::Link).size(px(12.)).text_color(p.text_secondary)),
-                )
-                .into_any_element();
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // While the desktop owns the drag (the pointer left the window and came back), the
+        // compositor draws this same picture under the cursor: drawing ours too would show
+        // two ghosts.
+        if cx.platform_drag_active() {
+            return Empty.into_any_element();
         }
-        // several items: the count on the other corner
-        if self.count > 1 {
-            visual = with_badge(visual, &p, true, div().child(SharedString::from(crate::i18n::items(self.count))));
-        }
-        // the name, in the tile's or the row's typography
-        let label = match &look {
-            Look::Tile { style: GridStyle::Tiles, .. } => div()
-                .w_full()
-                .text_xs()
-                .text_center()
-                .line_clamp(2)
-                .text_ellipsis()
-                .when(self.dim, |d| d.opacity(0.6))
-                .child(self.name.clone())
-                .into_any_element(),
-            Look::Tile { style: GridStyle::Cards, .. } => div()
-                .text_sm()
-                .font_weight(FontWeight::MEDIUM)
-                .whitespace_nowrap()
-                .overflow_hidden()
-                .text_ellipsis()
-                .when(self.dim, |d| d.opacity(0.6))
-                .child(self.name.clone())
-                .into_any_element(),
-            _ => div()
-                .flex_1()
-                .min_w_0()
-                .text_sm()
-                .whitespace_nowrap()
-                .overflow_hidden()
-                .text_ellipsis()
-                .when(self.dim, |d| d.opacity(0.6))
-                .child(self.name.clone())
-                .into_any_element(),
-        };
-        match look {
-            Look::Tile { style: GridStyle::Tiles, tile_w, visual_px, .. } => v_flex()
-                .p_1()
-                .gap_1()
-                .items_center()
-                .w(tile_w)
-                .child(div().size(visual_px + px(4.)).flex().items_center().justify_center().child(visual))
-                .child(label)
-                .into_any_element(),
-            Look::Tile { style: GridStyle::Cards, visual_px, .. } => h_flex()                .px_2()
-                .gap_3()
-                .items_center()
-                .child(div().size(visual_px + px(4.)).flex_shrink_0().flex().items_center().justify_center().child(visual))
-                .child(label)
-                .into_any_element(),
-            Look::Tile { style: GridStyle::List, visual_px, .. } => h_flex()
-                .px_2()
-                .gap_2()
-                .items_center()
-                .child(div().size(visual_px).flex_shrink_0().flex().items_center().justify_center().child(visual))
-                .child(label)
-                .into_any_element(),
-            Look::Row { icon_px, .. } => h_flex()
-                .px_2()
-                .gap_2()
-                .items_center()
-                .child(div().size(icon_px).flex_shrink_0().flex().items_center().justify_center().child(visual))
-                .child(label)
-                .into_any_element(),
+        match &self.image {
+            Some(image) => img(image.clone()).w(self.size.width).h(self.size.height).into_any_element(),
+            None => Empty.into_any_element(),
         }
     }
 }
@@ -377,7 +315,7 @@ mod tests {
     #[test]
     fn a_row_stands_for_its_selection() {
         let (a, b) = (PathBuf::from("/d/a"), PathBuf::from("/d/b"));
-        begin(a.clone(), vec![a.clone(), b.clone()]);
+        begin(a.clone(), vec![a.clone(), b.clone()], None);
         let row = ExternalPaths(vec![a.clone()].into());
         assert_eq!(peek(&row), [a.clone(), b.clone()]);
         // another app's drop of other files is left alone

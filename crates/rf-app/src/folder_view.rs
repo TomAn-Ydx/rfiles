@@ -3345,7 +3345,7 @@ impl FolderView {
     fn draggable<E: StatefulInteractiveElement>(&self, el: E, ei: u32, look: Look, cx: &mut Context<Self>) -> E {
         let Some(path) = self.path_of(ei) else { return el };
         let me = cx.entity().downgrade();
-        el.on_drag(ExternalPaths(smallvec::smallvec![path]), move |p: &ExternalPaths, _, _, cx| {
+        el.on_drag(ExternalPaths(smallvec::smallvec![path]), move |p: &ExternalPaths, _, window, cx| {
             let anchor = p.paths()[0].clone();
             // the whole selection when the row is in it, else just the row
             let items = me
@@ -3355,12 +3355,24 @@ impl FolderView {
                 .unwrap_or_else(|| vec![anchor.clone()]);
             let count = items.len();
             // the ghost carries the item's own picture and name, snapshotted from this view
-            let ghost = me
+            let mut ghost = me
                 .upgrade()
                 .map(|v| v.update(cx, |v, cx2| v.drag_ghost(ei, count, look.clone(), cx2)))
                 .unwrap_or_else(|| Ghost::plain(count, look.clone()));
+            // compose the ghost's picture once: the drag preview and the native drag icon are
+            // the same pixels
+            let built = crate::drag_image::build(&ghost, window);
+            ghost.image = Some(built.image);
+            ghost.size = built.size;
             let ghost = cx.new(|_| ghost);
-            crate::file_drag::begin(anchor, items);
+            crate::file_drag::begin(anchor, items, Some(built.icon));
+            // Hold the ghost at its top-middle under the pointer, so it changes place not at
+            // all when the drag leaves the window and the desktop's drag icon — held at its
+            // top-middle too — takes over.
+            cx.set_drag_preview_offset(Some(point(
+                px(f32::from(built.size.width) / 2.0),
+                px(0.0),
+            )));
             ghost
         })
         .external_drag_payload::<ExternalPaths>(|p, _, _| crate::file_drag::payload(p))
@@ -3390,6 +3402,9 @@ impl FolderView {
             dim,
             count,
             look,
+            // the picture is composed by the caller, which has the window's scale and font
+            image: None,
+            size: Size::default(),
         }
     }
 

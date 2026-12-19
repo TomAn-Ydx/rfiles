@@ -889,6 +889,12 @@ pub struct App {
 
     pub(crate) actions: Rc<ActionRegistry>,
     pub(crate) active_drag: Option<AnyDrag>,
+    /// Where the active drag's preview sits under the pointer: the preview's top-left is
+    /// drawn at `pointer - drag_preview_offset`, instead of the grab point (`cursor_offset`).
+    /// `None` keeps the grab point under the pointer. Used to hold the ghost at its
+    /// top-middle, so it changes place not at all when the drag leaves the window and the
+    /// desktop's own drag icon (held top-middle) takes over.
+    pub(crate) drag_preview_offset: Option<Point<Pixels>>,
     /// Which mouse button started the active drag. Drop handlers read this to tell a
     /// right-button drag (which asks what to do with the files) from a left one; it is cleared
     /// when the drag ends, dropped or handed to the platform.
@@ -1035,6 +1041,7 @@ impl App {
                 actions: Rc::new(ActionRegistry::default()),
                 pending_updates: 0,
                 active_drag: None,
+                drag_preview_offset: None,
                 drag_button: None,
                 right_drag_enabled: true,
                 platform_owned_drag: None,
@@ -3017,6 +3024,23 @@ impl App {
     /// Is there currently something being dragged?
     pub fn has_active_drag(&self) -> bool {
         self.active_drag.is_some()
+    }
+
+    /// Is a native (platform) drag running right now? That is the case from the moment the
+    /// pointer leaves our window with a drag until the drag ends: the compositor owns the
+    /// drag and draws its own drag icon under the pointer, even after the pointer comes back
+    /// over our window. The in-window ghost should stay hidden meanwhile, or it would show
+    /// twice.
+    pub fn platform_drag_active(&self) -> bool {
+        self.platform_owned_drag.is_some()
+    }
+
+    /// Places the active drag's preview with its top-left at `pointer - offset` (the preview
+    /// is drawn under the pointer while a drag runs inside the window). `None` restores the
+    /// default: the grab point stays under the pointer. A new drag starts without an offset,
+    /// so this only affects the drag it is set during.
+    pub fn set_drag_preview_offset(&mut self, offset: Option<Point<Pixels>>) {
+        self.drag_preview_offset = offset;
     }
 
     /// Gets the cursor style of the currently active drag operation.

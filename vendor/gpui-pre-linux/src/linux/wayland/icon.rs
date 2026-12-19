@@ -77,7 +77,7 @@ impl Drop for IconState {
 static FILE_SERIAL: AtomicU64 = AtomicU64::new(0);
 
 /// An unlinked, mmap-able file holding the icon pixels for `wl_shm`.
-fn shm_file(pixels: &[u8]) -> Option<std::fs::File> {
+pub(crate) fn shm_file(pixels: &[u8]) -> Option<std::fs::File> {
     #[cfg(target_os = "linux")]
     {
         use std::os::fd::FromRawFd;

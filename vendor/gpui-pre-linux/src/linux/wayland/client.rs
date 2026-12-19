@@ -2,7 +2,7 @@ use std::{
     cell::{RefCell, RefMut},
     hash::Hash,
     os::{
-        fd::{AsRawFd, BorrowedFd, FromRawFd as _, RawFd},
+        fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd as _, RawFd},
         unix::net::UnixStream,
     },
     path::PathBuf,
@@ -116,7 +116,7 @@ use crate::linux::{
     xdg_desktop_portal::{Event as XDPEvent, XDPEventSource},
 };
 use gpui::{
-    AnyWindowHandle, Bounds, Capslock, CursorStyle, DevicePixels, ExternalDragPayload,
+    AnyWindowHandle, Bounds, Capslock, CursorStyle, DevicePixels, DragIcon, ExternalDragPayload,
     FileDragPaths, FileDropEvent, ForegroundExecutor, GraphicalEnvironment, KeyDownEvent,
     KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent,
     MouseExitEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, Pixels, PlatformDisplay,
@@ -541,6 +541,46 @@ pub(crate) struct ExternalDrag {
     source: wl_data_source::WlDataSource,
     bytes: Vec<u8>,
     window: WaylandWindowStatePtr,
+    /// The drag icon surface and the buffer it shows, kept alive for the drag.
+    icon: Option<(wl_surface::WlSurface, wl_buffer::WlBuffer)>,
+}
+
+/// A `wl_surface` holding the picture the compositor moves under the pointer during a native
+/// drag. The pixels are premultiplied BGRA, which is `wl_shm`'s `ARGB8888` byte order here.
+fn create_drag_icon(
+    globals: &Globals,
+    icon: &DragIcon,
+) -> Option<(wl_surface::WlSurface, wl_buffer::WlBuffer)> {
+    let (width, height) = (icon.width as i32, icon.height as i32);
+    if width <= 0 || height <= 0 || icon.pixels.len() != width as usize * height as usize * 4 {
+        return None;
+    }
+    let file = super::icon::shm_file(&icon.pixels)?;
+    let pool = globals
+        .shm
+        .create_pool(file.as_fd(), icon.pixels.len() as i32, &globals.qh, ());
+    let buffer = pool.create_buffer(
+        0,
+        width,
+        height,
+        width * 4,
+        wl_shm::Format::Argb8888,
+        &globals.qh,
+        (),
+    );
+    pool.destroy();
+    if buffer.id().is_null() {
+        return None;
+    }
+    let surface = globals.compositor.create_surface(&globals.qh, ());
+    // the buffer holds device pixels: tell the compositor the logical scale so the picture
+    // keeps its in-window size on HiDPI screens
+    let scale = icon.scale.max(1) as i32;
+    surface.set_buffer_scale(scale);
+    surface.attach(Some(&buffer), 0, 0);
+    surface.damage(0, 0, width, height);
+    surface.commit();
+    Some((surface, buffer))
 }
 
 fn file_uri_list(paths: &FileDragPaths) -> String {
@@ -708,7 +748,11 @@ impl WaylandClientStatePtr {
             return false;
         };
 
-        let ExternalDragPayload::Files(paths) = payload;
+        let ExternalDragPayload::Files {
+            paths,
+            icon,
+            actions,
+        } = payload;
         let uri_list = file_uri_list(paths);
         if uri_list.is_empty() {
             return false;
@@ -718,13 +762,39 @@ impl WaylandClientStatePtr {
         let source =
             data_device_manager.create_data_source(&state.globals.qh, DataSourceKind::Drag);
         source.offer(FILE_LIST_MIME_TYPE.to_string());
-        source.set_actions(DndAction::Copy | DndAction::Move);
-        data_device.start_drag(Some(&source), surface, None, serial.as_raw());
+        // The actions we offer decide the compositor's drag cursor (Plasma: copy offered +
+        // Ctrl held shows the copy cursor, move only shows the move cursor).
+        let dnd_actions = DndAction::from_bits_truncate(actions.0);
+        source.set_actions(dnd_actions);
+        // The picture under the pointer while the drag is outside our window (the compositor
+        // draws it; the top-left corner sits at the pointer).
+        let drag_icon = icon.as_ref();
+        let icon = drag_icon.and_then(|icon| create_drag_icon(&state.globals, icon));
+        data_device.start_drag(
+            Some(&source),
+            surface,
+            icon.as_ref().map(|(surface, _)| surface),
+            serial.as_raw(),
+        );
+
+        // Hold the icon at its top-middle under the pointer instead of its top-left, like
+        // Dolphin does: `wl_surface.offset` moves the icon relative to the pointer, but only
+        // takes effect together with a buffer attach, so re-attach the same buffer. The
+        // offset must come after start_drag: the compositor only tracks the icon's offset
+        // once the drag has started.
+        if let (Some((icon_surface, icon_buffer)), Some(icon)) = (&icon, drag_icon) {
+            let logical_width = icon.width as f32 / (icon.scale.max(1)) as f32;
+            let dx = -((logical_width / 2.0).round() as i32);
+            icon_surface.offset(dx, 0);
+            icon_surface.attach(Some(icon_buffer), 0, 0);
+            icon_surface.commit();
+        }
 
         state.external_drag = Some(ExternalDrag {
             source,
             bytes: uri_list.into_bytes(),
             window,
+            icon,
         });
         true
     }
@@ -3119,6 +3189,10 @@ impl Dispatch<wl_data_source::WlDataSource, DataSourceKind> for WaylandClientSta
                 let Some(external_drag) = state.external_drag.take() else {
                     return;
                 };
+                if let Some((surface, buffer)) = &external_drag.icon {
+                    surface.destroy();
+                    buffer.destroy();
+                }
                 external_drag.source.destroy();
 
                 let input = PlatformInput::FileDrop(FileDropEvent::Ended);

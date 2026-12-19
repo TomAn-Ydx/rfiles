@@ -3055,6 +3055,9 @@ impl Interactivity {
                         {
                             *clicked_state.borrow_mut() = ElementClickedState::default();
                             let cursor_offset = event.position - hitbox.origin;
+                            // A fresh drag starts without a preview offset, unless the drag
+                            // itself sets one while building its ghost.
+                            cx.drag_preview_offset = None;
                             let drag = (listener.render)(
                                 listener.value.as_ref(),
                                 cursor_offset,

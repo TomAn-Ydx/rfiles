@@ -3956,7 +3956,10 @@ impl Window {
             self.prompt = Some(prompt);
         } else if let Some(active_drag) = cx.active_drag.take() {
             let mut element = active_drag.view.clone().into_any_element();
-            let offset = self.mouse_position() - active_drag.cursor_offset;
+            // The drag can ask for the preview to sit somewhere else under the pointer (our
+            // ghost is held at its top-middle, like the desktop's drag icon).
+            let cursor_offset = cx.drag_preview_offset.unwrap_or(active_drag.cursor_offset);
+            let offset = self.mouse_position() - cursor_offset;
             element.prepaint_as_root(offset, AvailableSpace::min_size(), self, cx);
             active_drag_element = Some(element);
             cx.active_drag = Some(active_drag);
@@ -5909,6 +5912,8 @@ impl Window {
                     self.mouse_position = position;
                     let source_window = self.handle.window_id();
                     if !cx.restore_platform_drag(source_window) && cx.active_drag.is_none() {
+                        // another app's drag: no preview offset of our own
+                        cx.drag_preview_offset = None;
                         cx.active_drag = Some(AnyDrag {
                             value: Arc::new(paths.clone()),
                             view: cx.new(|_| paths).into(),
@@ -6017,7 +6022,7 @@ impl Window {
         let PlatformInput::MouseMove(mouse_move) = event else {
             return;
         };
-        if mouse_move.pressed_button != Some(MouseButton::Left) {
+        if cx.drag_button.is_none() || mouse_move.pressed_button != cx.drag_button {
             return;
         }
         if Bounds::new(Point::default(), self.viewport_size).contains(&mouse_move.position) {
@@ -9197,10 +9202,10 @@ mod tests {
                 .size_full()
                 .on_drag(self.path.clone(), |_, _, _, cx| cx.new(|_| Empty))
                 .external_drag_payload(|path: &PathBuf, _, _| {
-                    Some(ExternalDragPayload::Files(FileDragPaths::new([(
-                        path.clone(),
-                        true,
-                    )])))
+                    Some(ExternalDragPayload::Files {
+                        paths: FileDragPaths::new([(path.clone(), true)]),
+                        icon: None,
+                    })
                 })
                 .on_drag_move({
                     let observed_drag_moves = self.observed_drag_moves.clone();

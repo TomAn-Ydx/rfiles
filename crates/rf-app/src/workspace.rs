@@ -3990,7 +3990,10 @@ impl Render for Workspace {
                 // the cursor's answer follows the keys even when the pointer stands still
                 crate::file_drag::refresh(window, cx);
             })
-            .on_mouse_move(|e: &MouseMoveEvent, _, _| crate::sys::note_modifiers(e.modifiers))
+            .on_mouse_move(|e: &MouseMoveEvent, _, cx| {
+                crate::sys::note_modifiers(e.modifiers);
+                crate::file_drag::forget_stale(cx);
+            })
             .relative()
             .children(backdrop_layers)
             .child(titlebar)

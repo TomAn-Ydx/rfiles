@@ -726,7 +726,50 @@ impl ExternalPaths {
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub enum ExternalDragPayload {
     /// Real on-disk paths, handed to the platform as an outbound file drag.
-    Files(FileDragPaths),
+    Files {
+        /// The paths the drag carries.
+        paths: FileDragPaths,
+        /// The picture the platform shows under the pointer during the native drag
+        /// (the app's drag ghost); `None` leaves the compositor's plain cursor.
+        icon: Option<DragIcon>,
+        /// The drag actions the source offers to the desktop. The compositor picks the
+        /// drag cursor from them: Plasma, for one, shows its copy cursor only when copy
+        /// is offered (and Ctrl is held), and its move cursor otherwise.
+        actions: DragActions,
+    },
+}
+
+/// The drag actions a source offers (`wl_data_source` action mask values).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DragActions(pub u32);
+
+impl DragActions {
+    /// The target may copy.
+    pub const COPY: u32 = 1;
+    /// The target may move.
+    pub const MOVE: u32 = 2;
+    /// The target asks what to do.
+    pub const ASK: u32 = 4;
+
+    /// Copy or move, or both: `DragActions(DragActions::COPY | DragActions::MOVE)`.
+    pub const fn new(bits: u32) -> Self {
+        Self(bits)
+    }
+}
+
+/// A picture shown under the pointer while a native drag runs outside the window.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct DragIcon {
+    /// Premultiplied BGRA, row-major, `width * height * 4` bytes — GPUI's image layout,
+    /// which is also `wl_shm`'s `ARGB8888` on little-endian machines.
+    pub pixels: Vec<u8>,
+    /// Picture width in pixels.
+    pub width: u32,
+    /// Picture height in pixels.
+    pub height: u32,
+    /// Buffer scale: device pixels per logical pixel, so the compositor draws the picture
+    /// at the same logical size as the in-window ghost on HiDPI screens (at least 1).
+    pub scale: u32,
 }
 
 /// Paths handed to the platform for a native file drag. Directory metadata is

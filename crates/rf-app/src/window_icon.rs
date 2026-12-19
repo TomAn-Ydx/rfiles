@@ -100,8 +100,9 @@ fn square_premultiplied(b: &rf_linux::thumbs::Bgra) -> Vec<u8> {
     out
 }
 
-/// A Lucide glyph from the bundled asset set, drawn in `color` at `size`.
-fn glyph_pixels(glyph: L, color: u32, size: u32) -> Arc<[u8]> {
+/// A Lucide glyph from the bundled asset set, drawn in `color` at `size`, as premultiplied
+/// RGBA (the drag ghost's picture swaps it to BGRA).
+pub(crate) fn glyph_pixels(glyph: L, color: u32, size: u32) -> Arc<[u8]> {
     let empty: Arc<[u8]> = Arc::from([]);
     let Ok(Some(svg)) = AllAssets.load(&glyph.path()) else {
         return empty;

@@ -16,6 +16,7 @@ use crate::{
     Bounds, DevicePixels, Hsla, Pixels, PlatformTextSystem, Point, Result, SharedString, Size,
     StrikethroughStyle, TextRenderingMode, UnderlineStyle, px,
 };
+use crate::util::round_half_toward_zero;
 use anyhow::Context as _;
 use collections::{FxHashMap, FxHashSet};
 use core::fmt;
@@ -245,6 +246,28 @@ enum CachedFont {
     Direct(FontId),
     Fallback(FontId),
     Missing(Arc<anyhow::Error>),
+}
+
+/// One line of text rasterized into a premultiplied BGRA bitmap, for pictures handed to the
+/// platform (such as a native drag icon) instead of being painted into a window.
+#[derive(Clone, Debug, Default)]
+pub struct RasterizedText {
+    /// Bitmap width in device pixels.
+    pub width: u32,
+    /// Bitmap height in device pixels.
+    pub height: u32,
+    /// Distance from the top of the bitmap to the text baseline, in device pixels.
+    pub baseline: f32,
+    /// Height of the font's ascender above the baseline, in device pixels.
+    pub ascent: f32,
+    /// Depth of the font's descender below the baseline, in device pixels.
+    pub descent: f32,
+    /// Margin left around the glyphs on every side, in device pixels.
+    pub margin: f32,
+    /// Width of the shaped line (the advance from its start to its end), in device pixels.
+    pub advance: f32,
+    /// Premultiplied BGRA pixels, row-major.
+    pub pixels: Vec<u8>,
 }
 
 impl TextSystem {
@@ -550,6 +573,100 @@ impl TextSystem {
             .rasterize_glyph(params, raster_bounds)
     }
 
+    /// Blend one rasterized glyph into a premultiplied BGRA bitmap, placing its baseline at
+    /// `origin` the same way `Window::paint_glyph` places it on screen.
+    #[allow(clippy::too_many_arguments)]
+    fn blend_glyph_into(
+        &self,
+        pixels: &mut [u8],
+        width: u32,
+        height: u32,
+        origin: Point<Pixels>,
+        font_id: FontId,
+        glyph_id: GlyphId,
+        font_size: Pixels,
+        is_emoji: bool,
+        ink: (f32, f32, f32, f32),
+        scale_factor: f32,
+    ) -> Result<()> {
+        let scaled = origin.scale(scale_factor);
+        // subpixel positioning, quantized the way paint_glyph does it
+        let quantized = Point::new(
+            round_half_toward_zero(scaled.x.0 * SUBPIXEL_VARIANTS_X as f32)
+                / SUBPIXEL_VARIANTS_X as f32,
+            round_half_toward_zero(scaled.y.0 * SUBPIXEL_VARIANTS_Y as f32)
+                / SUBPIXEL_VARIANTS_Y as f32,
+        );
+        let subpixel_variant = Point::new(
+            (quantized.x.fract() * SUBPIXEL_VARIANTS_X as f32) as u8,
+            (quantized.y.fract() * SUBPIXEL_VARIANTS_Y as f32) as u8,
+        );
+        let integer_origin = Point::new(quantized.x.trunc() as i32, quantized.y.trunc() as i32);
+        let params = RenderGlyphParams {
+            font_id,
+            glyph_id,
+            font_size,
+            subpixel_variant,
+            scale_factor,
+            is_emoji,
+            subpixel_rendering: false,
+            dilation: 0,
+        };
+        let bounds = self.raster_bounds(&params)?;
+        if bounds.size.width.0 <= 0 || bounds.size.height.0 <= 0 {
+            return Ok(());
+        }
+        let (size, bytes) = self.rasterize_glyph(&params)?;
+        let (gw, gh) = (size.width.0.max(0) as u32, size.height.0.max(0) as u32);
+        if gw == 0 || gh == 0 {
+            return Ok(());
+        }
+        let gx = integer_origin.x + bounds.origin.x.0;
+        let gy = integer_origin.y + bounds.origin.y.0;
+        // monochrome glyphs come as one coverage byte per pixel, colour glyphs as BGRA
+        let is_mask = bytes.len() as u64 == gw as u64 * gh as u64;
+        let is_color = bytes.len() as u64 == gw as u64 * gh as u64 * 4;
+        if !is_mask && !is_color {
+            return Ok(());
+        }
+        let (cr, cg, cb, ca) = ink;
+        for py in 0..gh {
+            let dy = gy + py as i32;
+            if dy < 0 || dy >= height as i32 {
+                continue;
+            }
+            for px_ in 0..gw {
+                let dx = gx + px_ as i32;
+                if dx < 0 || dx >= width as i32 {
+                    continue;
+                }
+                let d = ((dy as u32 * width + dx as u32) * 4) as usize;
+                if is_mask {
+                    let coverage = bytes[(py * gw + px_) as usize] as f32 / 255.0;
+                    let alpha = coverage * ca;
+                    if alpha <= 0.0 {
+                        continue;
+                    }
+                    let inv = 1.0 - alpha;
+                    // premultiplied source over premultiplied destination
+                    let src = [cb * alpha, cg * alpha, cr * alpha, alpha];
+                    for c in 0..4 {
+                        pixels[d + c] =
+                            (src[c] * 255.0 + pixels[d + c] as f32 * inv).round().clamp(0.0, 255.0) as u8;
+                    }
+                } else {
+                    let s = ((py * gw + px_) * 4) as usize;
+                    let inv = 1.0 - bytes[s + 3] as f32 / 255.0;
+                    for c in 0..4 {
+                        pixels[d + c] =
+                            (bytes[s + c] as f32 + pixels[d + c] as f32 * inv).round().clamp(0.0, 255.0) as u8;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Returns the dilation level to use for a glyph painted in the given color.
     pub(crate) fn glyph_dilation_for_color(&self, color: Hsla) -> u8 {
         self.platform_text_system.glyph_dilation_for_color(color)
@@ -709,6 +826,72 @@ impl WindowTextSystem {
             decoration_runs,
         }
     }
+
+    /// Shape and rasterize one line of `text` in `font` at `font_size`, painted in `color`,
+    /// with `scale_factor` device pixels per logical pixel. The bitmap covers the line's own
+    /// width and height plus a one-logical-pixel margin for glyphs that overhang the line box.
+    pub fn rasterize_line(
+        &self,
+        text: &str,
+        font: &Font,
+        font_size: Pixels,
+        color: Hsla,
+        scale_factor: f32,
+    ) -> Result<RasterizedText> {
+        if text.is_empty() {
+            return Ok(RasterizedText::default());
+        }
+        let run = TextRun {
+            len: text.len(),
+            font: font.clone(),
+            color,
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let layout = self.layout_line(text, font_size, &[run], None);
+        // one logical pixel of margin, so glyphs poking out of the line box still fit
+        let margin = 1.0_f32;
+        let ascent = f32::from(layout.ascent);
+        let descent = f32::from(layout.descent);
+        let width = ((f32::from(layout.width) + margin * 2.0) * scale_factor).ceil().max(1.0) as u32;
+        let height = ((ascent + descent + margin * 2.0) * scale_factor).ceil().max(1.0) as u32;
+        let mut pixels = vec![0u8; width as usize * height as usize * 4];
+        let rgb = color.to_rgb();
+        let ink = (rgb.r, rgb.g, rgb.b, rgb.a);
+        for run in &layout.runs {
+            for glyph in &run.glyphs {
+                // the baseline sits one margin below the top of the bitmap
+                let origin = Point::new(
+                    px(margin) + glyph.position.x,
+                    px(margin + ascent) + glyph.position.y,
+                );
+                self.blend_glyph_into(
+                    &mut pixels,
+                    width,
+                    height,
+                    origin,
+                    run.font_id,
+                    glyph.id,
+                    layout.font_size,
+                    glyph.is_emoji,
+                    ink,
+                    scale_factor,
+                )?;
+            }
+        }
+        Ok(RasterizedText {
+            width,
+            height,
+            baseline: (margin + ascent) * scale_factor,
+            ascent: ascent * scale_factor,
+            descent: descent * scale_factor,
+            margin: margin * scale_factor,
+            advance: f32::from(layout.width) * scale_factor,
+            pixels,
+        })
+    }
+
 
     /// Shape a multi line string of text, at the given font_size, for painting to the screen.
     /// Subsets of the text can be styled independently with the `runs` parameter.

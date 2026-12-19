@@ -607,7 +607,7 @@ impl PlatformWindow for TestWindow {
     fn start_external_drag(&self, payload: &crate::ExternalDragPayload) -> bool {
         let mut state = self.0.lock();
         match payload {
-            crate::ExternalDragPayload::Files(paths) => {
+            crate::ExternalDragPayload::Files { paths, .. } => {
                 state.external_drag_files.extend_from_slice(paths.entries());
             }
         }
