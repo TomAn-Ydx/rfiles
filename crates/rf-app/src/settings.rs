@@ -334,6 +334,9 @@ pub struct Settings {
     pub default_view: DefaultView,
     /// Buttons shown in the navigation row.
     pub address_bar_buttons: AddressBarButtons,
+    /// Columns view: the current folder stands in the leftmost column; its parents are still
+    /// there, to the left, reached by scrolling.
+    pub columns_from_folder: bool,
     pub show_hidden: bool,
     pub preview_open: bool,
     pub sidebar_open: bool,
@@ -533,6 +536,7 @@ impl Default for Settings {
             language: Lang::System,
             default_view: DefaultView::Adaptive,
             address_bar_buttons: AddressBarButtons::default(),
+            columns_from_folder: false,
             show_hidden: false,
             preview_open: true,
             sidebar_open: true,
