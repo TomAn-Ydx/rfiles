@@ -161,7 +161,7 @@ impl Viewer for CsvViewer {
                         .px_2()
                         .overflow_hidden()
                         .whitespace_nowrap()
-                        .text_ellipsis()
+                        .text_overflow(crate::theme::ellipsis())
                         .border_l_1()
                         .border_color(p.divider)
                         .child(v),

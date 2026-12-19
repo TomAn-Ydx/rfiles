@@ -377,7 +377,7 @@ impl Render for DiskUsageView {
                     .on_click(cx.listener(move |v, ev: &ClickEvent, _, cx| v.activate(id, ev.click_count(), cx)))
                     .on_mouse_down(MouseButton::Right, cx.listener(move |v, _, window, cx| v.context_menu(id, window, cx)))
                     .child(Icon::new(icons::icon_for(cat)).size(px(16.)).text_color(theme::kind_color(cat, p.dark)))
-                    .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(t.name(id).to_string()))
+                    .child(div().flex_1().min_w_0().overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().child(t.name(id).to_string()))
                     .child(div().w(px(76.)).flex_shrink_0().text_right().text_color(p.text_secondary).child(format::size(w)))
                     .child(
                         div()
@@ -447,15 +447,15 @@ impl Render for DiskUsageView {
             // clicks, which is the same folder either way
             let label_color = if is_dir { p.text } else { gpui::white() };
             if head {
-                cell = cell.px_1p5().flex().items_center().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(label_color).whitespace_nowrap().child(div().overflow_hidden().text_ellipsis().child(format!("{}  {}", t.name(id), format::size(t.weight(id, metric)))));
+                cell = cell.px_1p5().flex().items_center().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(label_color).whitespace_nowrap().child(div().overflow_hidden().text_overflow(crate::theme::ellipsis()).child(format!("{}  {}", t.name(id), format::size(t.weight(id, metric)))));
             } else if !is_dir && r.w > 44. && r.h > 20. {
                 let big = r.w > 80. && r.h > 36.;
-                cell = cell.p_1().text_xs().text_color(label_color).child(div().overflow_hidden().text_ellipsis().whitespace_nowrap().child(t.name(id).to_string())).when(big, |d| {
+                cell = cell.p_1().text_xs().text_color(label_color).child(div().overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().child(t.name(id).to_string())).when(big, |d| {
                     d.child(div().overflow_hidden().whitespace_nowrap().opacity(0.8).child(format::size(t.weight(id, metric))))
                 });
             } else if is_dir && !head && !cells.iter().any(|&(i2, _, h2, _)| h2 && i2 == id) && r.w > 44. && r.h > 20. {
                 // a folder without room for its children (or one inside another folder): just its name
-                cell = cell.p_1().text_xs().text_color(label_color).child(div().overflow_hidden().text_ellipsis().whitespace_nowrap().child(t.name(id).to_string()));
+                cell = cell.p_1().text_xs().text_color(label_color).child(div().overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().child(t.name(id).to_string()));
             }
             map = map.child(cell);
         }
@@ -512,7 +512,7 @@ impl Render for DiskUsageView {
                     .text_xs()
                     .text_color(p.text_secondary)
                     .overflow_hidden()
-                    .text_ellipsis()
+                    .text_overflow(crate::theme::ellipsis())
                     .whitespace_nowrap()
                     .child(foot),
             )

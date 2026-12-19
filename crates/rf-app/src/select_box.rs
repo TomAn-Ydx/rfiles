@@ -82,7 +82,7 @@ pub fn select_box_h(id: impl Into<SharedString>, p: &Palette, label: impl Into<S
         .text_sm()
         .cursor_pointer()
         .hover(|s| s.border_color(p.text_tertiary))
-        .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label.into()))
+        .child(div().flex_1().min_w_0().overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().child(label.into()))
         .child(Icon::new(L::ChevronsUpDown).size(px(14.)).text_color(p.text_secondary))
         .child(canvas(move |b, _, _| seen.set(b), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
         .on_click(move |_, window, cx| {
@@ -352,7 +352,7 @@ impl Render for SelectView {
                         }
                     }))
                     .on_click(cx.listener(move |this, _, _, cx| this.pick(pos, cx)))
-                    .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(c.label.clone()))
+                    .child(div().flex_1().min_w_0().overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().child(c.label.clone()))
                     .child(div().w(px(16.)).flex_shrink_0().when(c.selected, |d| d.child(Icon::new(L::Check).size(px(16.)).text_color(p.accent)))),
             );
         }

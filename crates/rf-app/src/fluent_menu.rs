@@ -501,7 +501,7 @@ fn row_content(label: SharedString, icon: MenuIcon, hint: Option<SharedString>, 
         .text_sm()
         .text_color(if enabled { p.text } else { p.text_tertiary })
         .child(div().w(px(16.)).flex_shrink_0().flex().items_center().justify_center().child(icon_el))
-        .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
+        .child(div().flex_1().min_w_0().overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().child(label))
         .children(hint.map(|h| div().flex_shrink_0().text_xs().text_color(p.text_secondary).child(h)))
         .when(sub, |d| d.child(Icon::new(L::ChevronRight).size(px(12.)).text_color(p.text_secondary)))
         .into_any_element()

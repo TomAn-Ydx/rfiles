@@ -156,13 +156,13 @@ impl Render for ShelfView {
                             v_flex()
                                 .flex_1()
                                 .min_w_0()
-                                .child(div().text_xs().overflow_hidden().text_ellipsis().whitespace_nowrap().child(name))
+                                .child(div().text_xs().overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().child(name))
                                 .child(
                                     div()
                                         .text_xs()
                                         .text_color(p.text_tertiary)
                                         .overflow_hidden()
-                                        .text_ellipsis()
+                                        .text_overflow(crate::theme::ellipsis())
                                         .whitespace_nowrap()
                                         .child(parent),
                                 ),

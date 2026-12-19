@@ -1182,7 +1182,7 @@ impl FolderView {
                         Some(im) => img(im.clone()).size(px(16.)).flex_shrink_0().into_any_element(),
                         None => Icon::new(icons::icon_for(cat)).size(px(16.)).text_color(theme::kind_color(cat, p.dark)).into_any_element(),
                     })
-                    .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true)).child(SharedString::from(e.name.to_string())))
+                    .child(div().flex_1().min_w_0().overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true)).child(SharedString::from(e.name.to_string())))
                     .when(is_dir, |d| d.child(Icon::new(L::ChevronRight).size(px(12.)).text_color(p.text_tertiary)))
                     .on_mouse_down(
                         MouseButton::Left,
@@ -2771,7 +2771,7 @@ impl FolderView {
                 .line_clamp(2)
                 // a longer name ends in "…" on its second line, instead of that line being
                 // cut at both ends by the tile ("ding Page HTML Tem")
-                .text_ellipsis()
+                .text_overflow(crate::theme::ellipsis())
                 .when(dim, |d| d.opacity(0.6))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true))
                 .child(SharedString::from(shown_name(e, show_ext)))
@@ -2798,15 +2798,15 @@ impl FolderView {
                         .flex_1()
                         .min_w_0()
                         .gap_0p5()
-                        .child(div().text_sm().font_weight(FontWeight::MEDIUM).whitespace_nowrap().overflow_hidden().text_ellipsis().when(dim, |d| d.opacity(0.6)).on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true)).child(name_text.clone()))
-                        .children(facts.unwrap_or_default().into_iter().map(|t| div().text_xs().text_color(p.text_secondary).whitespace_nowrap().overflow_hidden().text_ellipsis().child(t))),
+                        .child(div().text_sm().font_weight(FontWeight::MEDIUM).whitespace_nowrap().overflow_hidden().text_overflow(crate::theme::ellipsis()).when(dim, |d| d.opacity(0.6)).on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true)).child(name_text.clone()))
+                        .children(facts.unwrap_or_default().into_iter().map(|t| div().text_xs().text_color(p.text_secondary).whitespace_nowrap().overflow_hidden().text_overflow(crate::theme::ellipsis()).child(t))),
                 ),
             GridStyle::List => h_flex()
                 .px_2()
                 .gap_2()
                 .items_center()
                 .child(div().size(visual_px).flex_shrink_0().flex().items_center().justify_center().child(visual))
-                .child(div().flex_1().min_w_0().text_sm().whitespace_nowrap().overflow_hidden().text_ellipsis().when(dim, |d| d.opacity(0.6)).on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true)).child(name_text.clone())),
+                .child(div().flex_1().min_w_0().text_sm().whitespace_nowrap().overflow_hidden().text_overflow(crate::theme::ellipsis()).when(dim, |d| d.opacity(0.6)).on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true)).child(name_text.clone())),
         };
         let renaming_here = self.renaming.as_ref().is_some_and(|(i, _)| *i == ei);
         let base = if style != GridStyle::Tiles && renaming_here {
@@ -4258,7 +4258,7 @@ impl FolderView {
                     Some(st) => (git_label(st), git_style(st).1),
                     None => ("", p.text_secondary),
                 };
-                div().w(px(cw[5])).flex_shrink_0().px_2().text_color(color).whitespace_nowrap().overflow_hidden().text_ellipsis().child(label)
+                div().w(px(cw[5])).flex_shrink_0().px_2().text_color(color).whitespace_nowrap().overflow_hidden().text_overflow(crate::theme::ellipsis()).child(label)
             });
             let git_badge = (!col_git).then_some(()).and(self.git.as_ref()).and_then(|g| {
                 let dir = self.parent_of(ei)?;
@@ -4301,7 +4301,7 @@ impl FolderView {
                         .text_color(p.text_secondary)
                         .whitespace_nowrap()
                         .overflow_hidden()
-                        .text_ellipsis()
+                        .text_overflow(crate::theme::ellipsis())
                         .child(text)
                         .into_any_element()
                 })
@@ -4323,7 +4323,7 @@ impl FolderView {
                         .text_color(p.text_secondary)
                         .whitespace_nowrap()
                         .overflow_hidden()
-                        .text_ellipsis()
+                        .text_overflow(crate::theme::ellipsis())
                         .when(i == 2, |d| d.font_family("monospace"))
                         .child(text)
                         .into_any_element()
@@ -4337,7 +4337,7 @@ impl FolderView {
                     if let Some(d) = store.def(*id) {
                         cell = cell.child(div().size(px(8.)).flex_shrink_0().rounded_full().bg(crate::tags::color(d.color)));
                         if i == 0 {
-                            cell = cell.child(div().whitespace_nowrap().overflow_hidden().text_ellipsis().child(crate::i18n::td(&d.name)));
+                            cell = cell.child(div().whitespace_nowrap().overflow_hidden().text_overflow(crate::theme::ellipsis()).child(crate::i18n::td(&d.name)));
                         }
                     }
                 }
@@ -4375,7 +4375,7 @@ impl FolderView {
                     .overflow_hidden()
                     .text_color(p.text_secondary)
                     .children(icon.map(|ic| Icon::new(ic).size(px(14.)).text_color(color)))
-                    .child(div().whitespace_nowrap().overflow_hidden().text_ellipsis().child(label))
+                    .child(div().whitespace_nowrap().overflow_hidden().text_overflow(crate::theme::ellipsis()).child(label))
             });
             let cloud_badge = if col_sync { None } else {
                 const PINNED: u32 = 0x80000;
@@ -4417,7 +4417,7 @@ impl FolderView {
                     .flex_shrink(1.)
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .text_ellipsis()
+                    .text_overflow(crate::theme::ellipsis())
                     .when(dim, |d| d.opacity(0.6))
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true))
                     .child(name)
@@ -4580,7 +4580,7 @@ impl FolderView {
                                 .text_color(p.text_secondary)
                                 .whitespace_nowrap()
                                 .overflow_hidden()
-                                .text_ellipsis()
+                                .text_overflow(crate::theme::ellipsis())
                                 .child(format::datetime(e.modified_ms))
                         }.into_any_element()));
                     }
@@ -4593,7 +4593,7 @@ impl FolderView {
                                 .text_color(p.text_secondary)
                                 .whitespace_nowrap()
                                 .overflow_hidden()
-                                .text_ellipsis()
+                                .text_overflow(crate::theme::ellipsis())
                                 .child(format::datetime(e.created_ms))
                         }.into_any_element()));
                     }
@@ -4605,7 +4605,7 @@ impl FolderView {
                         .text_color(p.text_secondary)
                         .whitespace_nowrap()
                         .overflow_hidden()
-                        .text_ellipsis()
+                        .text_overflow(crate::theme::ellipsis())
                         .child(if search_mode {
                             self.parent_of(ei).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default()
                         } else {
@@ -4624,7 +4624,7 @@ impl FolderView {
                                     .cursor_pointer()
                                     .hover(|s| s.text_color(p.accent).underline())
                                     .overflow_hidden()
-                                    .text_ellipsis()
+                                    .text_overflow(crate::theme::ellipsis())
                                     .child(t!("Calculate size"))
                                     .on_mouse_down(
                                         MouseButton::Left,
@@ -5052,7 +5052,7 @@ impl FolderView {
                                     .min_w_0()
                                     .gap_1()
                                     .child(div().text_sm().child(name))
-                                    .child(div().text_xs().text_color(p.text_secondary).overflow_hidden().text_ellipsis().whitespace_nowrap().child(url)),
+                                    .child(div().text_xs().text_color(p.text_secondary).overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().child(url)),
                             ),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| this.navigate(Location::Path(target.clone()), cx))),
@@ -5082,13 +5082,13 @@ impl FolderView {
                     .hover(|s| s.bg(p.hover))
                     .cursor_pointer()
                     .child(Icon::new(icons::icon_for(cat)).size(px(16.)).text_color(theme::kind_color(cat, p.dark)))
-                    .child(div().w(px(260.)).flex_shrink_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(shown))
+                    .child(div().w(px(260.)).flex_shrink_0().overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().child(shown))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .overflow_hidden()
-                            .text_ellipsis()
+                            .text_overflow(crate::theme::ellipsis())
                             .whitespace_nowrap()
                             .text_color(p.text_tertiary)
                             .child(parent),
@@ -5386,7 +5386,7 @@ fn static_column(
                                 Some(im) => img(im.clone()).size(px(16.)).flex_shrink_0().into_any_element(),
                                 None => Icon::new(icons::icon_for(cat)).size(px(16.)).text_color(theme::kind_color(cat, pal.dark)).into_any_element(),
                             })
-                            .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(SharedString::from(e.name.to_string())))
+                            .child(div().flex_1().min_w_0().overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().child(SharedString::from(e.name.to_string())))
                             .when(is_dir, |d| d.child(Icon::new(L::ChevronRight).size(px(12.)).text_color(pal.text_tertiary)))
                             // Keep the press on this row: without it the event bubbles to the
                             // list background, which clears the selection — the cursor goes with

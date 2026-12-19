@@ -5946,5 +5946,25 @@
   "id": "4d536464",
   "en": "Date deleted",
   "new": true
+ },
+ {
+  "id": "3b9e7de2",
+  "en": "Ellipsis",
+  "new": true
+ },
+ {
+  "id": "6b52f842",
+  "en": "Where the … of a too-long text falls: in the middle (\"long fi…name.rs\") or at the end (\"long file…\"). Everywhere in the app.",
+  "new": true
+ },
+ {
+  "id": "9d92c238",
+  "en": "Middle",
+  "new": true
+ },
+ {
+  "id": "cf93764a",
+  "en": "End",
+  "new": true
  }
 ]

@@ -16,7 +16,7 @@ use crate::fluent_menu::{self, Item, Menu, MenuIcon};
 use crate::select_box::{Choice, select_box};
 use crate::i18n::Lang;
 use crate::settings::{
-    self, AnimPref, BackdropPref, ClickPref, DefaultView, DeletePref, IdePref, ScrollSpeed, Settings, StartupPref, ThemePref,
+    self, AnimPref, BackdropPref, ClickPref, DefaultView, DeletePref, EllipsisPos, IdePref, ScrollSpeed, Settings, StartupPref, ThemePref,
 };
 use crate::t;
 use crate::look::config::LookSettings;
@@ -1285,6 +1285,22 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             t!("Show scrollbar"),
             Some(t!("On the right of the Details and Grid lists. Drag it, or click a spot to jump there.")),
             sw("scrollbar", p, s.show_scrollbar, |s, v| s.show_scrollbar = v),
+        ),
+        card(
+            p,
+            L::Ellipsis,
+            t!("Ellipsis"),
+            Some(t!("Where the … of a too-long text falls: in the middle (\"long fi…name.rs\") or at the end (\"long file…\"). Everywhere in the app.")),
+            dropdown(
+                "ellipsis-pos",
+                p,
+                s.ellipsis,
+                vec![
+                    (EllipsisPos::Middle, t!("Middle").into()),
+                    (EllipsisPos::End, t!("End").into()),
+                ],
+                |s, v| s.ellipsis = v,
+            ),
         ),
         card(
             p,
@@ -2768,7 +2784,7 @@ fn index_exclusions(p: &Palette, s: &Settings) -> AnyElement {
                 .gap_3()
                 .items_center()
                 .child(Icon::new(L::FolderX).size(px(14.)).text_color(p.text_secondary))
-                .child(div().flex_1().min_w_0().text_sm().text_ellipsis().overflow_hidden().whitespace_nowrap().child(dir.clone()))
+                .child(div().flex_1().min_w_0().text_sm().text_overflow(crate::theme::ellipsis()).overflow_hidden().whitespace_nowrap().child(dir.clone()))
                 .child(
                     div()
                         .id(("idx-excl-rm", i))

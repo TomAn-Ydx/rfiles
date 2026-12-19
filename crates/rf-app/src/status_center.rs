@@ -884,7 +884,7 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette) -> AnyElement {
                 .flex_1()
                 .min_w_0()
                 .gap_1()
-                .child(div().text_sm().overflow_hidden().text_ellipsis().whitespace_nowrap().child(op.title.clone()))
+                .child(div().text_sm().overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().child(op.title.clone()))
                 .when(running, |d| {
                     d.child(
                         div()
@@ -903,7 +903,7 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette) -> AnyElement {
                         .text_color(p.text_secondary)
                         .child(div().flex_shrink_0().text_color(color).child(status))
                         .children(op.current.clone().filter(|_| running).map(|c| {
-                            div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(c)
+                            div().flex_1().min_w_0().overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().child(c)
                         })),
                 ),
         )

@@ -227,7 +227,7 @@ impl Render for HashPanel {
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
                     .overflow_hidden()
-                    .text_ellipsis()
+                    .text_overflow(crate::theme::ellipsis())
                     .whitespace_nowrap()
                     .child(name),
             )

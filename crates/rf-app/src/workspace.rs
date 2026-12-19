@@ -1449,7 +1449,7 @@ impl Workspace {
                     .children(alias_mode.then(|| crate::aliases::name_of(path)).flatten().map(|n| {
                         div().flex_shrink_0().font_weight(FontWeight::SEMIBOLD).child(format!("@{n}"))
                     }))
-                    .child(div().overflow_hidden().text_ellipsis().whitespace_nowrap().when(alias_mode, |d| d.text_color(p.text_secondary)).child(path.to_string_lossy().into_owned()))
+                    .child(div().overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().when(alias_mode, |d| d.text_color(p.text_secondary)).child(path.to_string_lossy().into_owned()))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, window, cx| {
@@ -1672,7 +1672,7 @@ impl Workspace {
                     .when(active, |d| d.bg(p.tab_active))
                     .when(!active, |d| d.text_color(p.text_secondary).hover(|s| s.bg(p.hover)))
                     .child(glyph)
-                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(title))
+                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_overflow(crate::theme::ellipsis()).child(title))
                     .child(
                         div()
                             .id(("tab-close", i))
@@ -2130,7 +2130,7 @@ impl Workspace {
                 .text_xs()
                 .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Edit search")).build(w, cx))
                 .child(Icon::new(L::Search).size(px(12.)).text_color(p.accent))
-                .child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(q))
+                .child(div().min_w_0().overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().child(q))
                 .child(
                     div()
                         .id("search-chip-x")
@@ -2735,7 +2735,7 @@ impl Workspace {
                     v_flex()
                         .flex_1()
                         .overflow_hidden()
-                        .child(div().whitespace_nowrap().overflow_hidden().text_ellipsis().child(label))
+                        .child(div().whitespace_nowrap().overflow_hidden().text_overflow(crate::theme::ellipsis()).child(label))
                         .children(extra),
                 )
             })
@@ -3141,7 +3141,7 @@ impl Workspace {
                 // cuts off with "…" rather than pushing the bar's other parts away
                 let name = tab.single_selection_name().unwrap_or_else(|| crate::i18n::items_selected(1));
                 let s = if has_dir { name } else { format!("{name} · {}", format::size(sel_size)) };
-                left = left.child(div().text_color(p.text).max_w(px(420.)).overflow_hidden().whitespace_nowrap().text_ellipsis().child(s));
+                left = left.child(div().text_color(p.text).max_w(px(420.)).overflow_hidden().whitespace_nowrap().text_overflow(crate::theme::ellipsis()).child(s));
             } else if sel > 0 {
                 let s = if has_dir || sel_size == 0 {
                     crate::i18n::items_selected(sel)
@@ -3746,7 +3746,7 @@ impl Render for Workspace {
                     .text_xs()
                     .text_color(p.text_secondary)
                     .child(Icon::new(L::SquareTerminal).size(px(13.)))
-                    .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(title))
+                    .child(div().flex_1().min_w_0().overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().child(title))
                     .child(
                         div()
                             .id("terminal-hide")

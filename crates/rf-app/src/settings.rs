@@ -8,6 +8,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::i18n::Lang;
 
+/// The ellipsis position, mirrored outside the global Settings so code that builds elements
+/// without an App around — menu rows, list cells — can ask too. Kept in step by `load` and
+/// `update`, the only paths that ever write the setting. 0 = End, 1 = Middle (the default).
+static ELLIPSIS: AtomicU8 = AtomicU8::new(1);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemePref {
@@ -242,6 +247,19 @@ pub enum IdePref {
     GitRepos,
     Always,
     Never,
+}
+
+/// Where the "…" of a too-long text falls (Settings → Appearance → Ellipsis): every
+/// truncated text in the app — file names, paths, menu entries — cuts this way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum EllipsisPos {
+    /// "long fi…name.rs": the head and the tail both stay — good for file names, where the
+    /// extension says as much as the start.
+    #[default]
+    Middle,
+    /// "long file…": only the head stays, as text usually cuts.
+    End,
 }
 
 /// Which of our own entries the context menu shows (Settings → General → Context menu).
@@ -516,6 +534,8 @@ pub struct Settings {
     // ---- Appearance
     /// A scrollbar over the Details and Grid lists.
     pub show_scrollbar: bool,
+    /// Where a too-long text's "…" falls: in the middle or at the end.
+    pub ellipsis: EllipsisPos,
     pub animations: AnimPref,
     pub backdrop: BackdropPref,
     /// Background tint color (0xRRGGBB), `None` = the backdrop as is.
@@ -680,6 +700,7 @@ impl Default for Settings {
             scroll_speed: ScrollSpeed::Normal,
             disk_format: DiskFormat::default(),
             show_scrollbar: true,
+            ellipsis: EllipsisPos::Middle,
             animations: AnimPref::System,
             backdrop: BackdropPref::Solid,
             tint: None,
@@ -835,7 +856,22 @@ impl Settings {
         let mut s = s;
         s.migrate();
         s.apply_side_effects();
+        s.mirror_ellipsis();
         s
+    }
+
+    /// Copies `ellipsis` into the mirror for the readers without an App.
+    fn mirror_ellipsis(&self) {
+        ELLIPSIS.store(u8::from(self.ellipsis == EllipsisPos::Middle), Ordering::Relaxed);
+    }
+
+    /// The ellipsis position as loaded or last updated — `theme::ellipsis()`'s source.
+    pub fn ellipsis_now() -> EllipsisPos {
+        if ELLIPSIS.load(Ordering::Relaxed) == 0 {
+            EllipsisPos::End
+        } else {
+            EllipsisPos::Middle
+        }
     }
 
     /// Brings settings written by older versions up to date.
@@ -959,6 +995,7 @@ pub fn apply_component_theme(cx: &mut App) {
 /// Mutates the global settings, applies side effects, saves in the background and refreshes windows.
 pub fn update(cx: &mut App, f: impl FnOnce(&mut Settings)) {
     cx.update_global::<Settings, _>(|s, _| f(s));
+    cx.global::<Settings>().mirror_ellipsis();
     let s = cx.global::<Settings>().clone();
     s.apply_side_effects();
     apply_component_theme(cx);

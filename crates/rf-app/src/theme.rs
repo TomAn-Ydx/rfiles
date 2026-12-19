@@ -163,3 +163,14 @@ pub const RADIUS: Pixels = px(8.);
 pub const RADIUS_SM: Pixels = px(6.);
 pub const ROW_H: Pixels = px(30.);
 pub const TITLEBAR_H: Pixels = px(40.);
+
+/// The ellipsis every truncated text in the app cuts with, per Settings → Appearance →
+/// Ellipsis: in the middle ("long fi…name.rs", the head and the tail stay) or at the end
+/// ("long file…"). Replaces the plain `.text_ellipsis()` everywhere; needs no App, so the
+/// code that builds rows and menu entries without one can use it too.
+pub fn ellipsis() -> TextOverflow {
+    match crate::settings::Settings::ellipsis_now() {
+        crate::settings::EllipsisPos::Middle => TextOverflow::TruncateMiddle("…".into()),
+        crate::settings::EllipsisPos::End => TextOverflow::Truncate("…".into()),
+    }
+}

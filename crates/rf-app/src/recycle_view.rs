@@ -370,14 +370,14 @@ impl Render for RecycleView {
                                         .when(sel, |d| d.bg(p.selection))
                                         .when(!sel, |d| d.hover(|s| s.bg(p.hover)))
                                         .child(visual)
-                                        .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(it.name.clone()))
+                                        .child(div().flex_1().min_w_0().overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().child(it.name.clone()))
                                         .child(
                                             div()
                                                 .w(px(this.col_w[0]))
                                                 .flex_shrink_0()
                                                 .px_2()
                                                 .overflow_hidden()
-                                                .text_ellipsis()
+                                                .text_overflow(crate::theme::ellipsis())
                                                 .whitespace_nowrap()
                                                 .text_color(p.text_secondary)
                                                 .child(it.original_location.clone()),

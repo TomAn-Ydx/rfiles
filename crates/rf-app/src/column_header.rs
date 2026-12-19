@@ -154,7 +154,7 @@ impl Render for ColumnHeader {
                     .flex_shrink_0()
                     .overflow_hidden()
                     .text_color(p.text_secondary)
-                    .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(c.label))
+                    .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_overflow(crate::theme::ellipsis()).child(c.label))
                     .relative();
             }
             let arrow = if spec.dir == SortDir::Asc { L::ChevronUp } else { L::ChevronDown };
@@ -171,7 +171,7 @@ impl Render for ColumnHeader {
                 .text_color(if c.active { p.text } else { p.text_secondary })
                 .when(c.right, |d| d.justify_end())
                 .overflow_hidden()
-                .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(c.label))
+                .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_overflow(crate::theme::ellipsis()).child(c.label))
                 .when(c.active, |d| d.child(Icon::new(arrow).size(px(12.)).flex_shrink_0().text_color(p.text_secondary)))
                 .on_click(cx.listener(move |_, _, _, cx| cx.emit(Event::Sort(ix))));
             // every column stands at its width: they keep to the left and the leftover space

@@ -215,7 +215,7 @@ fn side(p: &Palette, title: &str, size: u64, is_dir: bool, time: Option<SystemTi
         .text_xs()
         .text_color(p.text_secondary)
         .child(div().w(px(56.)).flex_shrink_0().child(title.to_string()))
-        .child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(facts(size, is_dir, time)))
+        .child(div().min_w_0().overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().child(facts(size, is_dir, time)))
         .when(newer, |d| d.child(div().flex_shrink_0().px_1().rounded(px(3.)).bg(p.hover).text_color(p.accent).child(t!("newer"))))
 }
 
@@ -307,7 +307,7 @@ impl ConflictView {
                             .flex_1()
                             .min_w_0()
                             .gap(px(2.))
-                            .child(div().text_sm().overflow_hidden().text_ellipsis().whitespace_nowrap().child(name))
+                            .child(div().text_sm().overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().child(name))
                             .child(side(p, t!("Incoming"), c.src_size, c.src_dir, c.src_time, src_newer))
                             .child(side(p, t!("Existing"), c.dst_size, c.dst_dir, c.dst_time, dst_newer)),
                     )
@@ -384,7 +384,7 @@ impl Render for ConflictView {
                         .flex_1()
                         .min_w_0()
                         .gap(px(2.))
-                        .child(div().text_sm().overflow_hidden().text_ellipsis().whitespace_nowrap().child(name))
+                        .child(div().text_sm().overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().child(name))
                         .child(side(&p, t!("Incoming"), c.src_size, c.src_dir, c.src_time, src_newer))
                         .child(side(&p, t!("Existing"), c.dst_size, c.dst_dir, c.dst_time, dst_newer)),
                 )
@@ -454,7 +454,7 @@ impl Render for ConflictView {
                             .pb_4()
                             .gap_1()
                             .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(title))
-                            .child(div().text_sm().text_color(p.text_secondary).overflow_hidden().text_ellipsis().whitespace_nowrap().child(route)),
+                            .child(div().text_sm().text_color(p.text_secondary).overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().child(route)),
                     )
                     .children(single)
                     .child(v_flex().min_h_0().flex_1().child(body))
