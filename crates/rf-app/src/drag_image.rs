@@ -225,8 +225,10 @@ fn compose(ghost: &Ghost, window: &Window, scale: f32) -> Canvas {
         (vx + (visual_px - icon_size) / 2.0, vy + (visual_px - icon_size) / 2.0, icon_size)
     };
 
-    // A symbolic link: the link mark on the picture's bottom-left corner.
-    if ghost.symlink {
+    // A link: the link mark on the picture's bottom-left corner. Shown for a real symlink, and
+    // for a drag that would create one (a key turned the drop into a link) — the desktop's
+    // cursor cannot carry "link" itself, so the picture says it.
+    if ghost.symlink || ghost.create_link {
         // 12px glyph + 2px padding + 1px border on each side
         let b = 18.0 * scale;
         let bx = anchor_x * scale;

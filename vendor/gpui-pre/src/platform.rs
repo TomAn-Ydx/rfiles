@@ -38,7 +38,8 @@ pub(crate) type PlatformScreenCaptureFrame =
 
 use crate::{
     Action, AnyWindowHandle, App, AsyncWindowContext, BackgroundExecutor, Bounds, Corners,
-    DEFAULT_WINDOW_SIZE, DevicePixels, DispatchEventResult, DragActions, Edges, ExternalDragPayload,
+    DEFAULT_WINDOW_SIZE, DevicePixels, DispatchEventResult, DragActions, DragIcon, Edges,
+    ExternalDragPayload,
     Font, FontId, FontMetrics, FontRun, ForegroundExecutor, GlyphId, GpuSpecs, Hsla, ImageSource,
     Keymap, LineLayout, MissingGlyphSink, Pixels, PlatformGestures, PlatformInput, Point, Priority,
     RenderGlyphParams, RenderImage, RenderImageParams, RenderSvgParams, Scene, ShapedGlyph,
@@ -1387,6 +1388,14 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// offering exactly one action makes the cursor follow that action. Compositors that do
     /// not tolerate a mid-drag mask change keep the payload's static mask (the default here).
     fn update_external_drag_actions(&self, _actions: DragActions) -> bool {
+        false
+    }
+    /// Replaces the picture the native drag session [`Self::start_external_drag`] started moves
+    /// under the pointer, mid-drag: the icon is an ordinary surface, so swapping its buffer is
+    /// safe on every compositor (unlike the action mask, which the protocol wants set once).
+    /// Used when the resolved drop action changes the picture — a link badge when a key turns
+    /// the drop into a link. Platforms that cannot change the icon keep the payload's (default).
+    fn update_external_drag_icon(&self, _icon: &DragIcon) -> bool {
         false
     }
     fn start_window_resize(&self, _edge: ResizeEdge) {}

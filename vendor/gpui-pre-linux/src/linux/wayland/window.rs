@@ -2159,6 +2159,11 @@ impl PlatformWindow for WaylandWindow {
         state.client.update_external_drag_actions(actions)
     }
 
+    fn update_external_drag_icon(&self, icon: &gpui::DragIcon) -> bool {
+        let state = self.borrow();
+        state.client.update_external_drag_icon(icon)
+    }
+
     fn start_window_resize(&self, edge: gpui::ResizeEdge) {
         let state = self.borrow();
         if let Some(toplevel) = state.surface_state.toplevel() {

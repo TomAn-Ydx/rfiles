@@ -589,12 +589,9 @@ fn kwin_live_drag_actions(kwin_global_seen: bool) -> bool {
     })
 }
 
-/// A `wl_surface` holding the picture the compositor moves under the pointer during a native
-/// drag. The pixels are premultiplied BGRA, which is `wl_shm`'s `ARGB8888` byte order here.
-fn create_drag_icon(
-    globals: &Globals,
-    icon: &DragIcon,
-) -> Option<(wl_surface::WlSurface, wl_buffer::WlBuffer)> {
+/// A fresh `wl_shm` buffer holding `icon`'s premultiplied BGRA pixels, which are `wl_shm`'s
+/// `ARGB8888` byte order here.
+fn create_icon_buffer(globals: &Globals, icon: &DragIcon) -> Option<wl_buffer::WlBuffer> {
     let (width, height) = (icon.width as i32, icon.height as i32);
     if width <= 0 || height <= 0 || icon.pixels.len() != width as usize * height as usize * 4 {
         return None;
@@ -616,13 +613,23 @@ fn create_drag_icon(
     if buffer.id().is_null() {
         return None;
     }
+    Some(buffer)
+}
+
+/// A `wl_surface` holding the picture the compositor moves under the pointer during a native
+/// drag, handed to `start_external_drag` when the drag leaves the window.
+fn create_drag_icon(
+    globals: &Globals,
+    icon: &DragIcon,
+) -> Option<(wl_surface::WlSurface, wl_buffer::WlBuffer)> {
+    let buffer = create_icon_buffer(globals, icon)?;
     let surface = globals.compositor.create_surface(&globals.qh, ());
     // the buffer holds device pixels: tell the compositor the logical scale so the picture
     // keeps its in-window size on HiDPI screens
     let scale = icon.scale.max(1) as i32;
     surface.set_buffer_scale(scale);
     surface.attach(Some(&buffer), 0, 0);
-    surface.damage(0, 0, width, height);
+    surface.damage(0, 0, icon.width as i32, icon.height as i32);
     surface.commit();
     Some((surface, buffer))
 }
@@ -911,6 +918,48 @@ impl WaylandClientStatePtr {
         // TEMP (drag-debug)
         crate::dbg_log(&format!("drag: mask -> {mask:?}"));
         external_drag.source.set_actions(mask);
+        true
+    }
+
+    /// Replaces the picture the running native drag moves under the pointer, mid-drag: the
+    /// icon is an ordinary `wl_surface`, so attaching a fresh buffer and committing swaps the
+    /// picture live — safe on every compositor (unlike the action mask, which the protocol
+    /// wants set once). Used for the ghost's link badge when a key turns the drop into a link.
+    pub fn update_external_drag_icon(&self, icon: &DragIcon) -> bool {
+        let client = self.get_client();
+        let Ok(mut state) = client.try_borrow_mut() else {
+            return false;
+        };
+        // Only while a native drag runs with an icon, and the drop has not been performed
+        // (the picture freezes with everything else afterwards).
+        let running = state
+            .external_drag
+            .as_ref()
+            .is_some_and(|drag| !drag.dropped && drag.icon.is_some());
+        if !running {
+            return false;
+        }
+        // The new picture gets a fresh buffer (the old one is destroyed below, after the
+        // commit that replaces it — the cleanup at drag end does the same).
+        let Some(new_buffer) = create_icon_buffer(&state.globals, icon) else {
+            return false;
+        };
+        let Some(drag) = state.external_drag.as_mut() else {
+            return false;
+        };
+        let Some((surface, old_buffer)) = drag.icon.as_mut() else {
+            return false;
+        };
+        // Attach the new picture to the icon's surface: the compositor keeps moving the same
+        // surface under the pointer, now with new pixels. The offset set at start_drag is
+        // surface state and survives the re-attach; damage covers the whole surface.
+        surface.attach(Some(&new_buffer), 0, 0);
+        surface.damage(0, 0, icon.width as i32, icon.height as i32);
+        surface.commit();
+        let old = std::mem::replace(old_buffer, new_buffer);
+        old.destroy();
+        // TEMP (drag-debug)
+        crate::dbg_log(&format!("drag: icon -> {}x{}", icon.width, icon.height));
         true
     }
 

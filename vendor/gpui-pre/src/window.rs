@@ -10,7 +10,8 @@ use crate::{
     Action, AnyDrag, AnyElement, AnyImageCache, AnyTooltip, AnyView, App, AppContext, Arena, Asset,
     AsyncWindowContext, AtlasTile, AvailableSpace, Background, BorderStyle, Bounds, BoxShadow,
     Capslock, Context, Corners, CursorHideMode, CursorStyle, Decorations, DevicePixels,
-    DragActions, DispatchActionListener, DispatchNodeId, DispatchTree, DisplayId, Edges, Effect, Entity,
+    DragActions, DispatchActionListener, DispatchNodeId, DispatchTree, DisplayId, DragIcon, Edges,
+    Effect, Entity,
     EntityId, EventEmitter, FileDropEvent, FontId, Global, GlobalElementId, GlyphId, GpuSpecs,
     Hsla, InputHandler, InputPreference, IsZero, KeyBinding, KeyContext, KeyDownEvent, KeyEvent,
     Keystroke, KeystrokeEvent, LayoutId, LineLayoutIndex, Modifiers, ModifiersChangedEvent,
@@ -6125,6 +6126,13 @@ impl Window {
     /// mid-drag mask change is not tolerated.
     pub fn update_platform_drag_actions(&self, actions: DragActions) -> bool {
         self.platform_window.update_external_drag_actions(actions)
+    }
+
+    /// Replaces the picture the native drag running for this window moves under the pointer
+    /// (see [`PlatformWindow::update_external_drag_icon`]) — the drag ghost's link badge, when
+    /// a key turns the drop into a link. A no-op where the icon cannot change mid-drag.
+    pub fn update_platform_drag_icon(&self, icon: &DragIcon) -> bool {
+        self.platform_window.update_external_drag_icon(icon)
     }
 
     /// Whether recognized touch pans may use the platform's predicted touch

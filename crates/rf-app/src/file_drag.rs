@@ -22,19 +22,26 @@ use crate::icons::Category;
 struct Current {
     anchor: PathBuf,
     items: Vec<PathBuf>,
+    /// The ghost's snapshot, so the picture can be rebuilt when the link badge toggles.
+    ghost: Ghost,
     /// The ghost's picture, premultiplied BGRA, handed to the desktop as the native drag
-    /// icon when the pointer leaves the window.
+    /// icon when the pointer leaves the window. Kept current as the badge toggles, so the
+    /// hand-over always carries the picture that matches the keys held.
     icon: Option<DragIcon>,
+    /// Whether `icon` already carries the link badge (the resolved action was a link when it
+    /// was composed); a mismatch with the current action is what triggers a rebuild.
+    icon_link: bool,
 }
 
 static DRAG: Mutex<Option<Current>> = Mutex::new(None);
 
-/// The drag of `anchor` started; `items` are all the files it carries, `icon` is the ghost's
-/// picture (handed to the desktop as the native drag icon when the pointer leaves the window).
-pub fn begin(anchor: PathBuf, items: Vec<PathBuf>, icon: Option<DragIcon>) {
+/// The drag of `anchor` started; `items` are all the files it carries, `ghost` is its snapshot
+/// (for rebuilding the picture), `icon` the ghost's picture (handed to the desktop as the
+/// native drag icon when the pointer leaves the window).
+pub fn begin(anchor: PathBuf, items: Vec<PathBuf>, ghost: Ghost, icon: Option<DragIcon>) {
     // TEMP (drag-debug)
     crate::dbg_log(&format!("drag begin: {} item(s)", items.len()));
-    *DRAG.lock() = Some(Current { anchor, items, icon });
+    *DRAG.lock() = Some(Current { anchor, items, ghost, icon, icon_link: false });
     *ACTION.lock() = None;
     *HOVER.lock() = None;
 }
@@ -289,6 +296,22 @@ pub fn refresh(window: &mut Window, cx: &mut App) {
     let ok = cx.set_active_drag_cursor_style(style, window);
     // TEMP (drag-debug)
     crate::dbg_log(&format!("refresh set_cursor {style:?} ok={ok}"));
+    // The ghost's link badge follows the resolved action: the desktop's cursor cannot show
+    // "link" (the protocol has no such bit — it shows copy or move), so the picture the
+    // desktop moves under the pointer carries the link mark instead. Recompose only when the
+    // badge state flips, and hand the new picture over (a no-op until the drag is promoted).
+    let create_link = act == Some(Action::Link);
+    if let Some(cur) = DRAG.lock().as_mut()
+        && create_link != cur.icon_link
+    {
+        cur.icon_link = create_link;
+        cur.ghost.create_link = create_link;
+        let built = crate::drag_image::build(&cur.ghost, window);
+        // TEMP (drag-debug)
+        crate::dbg_log(&format!("refresh ghost link badge={create_link}"));
+        window.update_platform_drag_icon(&built.icon);
+        cur.icon = Some(built.icon);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -368,6 +391,7 @@ pub enum Look {
 /// look - not a card of its own. The folder view snapshots the item's visuals at drag start
 /// (the preview is a standalone entity) and composes them into one picture with
 /// [`crate::drag_image::build`], shown inside the window and handed to the desktop outside.
+#[derive(Clone)]
 pub struct Ghost {
     pub name: SharedString,
     /// The file's picture or thumbnail, when the folder view has one.
@@ -377,6 +401,9 @@ pub struct Ghost {
     /// A real thumbnail (image/video/pdf): rounded corners, like the cell's.
     pub is_thumb: bool,
     pub symlink: bool,
+    /// The drag would create a link (a key turned the drop into one): the picture carries the
+    /// link mark, because the desktop's cursor cannot show it (the protocol has no link bit).
+    pub create_link: bool,
     /// Hidden, cloud placeholder or cut: dimmed, like the cell's.
     pub dim: bool,
     /// How many items the drag carries; more than one shows a count badge.
@@ -397,6 +424,7 @@ impl Ghost {
             cat: Category::Other,
             is_thumb: false,
             symlink: false,
+            create_link: false,
             dim: false,
             // the name already says "N items", so no count pill on top
             count: 1,
@@ -424,7 +452,7 @@ impl Render for Ghost {
 
 #[cfg(test)]
 mod tests {
-    use super::{Mods, action, begin, peek, take, wire_actions, Action};
+    use super::{Ghost, Look, Mods, action, begin, peek, take, wire_actions, Action};
     use gpui_kit::{DragActions, ExternalPaths};
     use std::path::PathBuf;
 
@@ -445,7 +473,12 @@ mod tests {
     #[test]
     fn a_row_stands_for_its_selection() {
         let (a, b) = (PathBuf::from("/d/a"), PathBuf::from("/d/b"));
-        begin(a.clone(), vec![a.clone(), b.clone()], None);
+        begin(
+            a.clone(),
+            vec![a.clone(), b.clone()],
+            Ghost::plain(2, Look::Row { icon_px: gpui_kit::px(16.0) }),
+            None,
+        );
         let row = ExternalPaths(vec![a.clone()].into());
         assert_eq!(peek(&row), [a.clone(), b.clone()]);
         // another app's drop of other files is left alone

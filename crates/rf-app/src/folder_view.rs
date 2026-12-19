@@ -3363,8 +3363,10 @@ impl FolderView {
             let built = crate::drag_image::build(&ghost, window);
             ghost.image = Some(built.image);
             ghost.size = built.size;
+            // keep a snapshot so `file_drag::refresh` can recompose the picture when the link
+            // badge toggles; the hand-over to the desktop always carries the current picture
+            crate::file_drag::begin(anchor, items, ghost.clone(), Some(built.icon));
             let ghost = cx.new(|_| ghost);
-            crate::file_drag::begin(anchor, items, Some(built.icon));
             // Hold the ghost at its top-middle under the pointer, so it changes place not at
             // all when the drag leaves the window and the desktop's drag icon — held at its
             // top-middle too — takes over.
@@ -3398,6 +3400,8 @@ impl FolderView {
             cat,
             is_thumb: icons::has_thumbnail(e),
             symlink: e.is_symlink(),
+            // the badge is added by `file_drag::refresh` when a key turns the drop into a link
+            create_link: false,
             dim,
             count,
             look,
