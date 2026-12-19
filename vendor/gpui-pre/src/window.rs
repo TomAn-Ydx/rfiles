@@ -5938,6 +5938,18 @@ impl Window {
                         cx.platform_drag_active(),
                         restored
                     ));
+                    if restored {
+                        // Our own drag is back inside the window. While a data-device
+                        // session runs the compositor holds the pointer for it and sends
+                        // no wl_pointer enter, so the hover flag the earlier pointer
+                        // leave set would stick at false — and `reset_cursor_style`
+                        // (gated on the hover flag) would never push the drag's cursor
+                        // shape, leaving the desktop's action cursor ("+") on screen
+                        // even though a key turned the drop into a link. The data-device
+                        // enter is the authoritative "the pointer is over us" while a
+                        // session runs, so mark the window hovered again.
+                        self.hovered.set(true);
+                    }
                     if !restored && cx.active_drag.is_none() {
                         // another app's drag: no preview offset of our own
                         cx.drag_preview_offset = None;
@@ -5987,6 +5999,12 @@ impl Window {
                     dbg_log_file(&format!("FileDrop Exited handed_back={}", handed));
                     if !handed {
                         cx.active_drag.take();
+                    } else {
+                        // Our own drag went back out: mirror the hover state the pointer
+                        // leave would have set (the compositor sends no wl_pointer
+                        // events while the session runs), so the in-window cursor logic
+                        // stays out of the way of the desktop's drag cursor.
+                        self.hovered.set(false);
                     }
                     // The drag is outside our window now: offer the neutral pair again, so
                     // the target outside decides the action. The single-action mask that
