@@ -1433,5 +1433,7 @@
  "72ae5068": "Les dossiers sont créés dans : {dir}",
  "5291675e": "Un nom par ligne",
  "ec1b873c": "Nouveaux dossiers",
- "ad2f9065": "Une archive contenue dans une archive ne peut pas être modifiée ici"
+ "ad2f9065": "Une archive contenue dans une archive ne peut pas être modifiée ici",
+ "7090c6d5": "Les colonnes commencent au dossier actuel",
+ "8ca6fb2c": "Les dossiers parents restent à sa gauche ; faites défiler vers la gauche pour les voir."
 }

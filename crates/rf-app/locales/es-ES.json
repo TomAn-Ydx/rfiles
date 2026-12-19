@@ -1433,5 +1433,7 @@
  "72ae5068": "Las carpetas se crean en: {dir}",
  "5291675e": "Un nombre por línea",
  "ec1b873c": "Nuevas carpetas",
- "ad2f9065": "Aquí no se puede modificar un archivo comprimido dentro de otro"
+ "ad2f9065": "Aquí no se puede modificar un archivo comprimido dentro de otro",
+ "7090c6d5": "Las columnas empiezan en la carpeta actual",
+ "8ca6fb2c": "Las carpetas superiores quedan a su izquierda; desplázate a la izquierda para verlas."
 }

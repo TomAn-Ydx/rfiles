@@ -1433,5 +1433,7 @@
  "72ae5068": "Mapparna skapas i: {dir}",
  "5291675e": "Ett namn på varje rad",
  "ec1b873c": "Nya mappar",
- "ad2f9065": "Ett arkiv i ett arkiv kan inte ändras här"
+ "ad2f9065": "Ett arkiv i ett arkiv kan inte ändras här",
+ "7090c6d5": "Kolumner börjar vid den aktuella mappen",
+ "8ca6fb2c": "Överordnade mappar stannar till vänster om den; rulla åt vänster för att se dem."
 }

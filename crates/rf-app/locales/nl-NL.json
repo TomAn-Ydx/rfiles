@@ -1433,5 +1433,7 @@
  "72ae5068": "De mappen worden gemaakt in: {dir}",
  "5291675e": "Eén naam per regel",
  "ec1b873c": "Nieuwe mappen",
- "ad2f9065": "Een archief in een archief kan hier niet worden gewijzigd"
+ "ad2f9065": "Een archief in een archief kan hier niet worden gewijzigd",
+ "7090c6d5": "Kolommen beginnen bij de huidige map",
+ "8ca6fb2c": "De bovenliggende mappen blijven links ervan staan; scroll naar links om ze te zien."
 }

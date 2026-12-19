@@ -1433,5 +1433,7 @@
  "72ae5068": "Složky se vytvoří v: {dir}",
  "5291675e": "Jeden název na řádek",
  "ec1b873c": "Nové složky",
- "ad2f9065": "Archiv uvnitř archivu zde nelze změnit"
+ "ad2f9065": "Archiv uvnitř archivu zde nelze změnit",
+ "7090c6d5": "Sloupce začínají aktuální složkou",
+ "8ca6fb2c": "Nadřazené složky zůstávají vlevo od ní; posuňte se doleva, abyste je viděli."
 }
