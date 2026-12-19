@@ -1,6 +1,7 @@
 //! rf-core: platform-independent model for rfiles (entries, sorting, filtering, navigation).
 
 pub mod entry;
+pub mod filediff;
 pub mod format;
 pub mod history;
 pub mod host;

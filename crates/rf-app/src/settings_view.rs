@@ -1120,6 +1120,13 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     v.push(card(p, L::PanelTop, t!("Show toolbar"), Some("Ctrl+Shift+B"), sw("toolbar", p, s.show_toolbar, |s, v| s.show_toolbar = v)));
     v.push(card(p, L::PanelBottom, t!("Show status bar"), None, sw("statusbar", p, s.show_statusbar, |s, v| s.show_statusbar = v)));
     v.push(card(p, L::PanelRight, t!("Preview pane"), Some("Alt+P"), sw("preview", p, s.preview_open, |s, v| s.preview_open = v)));
+    v.push(card(
+        p,
+        L::FileDiff,
+        t!("Compare two files in the preview"),
+        Some(t!("With two files selected (or one in each pane of a split tab), the preview offers to show their differences")),
+        sw("preview-compare", p, s.preview_compare, |s, v| s.preview_compare = v),
+    ));
     let hidden = s.sidebar_hidden.clone();
     let tree = s.sidebar_tree;
     let recent = s.sidebar_recent;

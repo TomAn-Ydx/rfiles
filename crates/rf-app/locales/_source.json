@@ -5907,5 +5907,81 @@
   "id": "2d55abba",
   "en": "Toggle comparing subfolders too",
   "new": true
+ },
+ {
+  "id": "dd005940",
+  "en": "Folders are not compared here"
+ },
+ {
+  "id": "8cd67ba6",
+  "en": "file not found"
+ },
+ {
+  "id": "153bf411",
+  "en": "These files could not be compared"
+ },
+ {
+  "id": "a62742f2",
+  "en": "The files are identical"
+ },
+ {
+  "id": "c05f9a94",
+  "en": "Same text; the files differ only in line endings or encoding"
+ },
+ {
+  "id": "9c968ca1",
+  "en": "{n} changes · +{added} −{removed} lines"
+ },
+ {
+  "id": "e11a461a",
+  "en": "Too many differences: the middle is not matched line by line"
+ },
+ {
+  "id": "cad1a616",
+  "en": "Previous change (↑)"
+ },
+ {
+  "id": "7c1589d8",
+  "en": "Next change (↓)"
+ },
+ {
+  "id": "6c6f25ae",
+  "en": "Difference at byte {at} (0x{hex})"
+ },
+ {
+  "id": "93a81dbf",
+  "en": "No other difference"
+ },
+ {
+  "id": "5303b41a",
+  "en": "First difference (↑)"
+ },
+ {
+  "id": "c501a90f",
+  "en": "Next difference (↓)"
+ },
+ {
+  "id": "a8565d31",
+  "en": "Comparing…"
+ },
+ {
+  "id": "02c8df64",
+  "en": "Back to the preview"
+ },
+ {
+  "id": "d8fd866b",
+  "en": "2 files selected"
+ },
+ {
+  "id": "d57a0a54",
+  "en": "Compare"
+ },
+ {
+  "id": "03ff358f",
+  "en": "Compare two files in the preview"
+ },
+ {
+  "id": "fb640aa2",
+  "en": "With two files selected (or one in each pane of a split tab), the preview offers to show their differences"
  }
 ]

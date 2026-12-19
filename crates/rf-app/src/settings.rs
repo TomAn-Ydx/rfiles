@@ -339,6 +339,9 @@ pub struct Settings {
     pub columns_from_folder: bool,
     pub show_hidden: bool,
     pub preview_open: bool,
+    /// With two files selected (or one in each pane of a split tab) the preview pane offers to show their diff. Off: the bar would
+    /// come up for any two files, most of which are not two versions of one file.
+    pub preview_compare: bool,
     pub sidebar_open: bool,
     /// The sidebar as a narrow strip of icons (drag it narrow to get there).
     pub sidebar_rail: bool,
@@ -539,6 +542,7 @@ impl Default for Settings {
             columns_from_folder: false,
             show_hidden: false,
             preview_open: true,
+            preview_compare: false,
             sidebar_open: true,
             sidebar_rail: false,
             sidebar_width: 232.,

@@ -3714,6 +3714,12 @@ impl FolderView {
     }
 
     /// The selected items with whether each is a folder, in list order.
+    /// [`Self::selection_with_kind`] in the order the list shows the items, the upper one first (only what is shown: an item a
+    /// filter hides is left out).
+    pub fn selection_shown_with_kind(&self) -> Vec<(PathBuf, bool)> {
+        self.visible.iter().filter(|ei| self.selected.contains(ei)).filter_map(|&ei| self.path_of(ei).map(|p| (p, self.entries[ei as usize].is_dir()))).collect()
+    }
+
     pub fn selection_with_kind(&self) -> Vec<(PathBuf, bool)> {
         let mut v: Vec<u32> = self.selected.iter().copied().collect();
         v.sort_unstable();
