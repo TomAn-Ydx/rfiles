@@ -957,8 +957,12 @@ impl WaylandClientStatePtr {
             return false;
         };
         // Attach the new picture to the icon's surface: the compositor keeps moving the same
-        // surface under the pointer, now with new pixels. The offset set at start_drag is
-        // surface state and survives the re-attach; damage covers the whole surface.
+        // surface under the pointer, now with new pixels. `wl_surface.offset` is
+        // double-buffered pending state a commit applies relative to the current buffer — the
+        // -width/2 centering from start_drag would be applied again on this commit, sliding
+        // the ghost a step further left each time; resetting it to zero keeps the picture
+        // exactly where it is. Damage covers the whole surface.
+        surface.offset(0, 0);
         surface.attach(Some(&new_buffer), 0, 0);
         surface.damage(0, 0, icon.width as i32, icon.height as i32);
         surface.commit();
