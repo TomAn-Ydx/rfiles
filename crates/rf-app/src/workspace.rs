@@ -3137,9 +3137,10 @@ impl Workspace {
         if in_folder {
             left = left.child(crate::i18n::items(count));
             if sel == 1 {
-                // the lone selection's whole name, instead of a count; a long one cuts off
-                // with "…" rather than pushing the bar's other parts away
-                let s = tab.single_selection_name().unwrap_or_else(|| crate::i18n::items_selected(1));
+                // the lone selection's whole name and size, instead of a count; a long name
+                // cuts off with "…" rather than pushing the bar's other parts away
+                let name = tab.single_selection_name().unwrap_or_else(|| crate::i18n::items_selected(1));
+                let s = if has_dir { name } else { format!("{name} · {}", format::size(sel_size)) };
                 left = left.child(div().text_color(p.text).max_w(px(420.)).overflow_hidden().whitespace_nowrap().text_ellipsis().child(s));
             } else if sel > 0 {
                 let s = if has_dir || sel_size == 0 {
