@@ -1,12 +1,13 @@
 //! rfiles ve DirectLook'un ortak kodu; iki program da bu kütüphaneyi kullanır.
 
 /// TEMP (drag-debug): append one line to /tmp/rfiles-drag.log; removed once the drag
-/// modifier-key bug is found.
+/// modifier-key bug is found. The pid tells the two instances apart: both append to the
+/// same file, and without it the lines interleave beyond attribution.
 pub fn dbg_log(msg: &str) {
     use std::io::Write;
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/rfiles-drag.log") {
         let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-        let _ = writeln!(f, "[{ms}] {msg}");
+        let _ = writeln!(f, "[{ms}] [pid {}] {msg}", std::process::id());
     }
 }
 

@@ -77,8 +77,12 @@ pub fn dragging() -> bool {
 }
 
 /// Drops the record of a drag that ended outside our window (where no drop handler runs).
+/// While the platform owns a drag the record must live, though: the drag may come back into
+/// a window (the take-back) or land in another one, and the cursor rules read the record —
+/// `has_active_drag` alone is false the whole time the platform owns it, which would wipe
+/// the record mid-drag on the next (possibly synthetic) mouse move.
 pub fn forget_stale(cx: &App) {
-    if !cx.has_active_drag() && DRAG.lock().is_some() {
+    if !cx.has_active_drag() && !cx.platform_drag_active() && DRAG.lock().is_some() {
         *DRAG.lock() = None;
         *ACTION.lock() = None;
         *HOVER.lock() = None;
@@ -148,18 +152,22 @@ impl Mods {
     }
 }
 
-/// What dropping `sources` on `dest` does: Ctrl+Shift is a link (as it has always been), then
-/// Alt, Ctrl and Shift, and the drive rules when no key is held. `None` = nothing happens.
-pub fn action(sources: &[PathBuf], dest: &Path, mods: Mods, s: &crate::settings::Settings) -> Option<Action> {
-    fn pick(a: crate::settings::DndAction) -> Option<Action> {
-        match a {
-            crate::settings::DndAction::Copy => Some(Action::Copy),
-            crate::settings::DndAction::Move => Some(Action::Move),
-            crate::settings::DndAction::Link => Some(Action::Link),
-            crate::settings::DndAction::Ask => Some(Action::Ask),
-            crate::settings::DndAction::Off => None,
-        }
+fn pick(a: crate::settings::DndAction) -> Option<Action> {
+    match a {
+        crate::settings::DndAction::Copy => Some(Action::Copy),
+        crate::settings::DndAction::Move => Some(Action::Move),
+        crate::settings::DndAction::Link => Some(Action::Link),
+        crate::settings::DndAction::Ask => Some(Action::Ask),
+        crate::settings::DndAction::Off => None,
     }
+}
+
+/// What the keys held say a drop would do, on their own: Ctrl+Shift is a link (as it has
+/// always been), then Alt, Ctrl and Shift. The answer needs nothing but the keys and the
+/// settings — no sources, no destination — so it also answers for a drag this process does
+/// not carry (another instance's, or another app's), where the drive rules cannot run.
+/// `None` = no key narrows the drop (the drive rules decide).
+pub fn mods_action(mods: Mods, s: &crate::settings::Settings) -> Option<Action> {
     if mods.ctrl && mods.shift {
         return Some(Action::Link);
     }
@@ -169,6 +177,15 @@ pub fn action(sources: &[PathBuf], dest: &Path, mods: Mods, s: &crate::settings:
         {
             return Some(a);
         }
+    }
+    None
+}
+
+/// What dropping `sources` on `dest` does: the keys first (see [`mods_action`]), and the
+/// drive rules when no key narrows the drop. `None` = nothing happens.
+pub fn action(sources: &[PathBuf], dest: &Path, mods: Mods, s: &crate::settings::Settings) -> Option<Action> {
+    if let Some(a) = mods_action(mods, s) {
+        return Some(a);
     }
     let same = rf_linux::dnd::same_device(sources.first()?, dest);
     pick(if same { s.dnd_same_drive } else { s.dnd_other_drive })
@@ -268,12 +285,17 @@ fn resolved_action(cx: &mut App) -> (Option<Action>, bool, usize) {
     {
         return (hit.4, dbg_dest, dbg_src);
     }
-    let act = match (dest, src.first()) {
-        (Some(dest), Some(src)) => action(std::slice::from_ref(src), &dest, mods, s),
-        // nothing under the pointer — the drag's own icon, or a spot that takes no drop:
-        // the keys held still say what a drop would do, so the cursor keeps answering
-        (None, Some(src)) => action(std::slice::from_ref(src), src, mods, s),
-        _ => None,
+    let act = match mods_action(mods, s) {
+        // the keys answer on their own: a drag from another instance (no record here) or
+        // another app still gets its cursor right, and the drop follows the same keys
+        Some(a) => Some(a),
+        None => match (dest, src.first()) {
+            (Some(dest), Some(src)) => action(std::slice::from_ref(src), &dest, mods, s),
+            // nothing under the pointer — the drag's own icon, or a spot that takes no drop:
+            // the keys held still say what a drop would do, so the cursor keeps answering
+            (None, Some(src)) => action(std::slice::from_ref(src), src, mods, s),
+            _ => None,
+        },
     };
     *RESOLVED.lock() = Some((key.0, key.1, key.2, key.3, act));
     (act, dbg_dest, dbg_src)
@@ -496,7 +518,7 @@ impl Render for Ghost {
 
 #[cfg(test)]
 mod tests {
-    use super::{Ghost, Look, Mods, action, begin, peek, take, wire_actions, Action};
+    use super::{Ghost, Look, Mods, action, begin, mods_action, peek, take, wire_actions, Action};
     use gpui_kit::{DragActions, ExternalPaths};
     use std::path::PathBuf;
 
@@ -558,5 +580,38 @@ mod tests {
         assert_eq!(action(&[tmp.join("a.txt")], &tmp.join("b"), Mods::default(), &s), Some(Action::Move));
         assert_eq!(action(&[tmp.join("a.txt")], &tmp.join("b"), Mods::default(), &ask), Some(Action::Ask));
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn the_keys_answer_without_sources() {
+        // a drag from another instance (or another app) carries no record here: the keys
+        // still say what a drop would do, so the cursor must follow them
+        use crate::settings::{DndAction, Settings};
+        let s = Settings::default();
+        assert_eq!(mods_action(Mods { alt: true, ..Mods::default() }, &s), Some(Action::Link));
+        assert_eq!(mods_action(Mods { ctrl: true, shift: true, ..Mods::default() }, &s), Some(Action::Link));
+        assert_eq!(mods_action(Mods { ctrl: true, ..Mods::default() }, &s), Some(Action::Copy));
+        assert_eq!(mods_action(Mods { shift: true, ..Mods::default() }, &s), Some(Action::Move));
+        // no key: nothing narrows the drop — the drive rules decide, and they need a source
+        assert_eq!(mods_action(Mods::default(), &s), None);
+        // a key set to Off narrows nothing
+        let mut off = Settings::default();
+        off.dnd_alt = DndAction::Off;
+        assert_eq!(mods_action(Mods { alt: true, ..Mods::default() }, &off), None);
+        // Ctrl+Shift is a link whatever the single-key settings say
+        let mut cs = Settings::default();
+        cs.dnd_ctrl = DndAction::Move;
+        assert_eq!(mods_action(Mods { ctrl: true, shift: true, ..Mods::default() }, &cs), Some(Action::Link));
+        // the keys and the full rule agree when sources are known (the drop path)
+        let dest = PathBuf::from("/nowhere/b");
+        let src = PathBuf::from("/nowhere/a");
+        for mods in [
+            Mods { alt: true, ..Mods::default() },
+            Mods { ctrl: true, shift: true, ..Mods::default() },
+            Mods { ctrl: true, ..Mods::default() },
+            Mods { shift: true, ..Mods::default() },
+        ] {
+            assert_eq!(action(&[src.clone()], &dest, mods, &s), mods_action(mods, &s));
+        }
     }
 }
