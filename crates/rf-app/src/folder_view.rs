@@ -5687,7 +5687,9 @@ impl Render for FolderView {
                 let rv = match &self.recycle {
                     Some(rv) => rv.clone(),
                     None => {
-                        let rv = cx.new(crate::recycle_view::RecycleView::new);
+                        // the trash's rows wear the same pictures the file list draws from
+                        let images = self.images.clone();
+                        let rv = cx.new(|cx| crate::recycle_view::RecycleView::new(images, cx));
                         self.recycle = Some(rv.clone());
                         rv
                     }

@@ -5936,5 +5936,15 @@
   "id": "0f8483bb",
   "en": "Drag and drop",
   "new": true
+ },
+ {
+  "id": "ee0cde1d",
+  "en": "Original location",
+  "new": true
+ },
+ {
+  "id": "4d536464",
+  "en": "Date deleted",
+  "new": true
  }
 ]
