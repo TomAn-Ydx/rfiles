@@ -1435,5 +1435,21 @@
  "ec1b873c": "Nove mape",
  "ad2f9065": "Arhiva unutar arhive ovdje se ne može mijenjati",
  "7090c6d5": "Stupci počinju od trenutne mape",
- "8ca6fb2c": "Nadređene mape ostaju lijevo od nje; pomaknite se ulijevo da biste ih vidjeli."
+ "8ca6fb2c": "Nadređene mape ostaju lijevo od nje; pomaknite se ulijevo da biste ih vidjeli.",
+ "66ae2a02": "Odaberi što se razlikuje",
+ "5ac8ab16": "Nema je u drugom oknu",
+ "e1ff8b89": "Novija nego u drugom oknu",
+ "2760b858": "Starija nego u drugom oknu",
+ "442b6341": "Isti datum, druga veličina",
+ "89a2cd62": "Datoteka u jednom oknu, mapa u drugom",
+ "8ab38253": "Ista veličina i datum, drugačiji sadržaj",
+ "4fcc19e6": "Mape su iste",
+ "e8a46f42": "Razlikuje se",
+ "cb7f2642": "Nema datoteka za čitanje",
+ "8613b1db": "Uspoređujem sadržaj:",
+ "255f2e29": "1 datoteka nije mogla biti pročitana",
+ "634a178b": "{n} datoteka nije moglo biti pročitano",
+ "faef33f3": "Usporedi okna",
+ "12390aee": "Završi usporedbu",
+ "fffbd923": "Usporedi i sadržaj okana"
 }

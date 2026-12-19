@@ -1435,5 +1435,21 @@
  "ec1b873c": "Keli nauji aplankai",
  "ad2f9065": "Archyvo viduje esančio archyvo čia pakeisti negalima",
  "7090c6d5": "Stulpeliai prasideda nuo dabartinio aplanko",
- "8ca6fb2c": "Tėviniai aplankai lieka kairėje nuo jo; slinkite į kairę, kad juos pamatytumėte."
+ "8ca6fb2c": "Tėviniai aplankai lieka kairėje nuo jo; slinkite į kairę, kad juos pamatytumėte.",
+ "66ae2a02": "Pažymėti, kas skiriasi",
+ "5ac8ab16": "Nėra kitame skydelyje",
+ "e1ff8b89": "Naujesnis nei kitame skydelyje",
+ "2760b858": "Senesnis nei kitame skydelyje",
+ "442b6341": "Ta pati data, kitas dydis",
+ "89a2cd62": "Failas viename skydelyje, aplankas kitame",
+ "8ab38253": "Tas pats dydis ir data, kitas turinys",
+ "4fcc19e6": "Aplankai yra vienodi",
+ "e8a46f42": "Skiriasi",
+ "cb7f2642": "Nėra failų skaitymui",
+ "8613b1db": "Lyginamas turinys:",
+ "255f2e29": "1 failo nepavyko perskaityti",
+ "634a178b": "{n} failų nepavyko perskaityti",
+ "faef33f3": "Palyginti skydelius",
+ "12390aee": "Baigti palyginimą",
+ "fffbd923": "Palyginti ir skydelių turinį"
 }

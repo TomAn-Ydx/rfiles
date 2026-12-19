@@ -1435,5 +1435,21 @@
  "ec1b873c": "Nye mapper",
  "ad2f9065": "Et arkiv i et arkiv kan ikke ændres her",
  "7090c6d5": "Kolonner starter ved den aktuelle mappe",
- "8ca6fb2c": "Overordnede mapper bliver til venstre for den; rul til venstre for at se dem."
+ "8ca6fb2c": "Overordnede mapper bliver til venstre for den; rul til venstre for at se dem.",
+ "66ae2a02": "Vælg det, der er forskelligt",
+ "5ac8ab16": "Ikke i den anden rude",
+ "e1ff8b89": "Nyere end i den anden rude",
+ "2760b858": "Ældre end i den anden rude",
+ "442b6341": "Samme dato, anden størrelse",
+ "89a2cd62": "En fil i den ene rude, en mappe i den anden",
+ "8ab38253": "Samme størrelse og dato, andet indhold",
+ "4fcc19e6": "Mapperne er ens",
+ "e8a46f42": "Forskellig",
+ "cb7f2642": "Ingen filer at læse",
+ "8613b1db": "Sammenligner indhold:",
+ "255f2e29": "1 fil kunne ikke læses",
+ "634a178b": "{n} filer kunne ikke læses",
+ "faef33f3": "Sammenlign ruderne",
+ "12390aee": "Afslut sammenligningen",
+ "fffbd923": "Sammenlign også ruderne indhold"
 }

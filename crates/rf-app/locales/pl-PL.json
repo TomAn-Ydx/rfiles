@@ -1435,5 +1435,21 @@
  "ec1b873c": "Nowe foldery",
  "ad2f9065": "Archiwum w archiwum nie może być tutaj zmieniane",
  "7090c6d5": "Kolumny zaczynają się od bieżącego folderu",
- "8ca6fb2c": "Foldery nadrzędne pozostają po jego lewej stronie; przewiń w lewo, aby je zobaczyć."
+ "8ca6fb2c": "Foldery nadrzędne pozostają po jego lewej stronie; przewiń w lewo, aby je zobaczyć.",
+ "66ae2a02": "Zaznacz różnice",
+ "5ac8ab16": "Brak w drugim panelu",
+ "e1ff8b89": "Nowszy niż w drugim panelu",
+ "2760b858": "Starszy niż w drugim panelu",
+ "442b6341": "Ta sama data, inny rozmiar",
+ "89a2cd62": "Plik w jednym panelu, folder w drugim",
+ "8ab38253": "Ten sam rozmiar i data, inna zawartość",
+ "4fcc19e6": "Foldery są takie same",
+ "e8a46f42": "Różne",
+ "cb7f2642": "Brak plików do odczytania",
+ "8613b1db": "Porównywanie zawartości:",
+ "255f2e29": "Nie udało się odczytać 1 pliku",
+ "634a178b": "Nie udało się odczytać plików: {n}",
+ "faef33f3": "Porównaj panele",
+ "12390aee": "Zakończ porównywanie",
+ "fffbd923": "Porównuj także zawartość paneli"
 }

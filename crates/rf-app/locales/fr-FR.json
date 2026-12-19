@@ -1435,5 +1435,21 @@
  "ec1b873c": "Nouveaux dossiers",
  "ad2f9065": "Une archive contenue dans une archive ne peut pas être modifiée ici",
  "7090c6d5": "Les colonnes commencent au dossier actuel",
- "8ca6fb2c": "Les dossiers parents restent à sa gauche ; faites défiler vers la gauche pour les voir."
+ "8ca6fb2c": "Les dossiers parents restent à sa gauche ; faites défiler vers la gauche pour les voir.",
+ "66ae2a02": "Sélectionner les différences",
+ "5ac8ab16": "Absent de l'autre volet",
+ "e1ff8b89": "Plus récent que dans l'autre volet",
+ "2760b858": "Plus ancien que dans l'autre volet",
+ "442b6341": "Même date, taille différente",
+ "89a2cd62": "Un fichier dans un volet, un dossier dans l'autre",
+ "8ab38253": "Même taille et date, contenu différent",
+ "4fcc19e6": "Les dossiers sont identiques",
+ "e8a46f42": "Différent",
+ "cb7f2642": "Aucun fichier à lire",
+ "8613b1db": "Comparaison du contenu :",
+ "255f2e29": "1 fichier n'a pas pu être lu",
+ "634a178b": "{n} fichiers n'ont pas pu être lus",
+ "faef33f3": "Comparer les volets",
+ "12390aee": "Terminer la comparaison",
+ "fffbd923": "Comparer aussi le contenu des volets"
 }

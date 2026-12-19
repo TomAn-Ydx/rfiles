@@ -1435,5 +1435,21 @@
  "ec1b873c": "Uudet kansiot",
  "ad2f9065": "Arkistoa arkistossa ei voi muuttaa täällä",
  "7090c6d5": "Sarakkeet alkavat nykyisestä kansiosta",
- "8ca6fb2c": "Yläkansiot jäävät sen vasemmalle puolelle; vieritä vasemmalle nähdäksesi ne."
+ "8ca6fb2c": "Yläkansiot jäävät sen vasemmalle puolelle; vieritä vasemmalle nähdäksesi ne.",
+ "66ae2a02": "Valitse erot",
+ "5ac8ab16": "Ei toisessa ruudussa",
+ "e1ff8b89": "Uudempi kuin toisessa ruudussa",
+ "2760b858": "Vanhempi kuin toisessa ruudussa",
+ "442b6341": "Sama päivämäärä, eri koko",
+ "89a2cd62": "Tiedosto toisessa ruudussa, kansio toisessa",
+ "8ab38253": "Sama koko ja päivämäärä, eri sisältö",
+ "4fcc19e6": "Kansiot ovat samat",
+ "e8a46f42": "Eroaa",
+ "cb7f2642": "Ei luettavia tiedostoja",
+ "8613b1db": "Verrataan sisältöjä:",
+ "255f2e29": "1 tiedostoa ei voitu lukea",
+ "634a178b": "{n} tiedostoa ei voitu lukea",
+ "faef33f3": "Vertaa ruutuja",
+ "12390aee": "Lopeta vertailu",
+ "fffbd923": "Vertaa myös ruutujen sisältöjä"
 }

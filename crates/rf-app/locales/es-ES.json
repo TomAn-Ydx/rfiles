@@ -1435,5 +1435,21 @@
  "ec1b873c": "Nuevas carpetas",
  "ad2f9065": "Aquí no se puede modificar un archivo comprimido dentro de otro",
  "7090c6d5": "Las columnas empiezan en la carpeta actual",
- "8ca6fb2c": "Las carpetas superiores quedan a su izquierda; desplázate a la izquierda para verlas."
+ "8ca6fb2c": "Las carpetas superiores quedan a su izquierda; desplázate a la izquierda para verlas.",
+ "66ae2a02": "Seleccionar lo que es distinto",
+ "5ac8ab16": "No está en el otro panel",
+ "e1ff8b89": "Más reciente que en el otro panel",
+ "2760b858": "Más antiguo que en el otro panel",
+ "442b6341": "Misma fecha, otro tamaño",
+ "89a2cd62": "Un archivo en un panel, una carpeta en el otro",
+ "8ab38253": "Mismo tamaño y fecha, otro contenido",
+ "4fcc19e6": "Las carpetas son iguales",
+ "e8a46f42": "Distinto",
+ "cb7f2642": "No hay archivos que leer",
+ "8613b1db": "Comparando contenido:",
+ "255f2e29": "1 archivo no se pudo leer",
+ "634a178b": "{n} archivos no se pudieron leer",
+ "faef33f3": "Comparar paneles",
+ "12390aee": "Terminar la comparación",
+ "fffbd923": "Comparar también el contenido de los paneles"
 }

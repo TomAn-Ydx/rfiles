@@ -1435,5 +1435,21 @@
  "ec1b873c": "Carpetes noves",
  "ad2f9065": "Aquí no es pot canviar un arxiu dins d'un arxiu",
  "7090c6d5": "Les columnes comencen a la carpeta actual",
- "8ca6fb2c": "Les carpetes superiors queden a l'esquerra; desplaceu-vos a l'esquerra per veure-les."
+ "8ca6fb2c": "Les carpetes superiors queden a l'esquerra; desplaceu-vos a l'esquerra per veure-les.",
+ "66ae2a02": "Selecciona les diferències",
+ "5ac8ab16": "No és a l’altre panell",
+ "e1ff8b89": "Més nou que a l’altre panell",
+ "2760b858": "Més antic que a l’altre panell",
+ "442b6341": "Mateixa data, una altra mida",
+ "89a2cd62": "Un fitxer en un panell, una carpeta a l’altre",
+ "8ab38253": "Mateixa mida i data, altre contingut",
+ "4fcc19e6": "Les carpetes són iguals",
+ "e8a46f42": "Diferent",
+ "cb7f2642": "No hi ha fitxers per llegir",
+ "8613b1db": "S’està comparant el contingut:",
+ "255f2e29": "No s’ha pogut llegir 1 fitxer",
+ "634a178b": "No s’han pogut llegir {n} fitxers",
+ "faef33f3": "Compara els panells",
+ "12390aee": "Acaba la comparació",
+ "fffbd923": "Compara també el contingut dels panells"
 }

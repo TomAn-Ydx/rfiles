@@ -1435,5 +1435,21 @@
  "ec1b873c": "Nya mappar",
  "ad2f9065": "Ett arkiv i ett arkiv kan inte ändras här",
  "7090c6d5": "Kolumner börjar vid den aktuella mappen",
- "8ca6fb2c": "Överordnade mappar stannar till vänster om den; rulla åt vänster för att se dem."
+ "8ca6fb2c": "Överordnade mappar stannar till vänster om den; rulla åt vänster för att se dem.",
+ "66ae2a02": "Markera det som skiljer sig",
+ "5ac8ab16": "Finns inte i den andra rutan",
+ "e1ff8b89": "Nyare än i den andra rutan",
+ "2760b858": "Äldre än i den andra rutan",
+ "442b6341": "Samma datum, annan storlek",
+ "89a2cd62": "En fil i ena rutan, en mapp i den andra",
+ "8ab38253": "Samma storlek och datum, annat innehåll",
+ "4fcc19e6": "Mapparna är likadana",
+ "e8a46f42": "Olika",
+ "cb7f2642": "Inga filer att läsa",
+ "8613b1db": "Jämför innehåll:",
+ "255f2e29": "1 fil kunde inte läsas",
+ "634a178b": "{n} filer kunde inte läsas",
+ "faef33f3": "Jämför rutor",
+ "12390aee": "Avsluta jämförelsen",
+ "fffbd923": "Jämför även rutornas innehåll"
 }

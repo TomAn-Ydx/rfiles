@@ -1435,5 +1435,21 @@
  "ec1b873c": "New folders",
  "ad2f9065": "An archive inside an archive cannot be changed here",
  "7090c6d5": "Columns start at the current folder",
- "8ca6fb2c": "The parent folders stay to the left of it; scroll left to see them."
+ "8ca6fb2c": "The parent folders stay to the left of it; scroll left to see them.",
+ "66ae2a02": "Select what's different",
+ "5ac8ab16": "Not in the other pane",
+ "e1ff8b89": "Newer than in the other pane",
+ "2760b858": "Older than in the other pane",
+ "442b6341": "Same date, another size",
+ "89a2cd62": "A file in one pane, a folder in the other",
+ "8ab38253": "Same size and date, other contents",
+ "4fcc19e6": "The folders are the same",
+ "e8a46f42": "Different",
+ "cb7f2642": "No files to read",
+ "8613b1db": "Comparing contents:",
+ "255f2e29": "1 file could not be read",
+ "634a178b": "{n} files could not be read",
+ "faef33f3": "Compare panes",
+ "12390aee": "End the comparison",
+ "fffbd923": "Compare the panes' contents too"
 }

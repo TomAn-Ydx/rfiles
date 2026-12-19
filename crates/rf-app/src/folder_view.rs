@@ -24,6 +24,8 @@ use crate::actions::*;
 
 #[path = "folder_tree.rs"]
 mod tree;
+/// The marks of a compared split tab ("Compare panes", Shift+F2).
+pub(crate) mod compare;
 use crate::icons::{self, Category};
 use crate::image_cache::ImageCache;
 use crate::places::{self, Places};
@@ -201,7 +203,7 @@ fn grid_units(rows: &[Row], cols: usize, slices: usize) -> (Vec<GridUnit>, Vec<u
 }
 
 /// What every tile of one frame of the grid shares (see `FolderView::grid_cell`).
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct GridCellCtx {
     p: Palette,
     tile_w: Pixels,
@@ -210,6 +212,8 @@ struct GridCellCtx {
     style: GridStyle,
     visual_px: Pixels,
     show_ext: bool,
+    /// The marks of a compared split tab (Shift+F2).
+    compare_marks: Option<std::rc::Rc<rf_core::panecompare::Marks>>,
 }
 
 /// A line of the details list when grouping is on.
@@ -585,6 +589,8 @@ pub struct FolderView {
     pub(crate) picker: bool,
     /// Set by the workspace while this view is one of two panes.
     pub(crate) dual: bool,
+    /// Set by the workspace while the two panes of this view's tab are compared (Shift+F2).
+    pub(crate) compare: Option<compare::CompareLink>,
     places: Entity<Places>,
     pub(crate) images: Entity<ImageCache>,
     pub view_mode: ViewMode,
@@ -808,6 +814,7 @@ impl FolderView {
             history: History::new(location),
             picker: false,
             dual: false,
+            compare: None,
             places,
             images,
             view_mode: match prefs.default_view {
@@ -981,6 +988,12 @@ impl FolderView {
     // ---------- navigation ----------
 
     pub fn navigate(&mut self, to: Location, cx: &mut Context<Self>) {
+        // the subfolders of a compared tab: the other pane opens the same folder (`compare::compare_follow`), once this one is done
+        if let Some((other, there)) = self.compare_follow(&to, cx) {
+            cx.defer(move |cx| {
+                let _ = other.update(cx, |v, cx| v.navigate(there, cx));
+            });
+        }
         // Linux: an unmounted drive (sidebar, Home) is its device, a network location a URL
         // (smb://, sftp://, ftp://… or \\server\share): mount it, then go there
         if let Location::Path(target) = &to
@@ -1295,6 +1308,7 @@ impl FolderView {
 
     fn render_col_rows(&mut self, range: std::ops::Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let p = Palette::for_window(window);
+        let compare_marks = self.compare_marks(cx);
         let mut out = Vec::with_capacity(range.len());
         for vi in range {
             let Some(&ei) = self.visible.get(vi) else { break };
@@ -1327,6 +1341,7 @@ impl FolderView {
                         None => Icon::new(icons::icon_for(cat)).size(px(16.)).text_color(theme::kind_color(cat, p.dark)).into_any_element(),
                     })
                     .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true)).child(SharedString::from(e.name.to_string())))
+                    .children(compare_marks.as_ref().and_then(|m| self.compare_mark_of(m, ei)).map(|m| compare::badge(m, vi)))
                     .when(is_dir, |d| d.child(Icon::new(L::ChevronRight).size(px(12.)).text_color(p.text_tertiary)))
                     .on_mouse_down(
                         MouseButton::Left,
@@ -2987,6 +3002,7 @@ impl FolderView {
             style: GridStyle::List,
             visual_px: px(20.),
             show_ext: cx.global::<crate::settings::Settings>().show_extensions,
+            compare_marks: self.compare_marks(cx),
         };
         let mut columns = Vec::with_capacity(last.saturating_sub(first));
         for c in first..last {
@@ -3077,7 +3093,8 @@ impl FolderView {
         let mut out = Vec::with_capacity(range.len());
         let units = self.grid_grouped().then(|| self.grid_units_now());
         let (_, slice_h) = self.grid_slices();
-        let g = GridCellCtx { p, tile_w, row_h, thumb_px, style, visual_px, show_ext };
+        let compare_marks = self.compare_marks(cx);
+        let g = GridCellCtx { p, tile_w, row_h, thumb_px, style, visual_px, show_ext, compare_marks };
         for row in range {
             // (start, how many, the slice of the row) in the grouped Grid; a whole row otherwise
             let (start, len, part) = match units.as_ref().map(|u| u.0.get(row).cloned()) {
@@ -3137,7 +3154,7 @@ impl FolderView {
 
     /// One tile of the grid (Tiles, Cards or List) for visible index `vi`; None past the end.
     fn grid_cell(&mut self, vi: usize, g: &GridCellCtx, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let GridCellCtx { p, tile_w, row_h, thumb_px, style, visual_px, show_ext } = *g;
+        let GridCellCtx { p, tile_w, row_h, thumb_px, style, visual_px, show_ext, .. } = *g;
         let (drop_bg, drop_border) = (p.selection, p.accent);
         let Some(&ei) = self.visible.get(vi) else { return None };
         let e = &self.entries[ei as usize];
@@ -3281,10 +3298,13 @@ impl FolderView {
         } else {
             base
         };
+        // the mark of a compared split tab (Shift+F2): in the top right corner
+        let compare_mark = g.compare_marks.as_ref().and_then(|m| self.compare_mark_of(m, ei)).map(|m| compare::badge(m, vi));
         let cell = base
             .id(("cell", vi))
             .w(tile_w)
             .h(row_h - px(4.))
+            .when_some(compare_mark, |d, m| d.relative().child(div().absolute().top(px(5.)).right(px(5.)).child(m)))
             .rounded(theme::RADIUS)
             // tiles: quiet fill + a thin accent outline (a pill would read as a crop)
             .when(selected, |d| d.bg(p.selection).border_1().border_color(p.selection_border))
@@ -4616,6 +4636,8 @@ impl FolderView {
 
     fn render_rows(&mut self, range: std::ops::Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let p = Palette::for_window(window);
+        // the marks of a compared split tab (Shift+F2)
+        let compare_marks = self.compare_marks(cx);
         let h_off = self.h_off;
         let drop_bg = p.selection;
         let drop_border = p.accent;
@@ -4994,6 +5016,7 @@ impl FolderView {
                         .children((e.attrs & rf_core::attrs::ENCRYPTED != 0).then(|| Icon::new(L::Lock).size(px(12.)).flex_shrink_0().text_color(p.text_secondary)))
                         .children(tag_dots)
                         .children(git_badge)
+                        .children(compare_marks.as_ref().and_then(|m| self.compare_mark_of(m, ei)).map(|m| compare::badge(m, vi)))
                         .child(div().flex_1())
                         .children(cloud_badge),
                 )

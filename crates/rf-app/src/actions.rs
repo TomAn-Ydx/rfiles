@@ -55,6 +55,15 @@ gpui_kit::actions!(
         TogglePreview,
         ToggleSidebar,
         ToggleDualPane,
+        /// The two panes' folders compared: what one lacks, what is newer, what differs (Shift+F2, as in Total Commander).
+        ComparePanes,
+        /// The files of the same name, size and time in the two compared panes read and compared byte by byte.
+        CompareContents,
+        /// The active pane of a compared tab selects what is worth copying to the other one (missing there, newer, or not the same).
+        SelectCompareDifferences,
+        /// The subfolders of the two compared panes compared too, or no longer: a folder with something different inside is marked,
+        /// and opening it in one pane opens it in the other.
+        CompareSubfolders,
         SwitchPane,
         ToggleCommandPalette,
         GoSettings,
@@ -170,6 +179,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-alt-c", CopyPathQuoted, f),
         KeyBinding::new("ctrl-alt-t", ToggleTheme, None),
         KeyBinding::new("ctrl-shift-d", ToggleDualPane, None),
+        KeyBinding::new("shift-f2", ComparePanes, None),
         KeyBinding::new("f6", SwitchPane, None),
         KeyBinding::new("ctrl-shift-p", ToggleCommandPalette, None),
         KeyBinding::new("f1", ToggleCommandPalette, None),

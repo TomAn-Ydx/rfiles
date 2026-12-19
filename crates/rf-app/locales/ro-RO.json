@@ -1435,5 +1435,21 @@
  "ec1b873c": "Dosare noi",
  "ad2f9065": "O arhivă dintr-o arhivă nu poate fi modificată aici",
  "7090c6d5": "Coloanele încep de la dosarul curent",
- "8ca6fb2c": "Dosarele părinte rămân în stânga lui; derulați spre stânga pentru a le vedea."
+ "8ca6fb2c": "Dosarele părinte rămân în stânga lui; derulați spre stânga pentru a le vedea.",
+ "66ae2a02": "Selectează ce este diferit",
+ "5ac8ab16": "Nu există în celălalt panou",
+ "e1ff8b89": "Mai nou decât în celălalt panou",
+ "2760b858": "Mai vechi decât în celălalt panou",
+ "442b6341": "Aceeași dată, altă dimensiune",
+ "89a2cd62": "Un fișier într-un panou, un folder în celălalt",
+ "8ab38253": "Aceeași dimensiune și dată, alt conținut",
+ "4fcc19e6": "Folderele sunt identice",
+ "e8a46f42": "Diferit",
+ "cb7f2642": "Niciun fișier de citit",
+ "8613b1db": "Se compară conținutul:",
+ "255f2e29": "Un fișier nu a putut fi citit",
+ "634a178b": "{n} fișiere nu au putut fi citite",
+ "faef33f3": "Compară panourile",
+ "12390aee": "Încheie comparația",
+ "fffbd923": "Compară și conținutul panourilor"
 }

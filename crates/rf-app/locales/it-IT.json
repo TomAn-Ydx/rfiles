@@ -1435,5 +1435,21 @@
  "ec1b873c": "Nuove cartelle",
  "ad2f9065": "Qui non è possibile modificare un archivio contenuto in un altro archivio",
  "7090c6d5": "Le colonne iniziano dalla cartella corrente",
- "8ca6fb2c": "Le cartelle superiori restano alla sua sinistra; scorri a sinistra per vederle."
+ "8ca6fb2c": "Le cartelle superiori restano alla sua sinistra; scorri a sinistra per vederle.",
+ "66ae2a02": "Seleziona le differenze",
+ "5ac8ab16": "Assente nell'altro riquadro",
+ "e1ff8b89": "Più recente che nell'altro riquadro",
+ "2760b858": "Più vecchio che nell'altro riquadro",
+ "442b6341": "Stessa data, dimensione diversa",
+ "89a2cd62": "Un file in un riquadro, una cartella nell'altro",
+ "8ab38253": "Stessa dimensione e data, contenuto diverso",
+ "4fcc19e6": "Le cartelle sono uguali",
+ "e8a46f42": "Diverso",
+ "cb7f2642": "Nessun file da leggere",
+ "8613b1db": "Confronto dei contenuti:",
+ "255f2e29": "1 file non è stato letto",
+ "634a178b": "{n} file non sono stati letti",
+ "faef33f3": "Confronta i riquadri",
+ "12390aee": "Termina il confronto",
+ "fffbd923": "Confronta anche il contenuto dei riquadri"
 }

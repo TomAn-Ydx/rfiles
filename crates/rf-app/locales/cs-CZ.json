@@ -1435,5 +1435,21 @@
  "ec1b873c": "Nové složky",
  "ad2f9065": "Archiv uvnitř archivu zde nelze změnit",
  "7090c6d5": "Sloupce začínají aktuální složkou",
- "8ca6fb2c": "Nadřazené složky zůstávají vlevo od ní; posuňte se doleva, abyste je viděli."
+ "8ca6fb2c": "Nadřazené složky zůstávají vlevo od ní; posuňte se doleva, abyste je viděli.",
+ "66ae2a02": "Vybrat, co se liší",
+ "5ac8ab16": "V druhém panelu chybí",
+ "e1ff8b89": "Novější než v druhém panelu",
+ "2760b858": "Starší než v druhém panelu",
+ "442b6341": "Stejné datum, jiná velikost",
+ "89a2cd62": "Soubor v jednom panelu, složka v druhém",
+ "8ab38253": "Stejná velikost a datum, jiný obsah",
+ "4fcc19e6": "Složky jsou stejné",
+ "e8a46f42": "Liší se",
+ "cb7f2642": "Žádné soubory ke čtení",
+ "8613b1db": "Porovnávání obsahu:",
+ "255f2e29": "1 soubor nelze přečíst",
+ "634a178b": "{n} souborů nelze přečíst",
+ "faef33f3": "Porovnat panely",
+ "12390aee": "Ukončit porovnávání",
+ "fffbd923": "Porovnat i obsah panelů"
 }

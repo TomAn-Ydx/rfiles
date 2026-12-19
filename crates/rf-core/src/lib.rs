@@ -9,6 +9,8 @@ pub mod shelf;
 pub mod sort;
 pub mod tags;
 pub mod uri;
+pub mod panecompare;
+pub mod treecompare;
 pub mod treemap;
 
 pub use entry::{Entry, EntryKind, attrs};

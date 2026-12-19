@@ -1435,5 +1435,21 @@
  "ec1b873c": "Új mappák",
  "ad2f9065": "Archívumon belüli archívum itt nem módosítható",
  "7090c6d5": "Az oszlopok az aktuális mappánál kezdődnek",
- "8ca6fb2c": "A szülőmappák tőle balra maradnak; görgessen balra, hogy lássa őket."
+ "8ca6fb2c": "A szülőmappák tőle balra maradnak; görgessen balra, hogy lássa őket.",
+ "66ae2a02": "Eltérések kijelölése",
+ "5ac8ab16": "Nincs a másik panelben",
+ "e1ff8b89": "Újabb, mint a másik panelben",
+ "2760b858": "Régebbi, mint a másik panelben",
+ "442b6341": "Azonos dátum, más méret",
+ "89a2cd62": "Fájl az egyik, mappa a másik panelben",
+ "8ab38253": "Azonos méret és dátum, más tartalom",
+ "4fcc19e6": "A mappák azonosak",
+ "e8a46f42": "Különbözik",
+ "cb7f2642": "Nincs olvasható fájl",
+ "8613b1db": "Tartalmak összehasonlítása:",
+ "255f2e29": "1 fájl nem olvasható",
+ "634a178b": "{n} fájl nem olvasható",
+ "faef33f3": "Panelek összehasonlítása",
+ "12390aee": "Összehasonlítás befejezése",
+ "fffbd923": "A panelek tartalmának összehasonlítása is"
 }

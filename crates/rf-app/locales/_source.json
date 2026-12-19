@@ -5798,5 +5798,114 @@
  {
   "id": "8ca6fb2c",
   "en": "The parent folders stay to the left of it; scroll left to see them."
+ },
+ {
+  "id": "66ae2a02",
+  "en": "Select what's different"
+ },
+ {
+  "id": "5ac8ab16",
+  "en": "Not in the other pane"
+ },
+ {
+  "id": "e1ff8b89",
+  "en": "Newer than in the other pane"
+ },
+ {
+  "id": "2760b858",
+  "en": "Older than in the other pane"
+ },
+ {
+  "id": "442b6341",
+  "en": "Same date, another size"
+ },
+ {
+  "id": "89a2cd62",
+  "en": "A file in one pane, a folder in the other"
+ },
+ {
+  "id": "8ab38253",
+  "en": "Same size and date, other contents"
+ },
+ {
+  "id": "64872ca1",
+  "en": "Something inside differs from the other pane",
+  "new": true
+ },
+ {
+  "id": "4fcc19e6",
+  "en": "The folders are the same"
+ },
+ {
+  "id": "e8a46f42",
+  "en": "Different"
+ },
+ {
+  "id": "5fe9da3a",
+  "en": "Comparing subfolders…",
+  "new": true
+ },
+ {
+  "id": "d7c44fc7",
+  "en": "1 folder could not be read",
+  "new": true
+ },
+ {
+  "id": "12ca6925",
+  "en": "{n} folders could not be read",
+  "new": true
+ },
+ {
+  "id": "7e3b59e0",
+  "en": "Too many differences: not every subfolder was compared",
+  "new": true
+ },
+ {
+  "id": "2770928e",
+  "en": "The deepest folders were not compared",
+  "new": true
+ },
+ {
+  "id": "cb7f2642",
+  "en": "No files to read"
+ },
+ {
+  "id": "28356c43",
+  "en": "Every file with the same name, size and date in both panes has been compared already, or there is none.",
+  "new": true
+ },
+ {
+  "id": "8613b1db",
+  "en": "Comparing contents:"
+ },
+ {
+  "id": "255f2e29",
+  "en": "1 file could not be read"
+ },
+ {
+  "id": "634a178b",
+  "en": "{n} files could not be read"
+ },
+ {
+  "id": "faef33f3",
+  "en": "Compare panes"
+ },
+ {
+  "id": "80f083a1",
+  "en": "Compare subfolders too",
+  "new": true
+ },
+ {
+  "id": "12390aee",
+  "en": "End the comparison"
+ },
+ {
+  "id": "fffbd923",
+  "en": "Compare the panes' contents too"
+ },
+ {
+  "id": "2d55abba",
+  "en": "Toggle comparing subfolders too",
+  "new": true
  }
 ]

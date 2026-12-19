@@ -1435,5 +1435,21 @@
  "ec1b873c": "Nieuwe mappen",
  "ad2f9065": "Een archief in een archief kan hier niet worden gewijzigd",
  "7090c6d5": "Kolommen beginnen bij de huidige map",
- "8ca6fb2c": "De bovenliggende mappen blijven links ervan staan; scroll naar links om ze te zien."
+ "8ca6fb2c": "De bovenliggende mappen blijven links ervan staan; scroll naar links om ze te zien.",
+ "66ae2a02": "Selecteer wat verschilt",
+ "5ac8ab16": "Niet in het andere deelvenster",
+ "e1ff8b89": "Nieuwer dan in het andere deelvenster",
+ "2760b858": "Ouder dan in het andere deelvenster",
+ "442b6341": "Zelfde datum, andere grootte",
+ "89a2cd62": "Een bestand in het ene deelvenster, een map in het andere",
+ "8ab38253": "Zelfde grootte en datum, andere inhoud",
+ "4fcc19e6": "De mappen zijn gelijk",
+ "e8a46f42": "Verschillend",
+ "cb7f2642": "Geen bestanden om te lezen",
+ "8613b1db": "Inhoud vergelijken:",
+ "255f2e29": "1 bestand kon niet worden gelezen",
+ "634a178b": "{n} bestanden konden niet worden gelezen",
+ "faef33f3": "Deelvensters vergelijken",
+ "12390aee": "Vergelijking beëindigen",
+ "fffbd923": "Ook de inhoud van de deelvensters vergelijken"
 }

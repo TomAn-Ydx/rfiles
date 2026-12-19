@@ -1435,5 +1435,21 @@
  "ec1b873c": "Nové priečinky",
  "ad2f9065": "Archív vnútri archívu sa tu nedá zmeniť",
  "7090c6d5": "Stĺpce začínajú aktuálnym priečinkom",
- "8ca6fb2c": "Nadradené priečinky zostávajú naľavo od neho; posuňte sa doľava, aby ste ich videli."
+ "8ca6fb2c": "Nadradené priečinky zostávajú naľavo od neho; posuňte sa doľava, aby ste ich videli.",
+ "66ae2a02": "Vybrať rozdiely",
+ "5ac8ab16": "Nie je v druhom paneli",
+ "e1ff8b89": "Novší ako v druhom paneli",
+ "2760b858": "Starší ako v druhom paneli",
+ "442b6341": "Rovnaký dátum, iná veľkosť",
+ "89a2cd62": "Súbor v jednom paneli, priečinok v druhom",
+ "8ab38253": "Rovnaká veľkosť a dátum, iný obsah",
+ "4fcc19e6": "Priečinky sú rovnaké",
+ "e8a46f42": "Rozdielne",
+ "cb7f2642": "Nie sú žiadne súbory na čítanie",
+ "8613b1db": "Porovnávanie obsahu:",
+ "255f2e29": "1 súbor sa nepodarilo načítať",
+ "634a178b": "{n} súborov sa nepodarilo načítať",
+ "faef33f3": "Porovnať panely",
+ "12390aee": "Ukončiť porovnanie",
+ "fffbd923": "Porovnávať aj obsah panelov"
 }

@@ -1435,5 +1435,21 @@
  "ec1b873c": "Novas pastas",
  "ad2f9065": "Não é possível alterar aqui um arquivo dentro de outro arquivo",
  "7090c6d5": "As colunas começam na pasta atual",
- "8ca6fb2c": "As pastas superiores ficam à esquerda dela; desloque-se para a esquerda para as ver."
+ "8ca6fb2c": "As pastas superiores ficam à esquerda dela; desloque-se para a esquerda para as ver.",
+ "66ae2a02": "Selecionar o que é diferente",
+ "5ac8ab16": "Não existe no outro painel",
+ "e1ff8b89": "Mais recente do que no outro painel",
+ "2760b858": "Mais antigo do que no outro painel",
+ "442b6341": "Mesma data, outro tamanho",
+ "89a2cd62": "Um ficheiro num painel, uma pasta no outro",
+ "8ab38253": "Mesmo tamanho e data, outro conteúdo",
+ "4fcc19e6": "As pastas são iguais",
+ "e8a46f42": "Diferente",
+ "cb7f2642": "Não há ficheiros para ler",
+ "8613b1db": "A comparar conteúdos:",
+ "255f2e29": "Não foi possível ler 1 ficheiro",
+ "634a178b": "Não foi possível ler {n} ficheiros",
+ "faef33f3": "Comparar painéis",
+ "12390aee": "Terminar a comparação",
+ "fffbd923": "Comparar também o conteúdo dos painéis"
 }
