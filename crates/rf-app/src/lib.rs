@@ -48,6 +48,7 @@ mod global_keys;
 mod terminal;
 mod terminal_pane;
 mod picker;
+mod quick_jump;
 mod quick_search;
 mod recycle_view;
 mod theme;

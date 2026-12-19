@@ -1533,5 +1533,7 @@
  "494e259f": "Duplikate",
  "fe16b2e9": "Kleinste Datei bei Duplikaten",
  "9c87bfcb": "Die Registerkarte Duplikate in der Datenträgerbelegung vergleicht keine Dateien, die kleiner sind als dieser Wert",
- "6e253dce": "Beliebige Größe"
+ "6e253dce": "Beliebige Größe",
+ "5c23ee60": "Schnellsprung",
+ "f1965042": "Keine passenden Ordner oder Dateien"
 }

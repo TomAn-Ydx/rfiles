@@ -201,6 +201,8 @@ pub struct Workspace {
     last_session: Vec<String>,
     _bulk_sub: Option<Subscription>,
     _palette_sub: Option<Subscription>,
+    quick_jump: Option<Entity<crate::quick_jump::QuickJump>>,
+    _quick_jump_sub: Option<Subscription>,
     _subs: Vec<Subscription>,
 }
 
@@ -233,6 +235,43 @@ pub fn release_mount(root: &std::path::Path, cx: &mut App) {
         let root = root.to_path_buf();
         let _ = handle.update(cx, |_, _, cx| ws.update(cx, |w, cx| w.release_where(&root.display().to_string(), |p| p.starts_with(&root), cx)));
     }
+}
+
+/// The folders open in the other main windows, each window's active tab first (the window opened last first), without repeats.
+/// `exclude`: the asking window's own workspace (it lists its tabs itself, and is being updated).
+pub(crate) fn open_folders_active_first(exclude: EntityId, cx: &App) -> Vec<PathBuf> {
+    let open = cx.windows();
+    let mut out: Vec<PathBuf> = Vec::new();
+    let Some(all) = cx.try_global::<OpenWorkspaces>() else { return out };
+    let live: Vec<_> = all
+        .0
+        .iter()
+        .rev()
+        .filter_map(|(h, ws)| {
+            let ws = ws.upgrade()?;
+            (ws.entity_id() != exclude && open.iter().any(|w| w.window_id() == h.window_id())).then_some(ws)
+        })
+        .collect();
+    let mut push = |p: &Path| {
+        if !out.iter().any(|o| o == p) {
+            out.push(p.to_path_buf());
+        }
+    };
+    for ws in &live {
+        if let Some(p) = ws.read(cx).active_tab().read(cx).location().path() {
+            push(p);
+        }
+    }
+    for ws in &live {
+        for t in &ws.read(cx).tabs {
+            for v in std::iter::once(&t.left).chain(t.right.as_ref()) {
+                if let Some(p) = v.read(cx).location().path() {
+                    push(p);
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Whether any main window (not Settings, DirectLook or a menu / flyout popup) is still open.
@@ -692,6 +731,8 @@ impl Workspace {
             last_session: Vec::new(),
             _bulk_sub: None,
             _palette_sub: None,
+            quick_jump: None,
+            _quick_jump_sub: None,
             _subs: { let mut s = subs; s.push(shelf_sub); s },
         };
         match start {
@@ -1461,6 +1502,8 @@ impl Workspace {
 
     fn toggle_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use crate::command_palette::{CommandPalette, PaletteEvent};
+        self.quick_jump = None;
+        self._quick_jump_sub = None;
         if self.palette.take().is_some() {
             self._palette_sub = None;
             self.focus_active(window, cx);
@@ -1485,6 +1528,88 @@ impl Workspace {
         }));
         self.palette = Some(pal);
         cx.notify();
+    }
+
+    /// Opens or closes Quick jump (Ctrl+G): the folders open in rfiles' windows, the pinned and recent folders, and the file
+    /// index's folders and files.
+    pub(crate) fn toggle_quick_jump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::quick_jump::{Entry, Origin, QuickJump, QuickJumpEvent};
+        self.palette = None;
+        self._palette_sub = None;
+        if self.quick_jump.take().is_some() {
+            self._quick_jump_sub = None;
+            self.focus_active(window, cx);
+            cx.notify();
+            return;
+        }
+        if self.active_view().read(cx).renaming.is_some() {
+            self.active_view().update(cx, |v, cx| v.cancel_rename(window, cx));
+        }
+        let current_dir = self.active_tab().read(cx).current_dir();
+        let mut locals: Vec<Entry> = open_folders_active_first(cx.entity_id(), cx).into_iter().map(|p| Entry::folder(p, Origin::Open)).collect();
+        for t in &self.tabs {
+            for v in std::iter::once(&t.left).chain(t.right.as_ref()) {
+                if let Some(p) = v.read(cx).location().path() {
+                    locals.push(Entry::folder(p.to_path_buf(), Origin::Open));
+                }
+            }
+        }
+        locals.extend(self.places.read(cx).pinned.iter().map(|p| Entry::named(p.path.clone(), p.title.clone(), Origin::Pinned)));
+        locals.extend(crate::folder_history::recent(30).into_iter().map(|p| Entry::folder(p, Origin::Recent)));
+        let (index_on, include_hidden) = {
+            let st = cx.global::<crate::settings::Settings>();
+            (st.name_index, st.show_hidden)
+        };
+        let qj = cx.new(|cx| QuickJump::new(current_dir, locals, index_on, include_hidden, window, cx));
+        self._quick_jump_sub = Some(cx.subscribe_in(&qj, window, |this, _, ev: &QuickJumpEvent, window, cx| {
+            this.quick_jump = None;
+            this._quick_jump_sub = None;
+            match ev {
+                QuickJumpEvent::Dismiss => {}
+                QuickJumpEvent::NavigateFolder(dir) => this.navigate(Location::Path(dir.clone()), window, cx),
+                QuickJumpEvent::RevealFile(path) => this.reveal_file(path.clone(), window, cx),
+                QuickJumpEvent::TypedPath(raw) => {
+                    if let Some(Location::Path(p)) = parse_location(raw) {
+                        // (a file typed in full is shown in its folder; told off the UI thread, a slow mount must not stall it)
+                        let probe = p.clone();
+                        let work = cx.background_spawn(async move { probe.is_file() });
+                        cx.spawn_in(window, async move |this, cx| {
+                            let is_file = work.await;
+                            let _ = this.update_in(cx, |ws, window, cx| {
+                                if is_file {
+                                    ws.reveal_file(p, window, cx);
+                                } else {
+                                    ws.navigate(Location::Path(p), window, cx);
+                                }
+                                ws.focus_active(window, cx);
+                            });
+                        })
+                        .detach();
+                    }
+                }
+            }
+            this.focus_active(window, cx);
+            cx.notify();
+        }));
+        self.quick_jump = Some(qj);
+        cx.notify();
+    }
+
+    /// Opens `path`'s folder in the active tab with `path` selected (already there: it is selected).
+    fn reveal_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(parent) = path.parent().map(Path::to_path_buf) else { return };
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let tab = self.active_tab().clone();
+        if tab.read(cx).current_dir().as_deref() == Some(parent.as_path()) {
+            if !name.is_empty() {
+                tab.update(cx, |v, cx| v.select_now(name, cx));
+            }
+        } else {
+            if !name.is_empty() {
+                tab.update(cx, |v, _| v.set_reselect(name));
+            }
+            self.navigate(Location::Path(parent), window, cx);
+        }
     }
 
     /// The "Filter by" strip: typing filters this folder by name; closing clears the filter.
@@ -5051,6 +5176,7 @@ impl Render for Workspace {
                 this.update_suggestions("@".into(), cx);
             }))
             .on_action(cx.listener(|this, _: &ToggleCommandPalette, window, cx| this.toggle_palette(window, cx)))
+            .on_action(cx.listener(|this, _: &QuickJump, window, cx| this.toggle_quick_jump(window, cx)))
             .on_action(cx.listener(|this, _: &GoSettings, window, cx| this.navigate(Location::Settings, window, cx)))
             .on_action(cx.listener(|this, _: &GoRecycleBin, window, cx| this.navigate(Location::RecycleBin, window, cx)))
             // Settings → "tc_keys": F5, F6, F7 and Insert of Total Commander (`ops::tc_keys` sends them only while the list has the
@@ -5202,6 +5328,7 @@ impl Render for Workspace {
             .children(crate::status_center::render_flyout(&self.ops, &p, theme::TITLEBAR_H + px(44.), cx))
             .children(quick_look_layer)
             .children(self.palette.clone())
+            .children(self.quick_jump.clone())
             .children(crate::fluent_menu::current(window, cx))
             .children(crate::prompt::current(window, cx))
             .children(crate::conflict_dialog::current(window, cx))

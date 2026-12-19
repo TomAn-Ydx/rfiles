@@ -1530,5 +1530,7 @@
  "494e259f": "Duplicates",
  "fe16b2e9": "Smallest duplicate file",
  "9c87bfcb": "Disk usage's Duplicates tab does not compare files smaller than this",
- "6e253dce": "Any size"
+ "6e253dce": "Any size",
+ "5c23ee60": "Quick jump",
+ "f1965042": "No matching folders or files"
 }

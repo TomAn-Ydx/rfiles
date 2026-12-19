@@ -3244,6 +3244,10 @@
   "en": "Photos view"
  },
  {
+  "id": "5c23ee60",
+  "en": "Quick jump"
+ },
+ {
   "id": "ffb0ff72",
   "en": "Format"
  },
@@ -6338,5 +6342,29 @@
  {
   "id": "6e253dce",
   "en": "Any size"
+ },
+ {
+  "id": "99c309ad",
+  "en": "Quick jump: open, pinned and recent folders, or search the index…",
+  "new": true
+ },
+ {
+  "id": "f214227f",
+  "en": "The file index is still being built: showing open, pinned and recent folders",
+  "new": true
+ },
+ {
+  "id": "32aea12a",
+  "en": "Turn on the file index in Settings to search every folder",
+  "new": true
+ },
+ {
+  "id": "f1965042",
+  "en": "No matching folders or files"
+ },
+ {
+  "id": "0d5ecbfb",
+  "en": "Enter: go to the folder, or show the file in its folder  ·  Esc: close",
+  "new": true
  }
 ]
