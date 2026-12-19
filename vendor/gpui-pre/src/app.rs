@@ -3124,6 +3124,30 @@ impl App {
         true
     }
 
+    /// Is the platform drag of `source_window` back inside the window — its drag restored
+    /// into `active_drag`, while the native session it was handed over with still runs?
+    /// Used to end that session once the drag is seen moving inside (see the
+    /// `FileDropEvent::Pending` handling in the window).
+    pub(crate) fn platform_drag_restored(&self, source_window: WindowId) -> bool {
+        self.platform_owned_drag.as_ref().is_some_and(|drag| {
+            drag.source_window == source_window
+                && matches!(&drag.state, PlatformOwnedDragState::RestoredInSourceWindow)
+        })
+    }
+
+    /// Drops the platform-drag marker once the native session it describes has ended on
+    /// the platform side and the drag is back in the window (`active_drag` holds it). The
+    /// window owns the drag again: it draws the ghost and answers the keys itself.
+    pub(crate) fn drop_platform_drag(&mut self, source_window: WindowId) {
+        if self
+            .platform_owned_drag
+            .as_ref()
+            .is_some_and(|drag| drag.source_window == source_window)
+        {
+            self.platform_owned_drag = None;
+        }
+    }
+
     /// Sets the cursor style for the currently active drag operation.
     pub fn set_active_drag_cursor_style(
         &mut self,
@@ -3589,14 +3613,15 @@ pub struct AnyDrag {
     pub cursor_style: Option<CursorStyle>,
 
     /// Resolves the payload to offer the platform if the drag leaves the window.
-    /// Invoked at most once per drag gesture, at promotion time.
+    /// Invoked on every promotion — the drag may leave and come back several times.
     pub external_payload_source: Option<ExternalDragPayloadSource>,
 }
 
 /// Lazily resolves the payload handed to the platform when an internal drag is
-/// promoted to a native drag session.
+/// promoted to a native drag session. Kept for the whole gesture: a drag may leave
+/// the window and come back more than once, and every departure hands it over again.
 pub type ExternalDragPayloadSource =
-    Box<dyn FnOnce(&mut Window, &mut App) -> Option<ExternalDragPayload> + 'static>;
+    Rc<dyn Fn(&mut Window, &mut App) -> Option<ExternalDragPayload> + 'static>;
 
 /// Contains state associated with a tooltip. You'll only need this struct if you're implementing
 /// tooltip behavior on a custom element. Otherwise, use [Div::tooltip](crate::Interactivity::tooltip).

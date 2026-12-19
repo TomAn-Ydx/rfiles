@@ -116,7 +116,7 @@ use crate::linux::{
     xdg_desktop_portal::{Event as XDPEvent, XDPEventSource},
 };
 use gpui::{
-    AnyWindowHandle, Bounds, Capslock, CursorStyle, DevicePixels, DragActions, DragIcon, ExternalDragPayload,
+    AnyWindowHandle, Bounds, Capslock, CursorStyle, DevicePixels, DragIcon, ExternalDragPayload,
     FileDragPaths, FileDropEvent, ForegroundExecutor, GraphicalEnvironment, KeyDownEvent,
     KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent,
     MouseExitEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, Pixels, PlatformDisplay,
@@ -406,6 +406,10 @@ pub(crate) struct WaylandClientState {
     compose_state: Option<xkb::compose::State>,
     drag: DragState,
     external_drag: Option<ExternalDrag>,
+    /// Set when a native drag is cancelled because it came back into the window: the
+    /// `wl_data_device.leave` the desktop then sends belongs to that drag, not to a drag
+    /// that ended — it must not reach the window (see [`Self::end_external_drag`]).
+    suppress_next_drag_leave: bool,
     click: ClickState,
     repeat: KeyRepeat,
     pub modifiers: Modifiers,
@@ -543,8 +547,6 @@ pub(crate) struct ExternalDrag {
     window: WaylandWindowStatePtr,
     /// The drag icon surface and the buffer it shows, kept alive for the drag.
     icon: Option<(wl_surface::WlSurface, wl_buffer::WlBuffer)>,
-    /// The action mask last offered, so updates that change nothing are not re-sent.
-    actions: DndAction,
 }
 
 /// A `wl_surface` holding the picture the compositor moves under the pointer during a native
@@ -805,27 +807,33 @@ impl WaylandClientStatePtr {
             bytes: uri_list.into_bytes(),
             window,
             icon,
-            actions: dnd_actions,
         });
         true
     }
 
-    /// Keeps a running native drag's offered actions in step with the keys held. The desktop
-    /// re-matches source and target actions whenever the mask changes (`wl_data_source`
-    /// `source_actions`), so its drag cursor — and the action a drop reports — follows Ctrl
-    /// pressed mid-drag, after the drag left the window and came back.
-    pub fn update_external_drag_actions(&self, actions: DragActions) {
+    /// Ends the native drag session because the drag came back into the window: the window
+    /// takes the drag back and owns the cursor and the ghost again. The protocol has no
+    /// "cancel" request — destroying the source is what ends a drag the client no longer
+    /// wants (the desktop cancels the operation when the source goes away). Taking the
+    /// session here means the `cancelled` event that answer brings finds nothing to clean
+    /// up: no `Ended` for a window that has already taken the drag back. The desktop also
+    /// sends the target a `wl_data_device.leave` — that one belongs to the drag that came
+    /// home, not to a drag that ended, so it is suppressed instead of reaching the window
+    /// (it would drop the internal drag).
+    pub fn end_external_drag(&self) -> bool {
         let client = self.get_client();
         let mut state = client.borrow_mut();
-        let Some(external_drag) = state.external_drag.as_mut() else {
-            return;
+        let Some(external_drag) = state.external_drag.take() else {
+            return false;
         };
-        let mask = DndAction::from_bits_truncate(actions.0);
-        if external_drag.actions == mask {
-            return;
+        external_drag.source.destroy();
+        if let Some((surface, buffer)) = &external_drag.icon {
+            surface.destroy();
+            buffer.destroy();
         }
-        external_drag.actions = mask;
-        external_drag.source.set_actions(mask);
+        drop(external_drag);
+        state.suppress_next_drag_leave = true;
+        true
     }
 
     pub fn enable_ime(&self) {
@@ -1215,6 +1223,7 @@ impl WaylandConnection {
                 uri_read_generation: 0,
             },
             external_drag: None,
+            suppress_next_drag_leave: false,
             click: ClickState {
                 last_click: Instant::now(),
                 last_mouse_button: None,
@@ -3060,6 +3069,10 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
             } => {
                 // TEMP (drag-debug)
                 crate::dbg_log("data-dev: enter (a drag entered the window)");
+                // A new drag interaction starts fresh: any leave-suppression left over from
+                // a cancel-because-it-came-home (whose leave never arrived) must not swallow
+                // this drag's leave.
+                state.suppress_next_drag_leave = false;
                 state.serial_tracker.update(SerialKind::DataDevice, serial);
                 if let Some(data_offer) = data_offer {
                     let Some(drag_window) = get_window(&mut state, &surface.id()) else {
@@ -3155,9 +3168,12 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                 drag_window.handle_input(input);
             }
             wl_data_device::Event::Leave => {
+                // A leave caused by our own cancel-because-it-came-home is not a drag
+                // leaving — clean up the drag state, but don't tell the window.
+                let suppress = std::mem::replace(&mut state.suppress_next_drag_leave, false);
                 let input = state.drag.handle_leave();
                 drop(state);
-                if let Some((drag_window, input)) = input {
+                if let Some((drag_window, input)) = input.filter(|_| !suppress) {
                     drag_window.handle_input(input);
                 }
             }

@@ -9,7 +9,7 @@ use crate::taffy::TaffyLayoutEngine;
 use crate::{
     Action, AnyDrag, AnyElement, AnyImageCache, AnyTooltip, AnyView, App, AppContext, Arena, Asset,
     AsyncWindowContext, AtlasTile, AvailableSpace, Background, BorderStyle, Bounds, BoxShadow,
-    Capslock, Context, Corners, CursorHideMode, CursorStyle, Decorations, DevicePixels, DragActions,
+    Capslock, Context, Corners, CursorHideMode, CursorStyle, Decorations, DevicePixels,
     DispatchActionListener, DispatchNodeId, DispatchTree, DisplayId, Edges, Effect, Entity,
     EntityId, EventEmitter, FileDropEvent, FontId, Global, GlobalElementId, GlyphId, GpuSpecs,
     Hsla, InputHandler, InputPreference, IsZero, KeyBinding, KeyContext, KeyDownEvent, KeyEvent,
@@ -5952,6 +5952,23 @@ impl Window {
                     })
                 }
                 FileDropEvent::Pending { position } => {
+                    // A drag that left the window and came back is restored into the
+                    // window on entry, but the native session still runs until a drop or
+                    // a cancel — and while it runs, the desktop owns the cursor and only
+                    // answers the two keys it hardcodes (Ctrl copy, Shift move). The
+                    // first motion inside the window after the drag came home ends the
+                    // session: the window owns the drag again, and its cursor and drop
+                    // rules follow the drag-and-drop settings — every modifier key
+                    // counts, whatever it is configured to mean today. An entry that is
+                    // not followed by motion (the pointer flickers over the edge and is
+                    // gone again) leaves the session running, so the drag simply stays
+                    // with the desktop, as before.
+                    let source_window = self.handle.window_id();
+                    if cx.platform_drag_restored(source_window)
+                        && self.platform_window.end_external_drag()
+                    {
+                        cx.drop_platform_drag(source_window);
+                    }
                     self.mouse_position = position;
                     PlatformInput::MouseMove(MouseMoveEvent {
                         position,
@@ -6065,8 +6082,8 @@ impl Window {
         }
         let Some(payload_source) = cx
             .active_drag
-            .as_mut()
-            .and_then(|drag| drag.external_payload_source.take())
+            .as_ref()
+            .and_then(|drag| drag.external_payload_source.clone())
         else {
             return;
         };
@@ -6078,13 +6095,6 @@ impl Window {
         {
             self.refresh();
         }
-    }
-
-    /// Updates the action mask of the drag already handed to the platform, so the desktop's
-    /// drag cursor and the action a drop reports follow keys pressed while the drag runs
-    /// (Ctrl → copy). No-op when no native drag is in progress.
-    pub fn set_platform_drag_actions(&self, actions: DragActions) {
-        self.platform_window.set_external_drag_actions(actions);
     }
 
     /// Whether recognized touch pans may use the platform's predicted touch

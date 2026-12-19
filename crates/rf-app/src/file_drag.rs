@@ -88,16 +88,12 @@ pub fn payload(p: &ExternalPaths) -> Option<ExternalDragPayload> {
         (p, dir)
     }));
     let icon = DRAG.lock().as_ref().and_then(|cur| cur.icon.clone());
-    // The actions the desktop gets when the drag is handed over: with Ctrl the drop is a
-    // copy, so copy is offered and the desktop shows its copy cursor; without it only move is
-    // offered, so the desktop shows its move cursor instead. The mask is only the starting
-    // point: while the drag runs, `refresh` keeps it in step with the keys (a mask can change
-    // mid-drag — the desktop re-matches its cursor and drop action against every change).
-    let actions = DragActions::new(if Mods::held().ctrl {
-        DragActions::COPY | DragActions::MOVE
-    } else {
-        DragActions::MOVE
-    });
+    // The actions the desktop is offered: copy and move, the two the protocol can express.
+    // The desktop picks between them with the keys held during the drag (Ctrl for copy) and
+    // shows the matching cursor; which action a drop into another app performs is the
+    // target's call. Link and Ask have no protocol equivalent and stay rfiles' own business:
+    // drops into rfiles follow the drag-and-drop settings (see `action`).
+    let actions = DragActions::new(DragActions::COPY | DragActions::MOVE);
     Some(ExternalDragPayload::Files {
         paths,
         icon,
@@ -215,18 +211,6 @@ pub fn hover(dest: Option<PathBuf>) {
 /// shows it as the mouse cursor — the system's copy cursor for a copy, its alias cursor for a
 /// link, the plain arrow for a move.
 pub fn refresh(window: &mut Window, cx: &mut App) {
-    // The desktop's offered actions follow the keys while a native drag runs: with Ctrl the
-    // drop is a copy (and the desktop shows its copy cursor), without it a move. The mask can
-    // change mid-drag, so keys pressed after a drag left the window and came back still
-    // count — this is what the desktop re-matches its cursor against.
-    if cx.platform_drag_active() {
-        let ctrl = Mods::held().ctrl;
-        window.set_platform_drag_actions(if ctrl {
-            DragActions::new(DragActions::COPY | DragActions::MOVE)
-        } else {
-            DragActions::new(DragActions::MOVE)
-        });
-    }
     // TEMP (drag-debug)
     {
         let m = Mods::held();

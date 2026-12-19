@@ -3064,13 +3064,15 @@ impl Interactivity {
                                 window,
                                 cx,
                             );
-                            let external_payload_source =
+                            let external_payload_source: Option<ExternalDragPayloadSource> =
                                 listener.external_payload.map(|external_payload| {
                                     let value = listener.value.clone();
-                                    Box::new(move |window: &mut Window, cx: &mut App| {
-                                        external_payload(value.as_ref(), window, cx)
-                                    })
-                                        as ExternalDragPayloadSource
+                                    let source: ExternalDragPayloadSource = Rc::new(
+                                        move |window: &mut Window, cx: &mut App| {
+                                            external_payload(value.as_ref(), window, cx)
+                                        },
+                                    );
+                                    source
                                 });
                             cx.active_drag = Some(AnyDrag {
                                 view: drag,
