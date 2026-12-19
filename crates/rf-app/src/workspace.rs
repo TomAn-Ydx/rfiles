@@ -1718,8 +1718,9 @@ impl Workspace {
                     .on_drop(cx.listener(move |this, d: &TabDrag, window, cx| this.move_tab(d.ix, i, window, cx)))
                     .when_some(tab_dir, |d, dir| {
                         let (a, b) = (dir.clone(), dir.clone());
-                        d.drag_over::<ExternalPaths>(move |s, _, _, _| {
+                        d.drag_over::<ExternalPaths>(move |s, _, window, cx| {
                             crate::file_drag::hover(Some(a.clone()));
+                            crate::file_drag::refresh(window, cx);
                             s.bg(drop_bg)
                         })
                             .on_drop(move |paths: &ExternalPaths, window, cx| drop_files(paths, b.clone(), window, cx))
@@ -2532,8 +2533,9 @@ impl Workspace {
                     .child(label)
                     .when_some(target.path().map(Path::to_path_buf), |d, dir| {
                         let (a, b) = (dir.clone(), dir.clone());
-                        d.drag_over::<ExternalPaths>(move |s, _, _, _| {
+                        d.drag_over::<ExternalPaths>(move |s, _, window, cx| {
                             crate::file_drag::hover(Some(a.clone()));
+                            crate::file_drag::refresh(window, cx);
                             s.bg(drop_bg)
                         })
                             .on_drop(move |paths: &ExternalPaths, window, cx| drop_files(paths, b.clone(), window, cx))
@@ -2758,8 +2760,9 @@ impl Workspace {
             )
             .when_some(drop_dir, |d, dir| {
                 let (a, b) = (dir.clone(), dir.clone());
-                d.drag_over::<ExternalPaths>(move |s, _, _, _| {
+                d.drag_over::<ExternalPaths>(move |s, _, window, cx| {
                     crate::file_drag::hover(Some(a.clone()));
+                    crate::file_drag::refresh(window, cx);
                     s.bg(drop_bg).border_1().border_color(drop_border)
                 })
                     .on_drop(move |paths: &ExternalPaths, window, cx| drop_files(paths, b.clone(), window, cx))

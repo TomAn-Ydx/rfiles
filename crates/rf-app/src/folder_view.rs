@@ -3360,7 +3360,7 @@ impl FolderView {
                 .map(|v| v.update(cx, |v, cx2| v.drag_ghost(ei, count, look.clone(), cx2)))
                 .unwrap_or_else(|| Ghost::plain(count, look.clone()));
             let ghost = cx.new(|_| ghost);
-            crate::file_drag::begin(anchor, items, Some(ghost.clone()));
+            crate::file_drag::begin(anchor, items);
             ghost
         })
         .external_drag_payload::<ExternalPaths>(|p, _, _| crate::file_drag::payload(p))
@@ -4860,12 +4860,12 @@ impl FolderView {
                             0.
                         };
                         this.drag_near_edge(speed, window, cx);
-                        // the ghost's badge: a folder row sets the folder while the list is painted,
-                        // so only leave the list without one
+                        // the cursor's answer follows the folder under the pointer: a folder row
+                        // sets it while the list is painted, so only leave the list without one
                         if !over {
                             crate::file_drag::hover(None);
                         }
-                        crate::file_drag::refresh(cx);
+                        crate::file_drag::refresh(window, cx);
                     }))
                     .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                         this.drag_edge = None;

@@ -7,7 +7,6 @@
 //! drops expand that one path back to it ([`take`]). Leaving the window hands the files to
 //! the desktop as a native drag (GPUI does that on Wayland; X11 isn't supported by GPUI).
 
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -23,15 +22,9 @@ use crate::icons::Category;
 /// The drag in progress: (the row's path, everything dragged).
 static DRAG: Mutex<Option<(PathBuf, Vec<PathBuf>)>> = Mutex::new(None);
 
-thread_local! {
-    /// The ghost of the drag in progress, so the badge can be redrawn while the pointer moves.
-    static GHOST: RefCell<Option<Entity<Ghost>>> = const { RefCell::new(None) };
-}
-
 /// The drag of `anchor` started; `items` are all the files it carries.
-pub fn begin(anchor: PathBuf, items: Vec<PathBuf>, ghost: Option<Entity<Ghost>>) {
+pub fn begin(anchor: PathBuf, items: Vec<PathBuf>) {
     *DRAG.lock() = Some((anchor, items));
-    GHOST.with(|g| *g.borrow_mut() = ghost);
     *ACTION.lock() = None;
     *HOVER.lock() = None;
 }
@@ -54,7 +47,7 @@ pub fn peek(p: &ExternalPaths) -> Vec<PathBuf> {
     }
 }
 
-/// The files the drag in progress carries (for the ghost's badge; `[]` when another app drags).
+/// The files the drag in progress carries (for the rules; `[]` when another app drags).
 pub fn sources() -> Vec<PathBuf> {
     DRAG.lock().as_ref().map(|(_, items)| items.clone()).unwrap_or_default()
 }
@@ -161,27 +154,23 @@ pub fn drop_menu(sources: Vec<PathBuf>, dest: PathBuf, window: &mut Window, cx: 
 }
 
 // ---------------------------------------------------------------------------------------------
-// The ghost's badge: what a drop here would do
+// What a drop would do: shown as the mouse cursor
 // ---------------------------------------------------------------------------------------------
 
 static ACTION: Mutex<Option<Action>> = Mutex::new(None);
-/// The folder under the pointer during a drag (the badge's answer follows it).
+/// The folder under the pointer during a drag (the answer follows it).
 static HOVER: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-pub fn action_now() -> Option<Action> {
-    ACTION.lock().clone()
-}
-
-/// The pointer is over `dest` during a drag (or over nothing that takes a drop): the badge
-/// follows what a drop there would do. Called from the drop targets' `drag_over`; the ghost
-/// itself is redrawn by [`refresh`].
+/// The pointer is over `dest` during a drag (or over nothing that takes a drop). Called from
+/// the drop targets' `drag_over`; [`refresh`] turns the answer into the mouse cursor.
 pub fn hover(dest: Option<PathBuf>) {
     *HOVER.lock() = dest;
 }
 
-/// Recomputes the badge from the folder under the pointer and the keys held, and redraws the
-/// ghost when it changed.
-pub fn refresh(cx: &mut App) {
+/// Recomputes what a drop would do from the folder under the pointer and the keys held, and
+/// shows it as the mouse cursor — the system's copy cursor for a copy, its alias cursor for a
+/// link, the plain arrow for a move.
+pub fn refresh(window: &mut Window, cx: &mut App) {
     let act = {
         let (dest, src) = (HOVER.lock().clone(), sources());
         match (dest, src.first()) {
@@ -196,9 +185,14 @@ pub fn refresh(cx: &mut App) {
         return;
     }
     *ACTION.lock() = act;
-    if let Some(g) = GHOST.with(|g| g.borrow().clone()) {
-        g.update(cx, |_, cx| cx.notify());
-    }
+    cx.set_active_drag_cursor_style(
+        match act {
+            Some(Action::Copy) => CursorStyle::DragCopy,
+            Some(Action::Link) => CursorStyle::DragLink,
+            _ => CursorStyle::Arrow,
+        },
+        window,
+    );
 }
 
 /// How the ghost should be shaped: like a grid tile of the folder's current view, or like a
@@ -301,13 +295,6 @@ impl Render for Ghost {
                 )
                 .into_any_element();
         }
-        // what a drop here would do (Settings → Drag and drop): a "+" for a copy, a link symbol
-        // for a link, nothing for a move
-        match action_now() {
-            Some(Action::Copy) => visual = with_badge(visual, &p, false, div().child(Icon::new(L::Plus).size(px(11.)).text_color(p.text_secondary))),
-            Some(Action::Link) => visual = with_badge(visual, &p, false, div().child(Icon::new(L::Link).size(px(11.)).text_color(p.text_secondary))),
-            _ => {}
-        }
         // several items: the count on the other corner
         if self.count > 1 {
             visual = with_badge(visual, &p, true, div().child(SharedString::from(crate::i18n::items(self.count))));
@@ -385,7 +372,7 @@ mod tests {
     #[test]
     fn a_row_stands_for_its_selection() {
         let (a, b) = (PathBuf::from("/d/a"), PathBuf::from("/d/b"));
-        begin(a.clone(), vec![a.clone(), b.clone()], None);
+        begin(a.clone(), vec![a.clone(), b.clone()]);
         let row = ExternalPaths(vec![a.clone()].into());
         assert_eq!(peek(&row), [a.clone(), b.clone()]);
         // another app's drop of other files is left alone
