@@ -5925,7 +5925,11 @@ impl Window {
                     PlatformInput::MouseMove(MouseMoveEvent {
                         position,
                         pressed_button: Some(MouseButton::Left),
-                        modifiers: Modifiers::default(),
+                        // The keys the window last saw, not "none": the desktop's drag
+                        // carries no key state of its own, and a fabricated empty set
+                        // would erase a Ctrl/Shift the user holds for the drop (seen by
+                        // the moment our own drag comes back into the window).
+                        modifiers: self.modifiers,
                     })
                 }
                 FileDropEvent::Pending { position } => {
@@ -5933,7 +5937,8 @@ impl Window {
                     PlatformInput::MouseMove(MouseMoveEvent {
                         position,
                         pressed_button: Some(MouseButton::Left),
-                        modifiers: Modifiers::default(),
+                        // as above: the last known keys, not a fabricated empty set
+                        modifiers: self.modifiers,
                     })
                 }
                 FileDropEvent::Submit { position } => {
@@ -5942,7 +5947,8 @@ impl Window {
                     PlatformInput::MouseUp(MouseUpEvent {
                         button: MouseButton::Left,
                         position,
-                        modifiers: Modifiers::default(),
+                        // as above: the drop must not see "no keys" either
+                        modifiers: self.modifiers,
                         click_count: 1,
                     })
                 }
