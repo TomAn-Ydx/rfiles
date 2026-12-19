@@ -510,6 +510,9 @@ pub struct Settings {
     /// marks the item under the keyboard and steps on, Space marks, * marks all, F3 previews. Off: F5 refreshes and F6 switches
     /// panes, as before.
     pub tc_keys: bool,
+    /// Tab and Shift+Tab go round the window's parts: the tab bar (Left and Right pick a tab, Enter brings it forward), the sidebar
+    /// (Up and Down move, Enter opens), the left pane and the right one of a split tab. Off by default.
+    pub tab_focus_cycle: bool,
     /// With `tc_keys`: F5, F6 and F8 (Delete) first show Total Commander's question: the items, and for a copy or a move the target
     /// folder in a box that can be edited. Off: they act at once, as before.
     pub tc_confirm_ops: bool,
@@ -656,6 +659,7 @@ impl Default for Settings {
             warn_extension_change: true,
             select_on_hover: false,
             tc_keys: false,
+            tab_focus_cycle: false,
             tc_confirm_ops: false,
             spring_folders: false,
             double_click_up: true,
@@ -1021,6 +1025,15 @@ pub fn app_dir() -> Option<std::path::PathBuf> {
 #[cfg(test)]
 mod lenient_tests {
     use super::Settings;
+
+    /// The round of Tab over the tab bar, the sidebar and the panes changes what Tab does: off until the user turns it on.
+    #[test]
+    fn tab_focus_cycle_defaults_off_and_round_trips() {
+        assert!(!Settings::default().tab_focus_cycle);
+        assert!(!Settings::parse_lenient("theme = \"dark\"\n").unwrap().tab_focus_cycle);
+        let custom = Settings { tab_focus_cycle: true, ..Default::default() };
+        assert!(Settings::parse_lenient(&toml::to_string_pretty(&custom).unwrap()).unwrap().tab_focus_cycle);
+    }
 
     /// Total Commander's keys change what F5 and F6 do: off until the user turns them on, and kept once on.
     #[test]

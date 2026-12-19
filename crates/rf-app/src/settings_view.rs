@@ -1473,6 +1473,13 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         Some(t!("In the file list F5 and F6 copy and move the selection to the other pane (with one pane they ask for a folder), F7 makes a new folder, Insert marks the item under the cursor and moves down. Refresh with Ctrl+R; switch panes with Tab or the command palette.")),
         sw("tc-keys", p, s.tc_keys, |s, v| s.tc_keys = v),
     ));
+    v.push(card(
+        p,
+        L::Keyboard,
+        t!("Tab moves between the tabs, the sidebar and the panes"),
+        Some(t!("Tab and Shift+Tab go in turn to the tab bar (Left/Right pick a tab, Enter brings it forward), the sidebar (the folder tree or the places; the arrows move, Enter opens), and the left and right panes. The focused part is outlined.")),
+        sw("tab-focus-cycle", p, s.tab_focus_cycle, |s, v| s.tab_focus_cycle = v),
+    ));
     if s.tc_keys {
         // (F5, F6 and F8 ask first, as Total Commander does; off by default)
         v.push(card(

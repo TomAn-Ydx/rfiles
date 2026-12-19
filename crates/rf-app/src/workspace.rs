@@ -176,6 +176,17 @@ pub struct Workspace {
     /// Whether the last frame drew the tabs in the column at the left: a change of it starts the other strip at the top of its
     /// own list.
     tabs_vertical: bool,
+    /// Settings → "tab_focus_cycle": the tab bar's own keyboard focus (tracked by no element: a click on the strip must not take
+    /// the keyboard from the list), the tab its Left and Right have come to, and the tab the ring is drawn on in this drawing.
+    tabbar_focus: FocusHandle,
+    tabbar_cursor: usize,
+    tabbar_ring: Option<usize>,
+    /// The same for the sidebar's rows (the places, the pins, the folder tree's rows): its keyboard focus, the row Up and Down
+    /// have come to, the places in the order the last drawing of the sidebar made their rows, and the row the ring is on.
+    sidebar_focus: FocusHandle,
+    sidebar_kb: usize,
+    sidebar_kb_rows: std::cell::RefCell<Vec<Location>>,
+    sidebar_kb_ring: Option<usize>,
     /// Tab being opened with an animation: (its view, a serial so each opening animates anew).
     tab_anim: Option<(Entity<FolderView>, u64)>,
     tab_anim_serial: u64,
@@ -481,6 +492,33 @@ impl Workspace {
         let filter_input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("File name")));
 
         let mut subs = Vec::new();
+        // Settings → "tab_focus_cycle": Tab and Shift+Tab go round the tab bar, the sidebar and the panes, and the tab bar's and the
+        // sidebar's own keys. Their focus handles are tracked by no element, so their keys reach no element's listener and are
+        // taken here, before the bindings.
+        let window_id = window.window_handle().window_id();
+        let ws = cx.entity().downgrade();
+        subs.push(cx.intercept_keystrokes(move |ev, window, cx| {
+            if window.window_handle().window_id() != window_id || !cx.global::<crate::settings::Settings>().tab_focus_cycle {
+                return;
+            }
+            let Some(ws) = ws.upgrade() else { return };
+            let ks = &ev.keystroke;
+            ws.update(cx, |this, cx| {
+                if this.tabbar_focus.is_focused(window) {
+                    this.tabbar_key(ks, window, cx);
+                } else if this.sidebar_focus.is_focused(window) {
+                    this.sidebar_key(ks, window, cx);
+                } else if ks.key == "tab" && !ks.modifiers.control && !ks.modifiers.alt && !ks.modifiers.platform {
+                    // from the file list only (not a rename box, the address bar or a dialog's text box)
+                    let ctx = &ev.context_stack;
+                    let in_list = ctx.last().is_some_and(|c| c.contains(crate::actions::FOLDER_CTX));
+                    if in_list && !ctx.iter().any(|c| c.contains("RenameBox")) {
+                        this.cycle_ring(!ks.modifiers.shift, window, cx);
+                        cx.stop_propagation();
+                    }
+                }
+            });
+        }));
         subs.push(cx.subscribe_in(&address, window, |this, input, ev: &InputEvent, window, cx| match ev {
             InputEvent::PressEnter { .. } => {
                 let text = match this.addr_sel.and_then(|i| this.addr_suggest.get(i)) {
@@ -639,6 +677,13 @@ impl Workspace {
             tab_scroll: ScrollHandle::new(),
             tab_scrolled_to: None,
             tabs_vertical: false,
+            tabbar_focus: cx.focus_handle(),
+            tabbar_cursor: 0,
+            tabbar_ring: None,
+            sidebar_focus: cx.focus_handle(),
+            sidebar_kb: 0,
+            sidebar_kb_rows: std::cell::RefCell::new(Vec::new()),
+            sidebar_kb_ring: None,
             tab_anim: None,
             tab_anim_serial: 0,
             drag_hover_tab: None,
@@ -2021,6 +2066,109 @@ impl Workspace {
             )
     }
 
+    /// Settings → "tab_focus_cycle": Tab (`forward`) or Shift+Tab from where the keyboard is to the next part of the round: the tab
+    /// bar, the sidebar, the left pane, the right pane of a split tab ([`next_ring`]). The part it comes to shows where it is: the
+    /// tab bar and the sidebar a ring on a row, the lists their cursor.
+    fn cycle_ring(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let dual = self.tabs[self.active].right.is_some();
+        let here = if self.tabbar_focus.is_focused(window) {
+            Ring::Tabs
+        } else if self.sidebar_focus.is_focused(window) {
+            Ring::Places
+        } else if dual && self.tabs[self.active].right_active {
+            Ring::Right
+        } else {
+            Ring::Left
+        };
+        // (the sidebar is a stop while it is shown with rows in it)
+        let places = self.sidebar_open && self.compact.is_none() && !self.sidebar_kb_rows.borrow().is_empty();
+        match next_ring(here, forward, places, dual) {
+            Ring::Tabs => {
+                self.tabbar_cursor = self.active;
+                window.focus(&self.tabbar_focus, cx);
+            }
+            Ring::Places => {
+                // (on the open place's row when it has one, as Explorer's navigation pane starts on the open folder)
+                let cur = self.active_tab().read(cx).location().clone();
+                self.sidebar_kb = self.sidebar_kb_rows.borrow().iter().position(|l| *l == cur).unwrap_or(0);
+                window.focus(&self.sidebar_focus, cx);
+            }
+            to => {
+                self.set_active_pane(to == Ring::Right, cx);
+                self.focus_active(window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// A key while the tab bar has the keyboard (Settings → "tab_focus_cycle"): Left and Right (Up and Down in the column at the
+    /// left; Home, End) move its ring over the tabs, Enter or Space brings the ringed tab forward and the keyboard stays here, Tab
+    /// and Shift+Tab go on round, Esc goes back to the list.
+    fn tabbar_key(&mut self, keystroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
+        let m = &keystroke.modifiers;
+        if m.control || m.alt || m.platform || self.tabs.is_empty() {
+            return;
+        }
+        let key = match (keystroke.key.as_str(), self.tabs_vertical) {
+            ("up", true) => "left",
+            ("down", true) => "right",
+            (k, _) => k,
+        };
+        match key {
+            "tab" => self.cycle_ring(!m.shift, window, cx),
+            "enter" | "space" if !m.shift => {
+                let ix = self.tabbar_cursor.min(self.tabs.len() - 1);
+                self.activate(ix, window, cx);
+                window.focus(&self.tabbar_focus, cx);
+                cx.notify();
+            }
+            "escape" => {
+                self.focus_active(window, cx);
+                cx.notify();
+            }
+            _ => match tabbar_step(self.tabbar_cursor, self.tabs.len(), key).filter(|_| !m.shift) {
+                Some(to) => {
+                    self.tabbar_cursor = to;
+                    cx.notify();
+                }
+                None => return,
+            },
+        }
+        cx.stop_propagation();
+    }
+
+    /// A key while the sidebar has the keyboard (Settings → "tab_focus_cycle"): Up and Down (Home, End) move the ring over its rows,
+    /// Enter or Space opens the ringed one in the pane and the keyboard stays here, as in Explorer's navigation pane; Tab and
+    /// Shift+Tab go on round, Esc goes back to the list.
+    fn sidebar_key(&mut self, keystroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
+        let m = &keystroke.modifiers;
+        if m.control || m.alt || m.platform {
+            return;
+        }
+        let n = self.sidebar_kb_rows.borrow().len();
+        match keystroke.key.as_str() {
+            "tab" => self.cycle_ring(!m.shift, window, cx),
+            "escape" => {
+                self.focus_active(window, cx);
+                cx.notify();
+            }
+            "enter" | "space" if !m.shift => {
+                let Some(target) = self.sidebar_kb_rows.borrow().get(self.sidebar_kb.min(n.saturating_sub(1))).cloned() else { return };
+                self.navigate(target, window, cx);
+                window.focus(&self.sidebar_focus, cx);
+                cx.notify();
+            }
+            key => match sidebar_step(self.sidebar_kb, n, key).filter(|_| !m.shift) {
+                Some(to) => {
+                    self.sidebar_kb = to;
+                    cx.notify();
+                }
+                None => return,
+            },
+        }
+        cx.stop_propagation();
+    }
+
     /// The pane in front shows a folder or search results (not Home, the Trash or Settings, whose items are no files to copy, move
     /// or make a folder in).
     fn tc_folder_shown(&self, cx: &App) -> bool {
@@ -2136,6 +2284,8 @@ impl Workspace {
                     .text_sm()
                     .when(active, |d| d.bg(p.tab_active))
                     .when(!active, |d| d.text_color(p.text_secondary).hover(|s| s.bg(p.hover)))
+            // the ring of Tab's round on the tab bar: laid over the tab, not a border of it, so nothing in it moves
+            .when(self.tabbar_ring == Some(i), |d| d.relative().child(div().absolute().inset_0().rounded(theme::RADIUS_SM).border_2().border_color(p.accent)))
                     .child(Icon::new(icon).size(px(14.)).flex_shrink_0().text_color(if active { p.accent } else { p.text_secondary }))
                     .when(!pinned, |d| d.child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(title.clone())))
                     .when(!pinned, |d| d.child(
@@ -2360,6 +2510,8 @@ impl Workspace {
             .when(!collapsed, |d| d.pl_2().pr_1().gap_2())
             .when(active, |d| d.bg(p.tab_active))
             .when(!active, |d| d.text_color(p.text_secondary).hover(|s| s.bg(p.hover)))
+            // the ring of Tab's round on the tab bar: laid over the tab, not a border of it, so nothing in it moves
+            .when(self.tabbar_ring == Some(i), |d| d.relative().child(div().absolute().inset_0().rounded(theme::RADIUS_SM).border_2().border_color(p.accent)))
             .child(Icon::new(icon).size(px(14.)).flex_shrink_0().text_color(if active { p.accent } else { p.text_secondary }))
             .when(!collapsed, |d| d.child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(title.clone())))
             .when_some(tab_tip.filter(|_| !popups_open), |d, tip| {
@@ -3303,8 +3455,18 @@ impl Workspace {
         let update_dot = target3 == Location::Settings
             && crate::about::update_waiting();
         let dot_ring = p.sidebar_bg;
+        // the row's place among the sidebar's rows for the keyboard (Settings → "tab_focus_cycle"), and its ring when the keyboard is
+        // on it
+        let kb_ix = {
+            let mut rows = self.sidebar_kb_rows.borrow_mut();
+            rows.push(target.clone());
+            rows.len() - 1
+        };
+        let kb_ringed = self.sidebar_kb_ring == Some(kb_ix);
         h_flex()
             .id(id)
+            .relative()
+            .when(kb_ringed, |d| d.child(div().absolute().inset_0().rounded(theme::RADIUS_SM).border_2().border_color(p.accent)))
             .min_h(px(if rail { 36. } else { 32. }))
             .px_2()
             .py_1()
@@ -3431,6 +3593,8 @@ impl Workspace {
     }
 
     fn render_sidebar(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        // (the rows are recorded again as they are made, for the keyboard of Tab's round: see `sidebar_key`)
+        self.sidebar_kb_rows.borrow_mut().clear();
         let cur = self.active_tab().read(cx).location().clone();
         let places = self.places.read(cx);
         let pinned = places.pinned.clone();
@@ -3967,6 +4131,104 @@ const PREVIEW_MAX: f32 = 720.;
 /// The terminal pane's smallest height.
 const TERM_MIN: f32 = 90.;
 
+/// A stop of Tab's round (Settings → "tab_focus_cycle").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ring {
+    Tabs,
+    /// The sidebar's rows (the places, the pins, the folder tree).
+    Places,
+    Left,
+    Right,
+}
+
+/// The stop after `here` (`forward`) or before it, round: the tab bar, the sidebar, the left pane, the right pane. The sidebar is
+/// skipped when it is not shown (`places`), the right pane in a tab that is not split.
+fn next_ring(here: Ring, forward: bool, places: bool, dual: bool) -> Ring {
+    let order: Vec<Ring> = [Ring::Tabs, Ring::Places, Ring::Left, Ring::Right]
+        .into_iter()
+        .filter(|r| match r {
+            Ring::Places => places,
+            Ring::Right => dual,
+            _ => true,
+        })
+        .collect();
+    let n = order.len();
+    // (a stop no longer there, a pane closed meanwhile, counts as the list)
+    let i = order.iter().position(|r| *r == here).or_else(|| order.iter().position(|r| *r == Ring::Left)).unwrap_or(0);
+    order[if forward { (i + 1) % n } else { (i + n - 1) % n }]
+}
+
+/// Where the sidebar's ring goes from `cursor` over `n` rows for `key`: Up and Down stop at the ends (as Explorer's navigation pane
+/// does), Home and End go there; `None`: not a key that moves it.
+fn sidebar_step(cursor: usize, n: usize, key: &str) -> Option<usize> {
+    let last = n.checked_sub(1)?;
+    let cursor = cursor.min(last);
+    Some(match key {
+        "up" => cursor.saturating_sub(1),
+        "down" => (cursor + 1).min(last),
+        "home" => 0,
+        "end" => last,
+        _ => return None,
+    })
+}
+
+/// Where the tab bar's ring goes from `cursor` over `n` tabs for `key`, round at the ends; `None`: not a key that moves it.
+fn tabbar_step(cursor: usize, n: usize, key: &str) -> Option<usize> {
+    let last = n.checked_sub(1)?;
+    let cursor = cursor.min(last);
+    Some(match key {
+        "left" => if cursor == 0 { last } else { cursor - 1 },
+        "right" => if cursor == last { 0 } else { cursor + 1 },
+        "home" => 0,
+        "end" => last,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod ring_tests {
+    use super::{Ring, next_ring, sidebar_step, tabbar_step};
+
+    #[test]
+    fn tab_goes_round_the_tab_bar_the_sidebar_and_both_panes() {
+        let fwd = |r| next_ring(r, true, true, true);
+        assert_eq!(fwd(Ring::Tabs), Ring::Places);
+        assert_eq!(fwd(Ring::Places), Ring::Left);
+        assert_eq!(fwd(Ring::Left), Ring::Right);
+        assert_eq!(fwd(Ring::Right), Ring::Tabs);
+        assert_eq!(next_ring(Ring::Tabs, false, true, true), Ring::Right, "Shift+Tab goes the other way");
+        assert_eq!(next_ring(Ring::Left, false, true, true), Ring::Places, "Shift+Tab from the list");
+        // what is not there is skipped: no sidebar, no second pane
+        assert_eq!(next_ring(Ring::Tabs, true, false, false), Ring::Left);
+        assert_eq!(next_ring(Ring::Left, true, false, false), Ring::Tabs);
+        assert_eq!(next_ring(Ring::Right, true, true, false), Ring::Tabs, "a pane closed meanwhile: on from where it was");
+    }
+
+    #[test]
+    fn the_sidebars_ring_stops_at_the_ends() {
+        assert_eq!(sidebar_step(0, 5, "up"), Some(0));
+        assert_eq!(sidebar_step(0, 5, "down"), Some(1));
+        assert_eq!(sidebar_step(4, 5, "down"), Some(4));
+        assert_eq!(sidebar_step(2, 5, "home"), Some(0));
+        assert_eq!(sidebar_step(2, 5, "end"), Some(4));
+        assert_eq!(sidebar_step(9, 5, "up"), Some(3), "a row past the last one (the sidebar got shorter) starts from the last");
+        assert_eq!(sidebar_step(0, 0, "down"), None);
+        assert_eq!(sidebar_step(0, 5, "left"), None);
+    }
+
+    #[test]
+    fn the_tab_bars_ring_moves_round_the_tabs() {
+        assert_eq!(tabbar_step(1, 4, "left"), Some(0));
+        assert_eq!(tabbar_step(0, 4, "left"), Some(3));
+        assert_eq!(tabbar_step(3, 4, "right"), Some(0));
+        assert_eq!(tabbar_step(2, 4, "home"), Some(0));
+        assert_eq!(tabbar_step(0, 4, "end"), Some(3));
+        assert_eq!(tabbar_step(9, 4, "left"), Some(2), "a ring past the last tab (one closed) starts from the last");
+        assert_eq!(tabbar_step(0, 4, "up"), None);
+        assert_eq!(tabbar_step(0, 0, "right"), None);
+    }
+}
+
 /// The column of tabs at the left: its width when collapsed, and the limits of the width its edge is dragged to.
 const VTAB_COLLAPSED_W: f32 = 48.;
 const VTAB_MIN_W: f32 = 160.;
@@ -4288,6 +4550,10 @@ impl Render for Workspace {
         } else {
             0.
         };
+        // (Settings → "tab_focus_cycle": the tab bar or the sidebar has the keyboard, and the row its keys came to wears a ring)
+        let cycle = cx.global::<crate::settings::Settings>().tab_focus_cycle;
+        self.tabbar_ring = (cycle && self.tabbar_focus.is_focused(window)).then(|| self.tabbar_cursor.min(self.tabs.len().saturating_sub(1)));
+        self.sidebar_kb_ring = (cycle && self.sidebar_focus.is_focused(window)).then_some(self.sidebar_kb);
         let vertical_rail = vertical_tabs.then(|| self.render_vertical_tabs(&p, cx));
         let titlebar = self.render_titlebar(&p, cx);
         let toolbar = self.render_toolbar(&p, cx);

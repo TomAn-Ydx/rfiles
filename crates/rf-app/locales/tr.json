@@ -1520,5 +1520,7 @@
  "8cf6d2b7": "{items} şuraya taşınsın:",
  "c5ed8549": "Hedef klasörü yazın.",
  "9c11aafc": "Hedef klasör",
- "80ca8c14": "{items} geri alınamayacak şekilde silinsin mi?"
+ "80ca8c14": "{items} geri alınamayacak şekilde silinsin mi?",
+ "c93d8e17": "Tab ile sekmeler, kenar çubuğu ve paneller arasında dolaş",
+ "2ee0349d": "Tab ve Shift+Tab sırayla sekme çubuğuna (Sol/Sağ sekme seçer, Enter getirir), kenar çubuğuna (klasör ağacı ya da yerler; oklar gezinir, Enter açar), sol ve sağ panele geçer. Odaklanan yer bir çerçeveyle gösterilir."
 }
