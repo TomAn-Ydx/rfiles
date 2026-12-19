@@ -96,6 +96,18 @@ fn removable_dev(src: &str) -> bool {
     disk.and_then(|d| std::fs::read_to_string(d.join("removable")).ok()).is_some_and(|s| s.trim() == "1")
 }
 
+/// Whether a block device hangs off a USB bus: its sysfs path runs through the bus's
+/// controller (`…/0000:00:14.0/usb2/…`). USB-SATA and USB-NVMe enclosures often report
+/// removable=0 and are still external storage, so this catches what [`removable_dev`] misses.
+fn usb_dev(src: &str) -> bool {
+    let Some(name) = src.strip_prefix("/dev/") else { return false };
+    let Ok(real) = std::fs::canonicalize(format!("/dev/{name}")) else { return false };
+    let Some(dev) = real.file_name() else { return false };
+    let Ok(path) = std::fs::canonicalize(Path::new("/sys/class/block").join(dev)) else { return false };
+    // the bus's directory (usb2, usb3…) sits somewhere up the device's path
+    path.components().any(|c| c.as_os_str().to_string_lossy().starts_with("usb"))
+}
+
 fn kind_of(fs: &str, src: &str, point: &Path) -> Option<DriveKind> {
     if NETWORK_FS.contains(&fs) {
         return Some(DriveKind::Network);
@@ -103,12 +115,17 @@ fn kind_of(fs: &str, src: &str, point: &Path) -> Option<DriveKind> {
     if fs == "iso9660" || fs == "udf" {
         return Some(DriveKind::Optical);
     }
-    // a disk image the user mounted (UDisks puts those under /run/media) counts as removable
+    // UDisks and friends mount user-opened media under /run/media; the system's own loops
+    // (snap, containers) are not the user's
     let user_mount = point.starts_with("/run/media") || point.starts_with("/media");
     if !src.starts_with("/dev/") || (src.starts_with("/dev/loop") && !user_mount) {
         return None; // proc, sysfs, tmpfs, overlay, snap loops…
     }
-    if removable_dev(src) || user_mount {
+    // UDisks mounts user-opened media under /run/media — and internal disks the user clicked
+    // to mount there too, so the mount point proves nothing on its own: ask the device. A
+    // loop mount is a disk image; a real device is external when the kernel says it is
+    // removable (sticks, cards) or when it hangs off a USB bus (enclosures that report 0).
+    if src.starts_with("/dev/loop") || removable_dev(src) || usb_dev(src) {
         return Some(DriveKind::Removable);
     }
     Some(DriveKind::Fixed)
@@ -152,8 +169,10 @@ pub fn list_drives() -> Vec<Drive> {
     for (point, fs, src) in mounts() {
         let (fs, src) = as_share(point.as_path(), fs, src, &fstab);
         let Some(kind) = kind_of(&fs, &src, &point) else { continue };
-        // system plumbing mounts of the root disk
-        if kind == DriveKind::Fixed && point != Path::new("/") && !point.starts_with("/home") && !point.starts_with("/mnt") {
+        // system plumbing mounts of the root disk — but a disk the user mounted under
+        // /run/media or /media stays listed, however internal it is
+        let user_mount = point.starts_with("/run/media") || point.starts_with("/media");
+        if kind == DriveKind::Fixed && !user_mount && point != Path::new("/") && !point.starts_with("/home") && !point.starts_with("/mnt") {
             continue;
         }
         if !seen.insert(src.clone()) {
