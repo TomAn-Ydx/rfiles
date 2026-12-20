@@ -169,11 +169,33 @@ impl DupesView {
             .collect()
     }
 
+    /// The ticked copies of each group with the copies it keeps, for the check made right before they go to the Trash.
+    fn batches(&self) -> Vec<Batch> {
+        let Some(out) = self.outcome() else { return Vec::new() };
+        out.groups
+            .iter()
+            .zip(&self.ticks)
+            .filter(|(_, t)| t.iter().any(|on| *on))
+            .map(|(g, t)| {
+                let mut b = Batch { size: g.size, ticked: Vec::new(), kept: Vec::new() };
+                for (d, on) in g.files.iter().zip(t) {
+                    if *on {
+                        b.ticked.push((d.path.clone(), d.modified, if d.links.is_empty() { g.size } else { 0 }));
+                    } else {
+                        b.kept.push((d.path.clone(), d.modified));
+                    }
+                }
+                b
+            })
+            .collect()
+    }
+
     /// The ticked copies to the Trash: checked again off the interface thread, then asked, then sent the usual way (the
-    /// Status Center's card, Ctrl+Z puts them back).
+    /// Status Center's card, Ctrl+Z puts them back). A group whose kept copies all changed or went away is left alone as a whole,
+    /// so that the Trash never takes the last copy of a file.
     fn recycle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let ticked = self.ticked();
-        if ticked.is_empty() || self.checking {
+        let batches = self.batches();
+        if batches.is_empty() || self.checking {
             return;
         }
         self.checking = true;
@@ -181,22 +203,25 @@ impl DupesView {
         cx.notify();
         let window = window.window_handle();
         cx.spawn(async move |this, cx| {
-            let checked = cx
-                .background_spawn(async move {
-                    let (same, changed): (Vec<_>, Vec<_>) = ticked.into_iter().partition(|(p, size, modified, _)| rf_linux::duplicates::unchanged(p, *size, *modified));
-                    let paths: Vec<PathBuf> = same.iter().map(|(p, ..)| p.clone()).collect();
-                    let bytes: u64 = same.iter().map(|(.., frees)| frees).sum();
-                    (paths, bytes, changed.len())
-                })
-                .await;
+            let checked = cx.background_spawn(async move { recheck(batches, rf_linux::duplicates::unchanged) }).await;
             let _ = this.update(cx, |v, cx| {
                 v.checking = false;
-                let (paths, bytes, changed) = checked;
+                let Checked { paths, bytes, changed, unkept } = checked;
+                let mut notes = Vec::new();
+                if unkept > 0 {
+                    notes.push(match unkept {
+                        1 => t!("1 group was left alone: the copy to keep changed since the search.").to_string(),
+                        n => t!("{n} groups were left alone: the copy to keep changed since the search.").replace("{n}", &n.to_string()),
+                    });
+                }
                 if changed > 0 {
-                    v.note = Some(match changed {
+                    notes.push(match changed {
                         1 => t!("1 file changed since the search and was left alone.").to_string(),
                         n => t!("{n} files changed since the search and were left alone.").replace("{n}", &n.to_string()),
                     });
+                }
+                if !notes.is_empty() {
+                    v.note = Some(notes.join(" "));
                 }
                 cx.notify();
                 if paths.is_empty() {
@@ -274,6 +299,45 @@ impl DupesView {
         }
         fluent_menu::show(Menu { quick: Vec::new(), items }, window.mouse_position(), window, cx);
     }
+}
+
+/// One group's ticked copies (path, modification time when read, what putting it away frees) and the copies it keeps (path,
+/// modification time when read).
+pub(crate) struct Batch {
+    pub size: u64,
+    pub ticked: Vec<(PathBuf, u64, u64)>,
+    pub kept: Vec<(PathBuf, u64)>,
+}
+
+/// What may go to the Trash after the check: the paths, the bytes that frees, the ticked files that changed, and the groups left
+/// alone because none of their kept copies is still as it was read.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Checked {
+    pub paths: Vec<PathBuf>,
+    pub bytes: u64,
+    pub changed: usize,
+    pub unkept: usize,
+}
+
+/// Checks each group again with `unchanged` (path, size, modification time): a ticked copy goes only while it is still the file
+/// that was read, and only while at least one kept copy of its group is too.
+pub(crate) fn recheck(batches: Vec<Batch>, unchanged: impl Fn(&Path, u64, u64) -> bool) -> Checked {
+    let mut c = Checked { paths: Vec::new(), bytes: 0, changed: 0, unkept: 0 };
+    for b in batches {
+        if !b.kept.iter().any(|(p, m)| unchanged(p, b.size, *m)) {
+            c.unkept += 1;
+            continue;
+        }
+        for (p, m, frees) in b.ticked {
+            if unchanged(&p, b.size, m) {
+                c.paths.push(p);
+                c.bytes += frees;
+            } else {
+                c.changed += 1;
+            }
+        }
+    }
+    c
 }
 
 /// The copies one of which is kept: those with other names (hard links) when there are any, as putting one of them away would
@@ -526,7 +590,8 @@ impl DupesView {
 #[cfg(test)]
 mod tests {
     // (not `super::*`: gpui's `test` macro would take the place of `#[test]`)
-    use super::{keep_in, keep_newest, keep_oldest, may_tick};
+    use super::{Batch, Checked, keep_in, keep_newest, keep_oldest, may_tick, recheck};
+    use std::path::PathBuf;
     use rf_linux::duplicates::Dup;
     use std::path::Path;
 
@@ -568,5 +633,32 @@ mod tests {
         assert!(!may_tick(&[false, true], 0));
         assert!(!may_tick(&[true, true, false], 2));
         assert!(may_tick(&[true, false, false], 2));
+    }
+
+    fn batch(ticked: &[(&str, u64)], kept: &[(&str, u64)]) -> Batch {
+        Batch {
+            size: 10,
+            ticked: ticked.iter().map(|(p, m)| (PathBuf::from(p), *m, 10)).collect(),
+            kept: kept.iter().map(|(p, m)| (PathBuf::from(p), *m)).collect(),
+        }
+    }
+
+    #[test]
+    fn copies_go_only_while_a_kept_copy_is_unchanged() {
+        // "/gone/…" stands for a file that changed or vanished since the search
+        let same = |p: &Path, _: u64, _: u64| !p.starts_with("/gone");
+        let out = recheck(
+            vec![
+                batch(&[("/a/x", 1), ("/gone/x", 2)], &[("/b/x", 3)]),
+                batch(&[("/a/y", 1), ("/c/y", 2)], &[("/gone/y", 3)]),
+                batch(&[("/a/z", 1)], &[("/gone/z", 2), ("/b/z", 3)]),
+            ],
+            same,
+        );
+        assert_eq!(
+            out,
+            Checked { paths: vec![PathBuf::from("/a/x"), PathBuf::from("/a/z")], bytes: 20, changed: 1, unkept: 1 },
+            "the second group's only kept copy changed: none of its copies go"
+        );
     }
 }
