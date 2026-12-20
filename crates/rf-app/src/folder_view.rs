@@ -26,7 +26,7 @@ use crate::actions::*;
 mod tree;
 use crate::column_header::{self, Cell as HCell, ColumnGhost, ColumnHeader, Event as HeaderEvent, Spec as HSpec};
 use crate::icons::{self, Category};
-use crate::file_drag::{Ghost, Look};
+use crate::file_drag::{Badge, Ghost, Look};
 use crate::image_cache::ImageCache;
 use crate::places::{self, Places};
 use crate::theme::{self, Palette};
@@ -560,7 +560,8 @@ pub struct FolderView {
     pub(crate) images: Entity<ImageCache>,
     pub view_mode: ViewMode,
     grid_cols: usize,
-    /// Index into GRID_SIZES.
+    /// Index into the size table of the current grid style (Tiles/Cards/List) or the
+    /// Columns width: the Layout flyout's "Size" slider there.
     grid_size: u8,
     /// Index into ROW_SIZES (Details row height), the "Size" slider in Details.
     row_size: u8,
@@ -610,6 +611,8 @@ pub struct FolderView {
     pub filter: Filter,
     pub(crate) selected: HashSet<u32>,
     cursor: Option<usize>,
+    /// The entry under the mouse: the status bar shows it while nothing is selected.
+    hover_ix: Option<u32>,
     anchor: Option<usize>,
     pub loading: bool,
     pub error: Option<String>,
@@ -671,7 +674,8 @@ pub struct FolderView {
     col_scroll: ScrollHandle,
     /// The Overview page's scroll position; its scrollbar overlay reads it.
     home_scroll: ScrollHandle,
-    col_key: Option<(PathBuf, Option<PathBuf>)>,
+    /// Columns view: where we last right-aligned the strip (and at what column width).
+    col_key: Option<(PathBuf, Option<PathBuf>, u8)>,
     /// Per-ancestor-column scroll handles, and which (dir, highlighted child) we already scrolled to.
     col_scrolls: std::collections::HashMap<PathBuf, UniformListScrollHandle>,
     col_scrolled: HashSet<(PathBuf, String)>,
@@ -786,6 +790,7 @@ impl FolderView {
             },
             selected: HashSet::new(),
             cursor: None,
+            hover_ix: None,
             anchor: None,
             loading: false,
             error: None,
@@ -1196,6 +1201,8 @@ impl FolderView {
                         MouseButton::Right,
                         cx.listener(move |this, _: &MouseUpEvent, window, cx| this.on_row_right_up(window, cx)),
                     );
+            // the status bar names the hovered file while nothing is selected
+            let row = row.on_hover(cx.listener(move |this, on: &bool, _, cx| this.set_hover(ei, *on, cx)));
             let row = self.draggable(row, ei, Look::Row { icon_px: px(16.) }, cx);
             out.push(row.into_any_element());
         }
@@ -1220,7 +1227,8 @@ impl FolderView {
         if let Some(n) = &next_dir {
             self.ensure_column(n.clone(), cx);
         }
-        let key = (cur.clone(), next_dir.clone());
+        let col_w = self.column_w();
+        let key = (cur.clone(), next_dir.clone(), self.grid_size_idx() as u8);
         if self.col_key.as_ref() != Some(&key) {
             self.col_key = Some(key);
             // Right-align the strip so the column you are in (and the next one) are on screen.
@@ -1228,7 +1236,7 @@ impl FolderView {
             // strip's overflow axis is not known yet, so it is silently dropped and never
             // re-issued. Setting the offset directly survives — the prepaint only clamps it.
             let n_cols = ancestors.len() + 1 + usize::from(next_dir.is_some());
-            let content = COL_W * n_cols as f32;
+            let content = col_w * n_cols as f32;
             let viewport = self.col_scroll.bounds().size.width;
             let x = if content > viewport { viewport - content } else { Pixels::ZERO };
             self.col_scroll.set_offset(point(x, Pixels::ZERO));
@@ -1250,12 +1258,12 @@ impl FolderView {
                     }
                 }
             }
-            strip = strip.child(static_column(("col-anc", k).into(), dir, list, Some(on_path), handle, p, entity.clone(), bars));
+            strip = strip.child(static_column(("col-anc", k).into(), dir, list, Some(on_path), handle, p, entity.clone(), bars, col_w));
         }
         let count = self.visible.len();
         strip = strip.child(
             div()
-                .w(COL_W)
+                .w(col_w)
                 .flex_shrink_0()
                 .h_full()
                 .border_r_1()
@@ -1273,7 +1281,7 @@ impl FolderView {
         if let Some(nd) = next_dir {
             let list = self.column_cache.get(&nd).cloned();
             let handle = self.col_scrolls.entry(nd.clone()).or_insert_with(UniformListScrollHandle::new).clone();
-            strip = strip.child(static_column("col-next".into(), nd, list, None, handle, p, entity, bars));
+            strip = strip.child(static_column("col-next".into(), nd, list, None, handle, p, entity, bars, col_w));
         }
         // the strip's own bar: the columns are wider than the window once the path is deep
         div()
@@ -1497,6 +1505,7 @@ impl FolderView {
             self.visible.clear();
             self.selected.clear();
             self.cursor = None;
+            self.hover_ix = None;
             self.anchor = None;
             self.error = None;
             self.load_ms = None;
@@ -2435,34 +2444,45 @@ impl FolderView {
         cx.notify();
     }
 
+    fn grid_size_idx(&self) -> usize {
+        (self.grid_size as usize).min(GRID_SIZES.len() - 1)
+    }
     fn grid_tile_w(&self) -> Pixels {
+        let i = self.grid_size_idx();
         match self.grid_style {
-            GridStyle::Tiles => px(GRID_SIZES[self.grid_size as usize].0),
-            GridStyle::Cards => px(300.),
-            GridStyle::List => px(240.),
+            GridStyle::Tiles => px(GRID_SIZES[i].0),
+            GridStyle::Cards => px(CARDS_SIZES[i].0),
+            GridStyle::List => px(LIST_SIZES[i].0),
         }
     }
     fn grid_row_h(&self) -> Pixels {
+        let i = self.grid_size_idx();
         match self.grid_style {
-            GridStyle::Tiles => px(GRID_SIZES[self.grid_size as usize].1),
-            GridStyle::Cards => px(84.),
-            GridStyle::List => px(32.),
+            GridStyle::Tiles => px(GRID_SIZES[i].1),
+            GridStyle::Cards => px(CARDS_SIZES[i].1),
+            GridStyle::List => px(LIST_SIZES[i].1),
         }
     }
     fn grid_thumb_px(&self) -> u32 {
+        let i = self.grid_size_idx();
         match self.grid_style {
-            GridStyle::Tiles => GRID_SIZES[self.grid_size as usize].2,
-            GridStyle::Cards => 96,
-            GridStyle::List => 32,
+            GridStyle::Tiles => GRID_SIZES[i].2,
+            GridStyle::Cards => CARDS_SIZES[i].2,
+            GridStyle::List => LIST_SIZES[i].2,
         }
     }
     /// The picture's size in a grid tile (the drag ghost is shaped by it too).
     fn grid_visual_px(&self) -> Pixels {
+        let i = self.grid_size_idx();
         match self.grid_style {
             GridStyle::Tiles => px(self.grid_thumb_px() as f32 * 0.75),
-            GridStyle::Cards => px(60.),
-            GridStyle::List => px(20.),
+            GridStyle::Cards => px(CARDS_SIZES[i].3),
+            GridStyle::List => px(LIST_SIZES[i].3),
         }
+    }
+    /// Column width in the Columns layout, from the same Size slider.
+    fn column_w(&self) -> Pixels {
+        px(COLUMN_SIZES[self.grid_size_idx()])
     }
 
     pub fn row_h(&self) -> Pixels {
@@ -2473,38 +2493,48 @@ impl FolderView {
     pub fn size_stops(mode: ViewMode, style: GridStyle) -> usize {
         match (mode, style) {
             (ViewMode::Details, _) => ROW_SIZES.len(),
-            (ViewMode::Grid, GridStyle::Tiles) => GRID_SIZES.len(),
-            _ => ROW_SIZES.len(),
+            // every grid style (Tiles, Cards, List) and Columns share the grid size table
+            _ => GRID_SIZES.len(),
         }
     }
 
-    /// The "Size" slider's position for the current layout (`None`: it has no sizes).
+    /// The "Size" slider's position for the current layout.
     pub fn layout_size(&self) -> Option<u8> {
-        match (self.view_mode, self.grid_style) {
-            (ViewMode::Details, _) => Some(self.row_size),
-            (ViewMode::Grid, GridStyle::Tiles) => Some(self.grid_size),
-            _ => None,
+        match self.view_mode {
+            ViewMode::Details => Some(self.row_size.min(ROW_SIZES.len() as u8 - 1)),
+            // Grid styles and Columns all size from grid_size
+            _ => Some(self.grid_size_idx() as u8),
         }
     }
 
     pub fn set_layout_size(&mut self, n: u8, cx: &mut Context<Self>) {
-        match (self.view_mode, self.grid_style) {
-            (ViewMode::Details, _) => self.row_size = n.min(ROW_SIZES.len() as u8 - 1),
-            (ViewMode::Grid, GridStyle::Tiles) => self.grid_size = n.min(GRID_SIZES.len() as u8 - 1),
-            _ => return,
+        match self.view_mode {
+            ViewMode::Details => self.row_size = n.min(ROW_SIZES.len() as u8 - 1),
+            // Tiles, Cards, List and Columns
+            _ => self.grid_size = n.min(GRID_SIZES.len() as u8 - 1),
         }
         self.remember_layout(cx);
         cx.notify();
     }
 
+    /// Ctrl+= / Ctrl+-: step the Size slider of the current layout (Details row height,
+    /// grid tile / card / list item size, or Columns width).
     pub fn zoom(&mut self, delta: i32, cx: &mut Context<Self>) {
-        if self.view_mode != ViewMode::Grid || self.grid_style != GridStyle::Tiles {
-            self.set_view_mode(ViewMode::Grid, cx);
-            return;
-        }
-        let n = (self.grid_size as i32 + delta).clamp(0, GRID_SIZES.len() as i32 - 1) as u8;
-        if n != self.grid_size {
-            self.grid_size = n;
+        let changed = match self.view_mode {
+            ViewMode::Details => {
+                let n = (self.row_size as i32 + delta).clamp(0, ROW_SIZES.len() as i32 - 1) as u8;
+                let changed = n != self.row_size;
+                self.row_size = n;
+                changed
+            }
+            _ => {
+                let n = (self.grid_size as i32 + delta).clamp(0, GRID_SIZES.len() as i32 - 1) as u8;
+                let changed = n != self.grid_size;
+                self.grid_size = n;
+                changed
+            }
+        };
+        if changed {
             self.remember_layout(cx);
             cx.notify();
         }
@@ -2852,9 +2882,10 @@ impl FolderView {
             )
             .when(e.is_dir(), |d| {
                 let dest = self.path_of(ei);
-                d.drag_over::<ExternalPaths>(move |s, _, _, _| {
+                d.drag_over::<ExternalPaths>(move |s, _, window, cx| {
                     // the ghost's badge follows the folder under the pointer
                     crate::file_drag::hover(dest.clone());
+                    crate::file_drag::refresh(window, cx);
                     s.bg(drop_bg).border_1().border_color(drop_border)
                 })
                     .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| {
@@ -2863,6 +2894,8 @@ impl FolderView {
                         }
                     }))
             });
+        // the status bar names the hovered file while nothing is selected
+        let cell = cell.on_hover(cx.listener(move |this, on: &bool, _, cx| this.set_hover(ei, *on, cx)));
         let cell = self.draggable(cell, ei, Look::Tile { style, tile_w, visual_px, thumb_px }, cx);
         Some(cell.into_any_element())
     }
@@ -3198,6 +3231,26 @@ impl FolderView {
         (self.selected.len(), size, has_dir)
     }
 
+    /// The entry under the mouse, for the status bar while nothing is selected: set when the
+    /// pointer enters a row or tile, cleared when it leaves. Redraws only on change.
+    fn set_hover(&mut self, ei: u32, on: bool, cx: &mut Context<Self>) {
+        if on {
+            if self.hover_ix != Some(ei) {
+                self.hover_ix = Some(ei);
+                cx.notify();
+            }
+        } else if self.hover_ix == Some(ei) {
+            self.hover_ix = None;
+            cx.notify();
+        }
+    }
+
+    /// The hovered entry's name, size and folder-ness, for the status bar's no-selection case.
+    pub fn hover_summary(&self) -> Option<(String, u64, bool)> {
+        let e = self.entries.get(self.hover_ix? as usize)?;
+        Some((e.shown().to_string(), e.size, e.is_dir()))
+    }
+
     /// The whole name of the one selected entry, when exactly one is selected: the status
     /// bar shows it instead of a count.
     pub fn single_selection_name(&self) -> Option<String> {
@@ -3363,10 +3416,16 @@ impl FolderView {
             let built = crate::drag_image::build(&ghost, window);
             ghost.image = Some(built.image);
             ghost.size = built.size;
-            // keep a snapshot so `file_drag::refresh` can recompose the picture when the link
-            // badge toggles; the hand-over to the desktop always carries the current picture
+            // keep a snapshot so `file_drag::refresh` can recompose the picture when the
+            // action badge toggles; the hand-over to the desktop always carries the current
+            // picture
             crate::file_drag::begin(anchor, items, ghost.clone(), Some(built.icon));
             let ghost = cx.new(|_| ghost);
+            // the in-window preview is swapped in place when the badge toggles (inside our
+            // own window GPUI paints the ghost, not the desktop's drag icon)
+            crate::file_drag::attach_preview(ghost.downgrade());
+            // seed the badge (keys may already be held, and the drive rule may already say copy)
+            crate::file_drag::refresh(window, cx);
             // Hold the ghost at its top-middle under the pointer, so it changes place not at
             // all when the drag leaves the window and the desktop's drag icon — held at its
             // top-middle too — takes over.
@@ -3402,8 +3461,8 @@ impl FolderView {
             cat,
             is_thumb: icons::has_thumbnail(e),
             symlink: e.is_symlink(),
-            // the badge is added by `file_drag::refresh` when a key turns the drop into a link
-            create_link: false,
+            // the badge is added by `file_drag::refresh` when the resolved action says copy/link
+            badge: Badge::None,
             dim,
             count,
             look,
@@ -4458,9 +4517,10 @@ impl FolderView {
                 )
                 .when(e.is_dir(), |d| {
                     let dest = self.path_of(ei);
-                    d.drag_over::<ExternalPaths>(move |s, _, _, _| {
+                    d.drag_over::<ExternalPaths>(move |s, _, window, cx| {
                         // the ghost's badge follows the folder under the pointer
                         crate::file_drag::hover(dest.clone());
+                        crate::file_drag::refresh(window, cx);
                         s.bg(drop_bg).border_1().border_color(drop_border)
                     })
                         .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| {
@@ -4659,6 +4719,8 @@ impl FolderView {
                         }
                     }))
                 });
+            // the status bar names the hovered file while nothing is selected
+            let row = row.on_hover(cx.listener(move |this, on: &bool, _, cx| this.set_hover(ei, *on, cx)));
             let row = self.draggable(row, ei, Look::Row { icon_px: px(16.) }, cx);
             out.push(row.into_any_element());
         }
@@ -4915,6 +4977,37 @@ impl FolderView {
             .into_any_element()
     }
 
+    /// The desktop's picture for a folder, when Settings → Appearance → "Desktop icons in
+    /// Overview" is on; `None` otherwise (and while it loads), so the caller keeps its glyph.
+    fn overview_folder_icon(&mut self, path: &std::path::Path, icon_px: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !cx.global::<crate::settings::Settings>().overview_desktop_icons {
+            return None;
+        }
+        let (parent, name) = path.parent().zip(path.file_name())?;
+        let e = rf_core::Entry::new(&name.to_string_lossy(), rf_core::EntryKind::Dir, 0, 0, 0, 0);
+        let im = self.images.update(cx, |c, cx| c.icon(parent, &e, cx))?;
+        Some(img(im).size(px(icon_px)).flex_shrink_0().into_any_element())
+    }
+
+    /// The desktop's picture by theme name (drives, shares, servers — places without a file
+    /// entry), under the same setting. The names, most specific first, as the sidebar's.
+    fn overview_theme_icon(&mut self, names: &[&'static str], icon_px: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !cx.global::<crate::settings::Settings>().overview_desktop_icons {
+            return None;
+        }
+        let im = self.images.update(cx, |c, cx| c.theme_icon(names, icon_px as u32, cx))?;
+        Some(img(im).size(px(icon_px)).flex_shrink_0().into_any_element())
+    }
+
+    /// The desktop's picture for one recent entry, under the same setting.
+    fn overview_entry_icon(&mut self, parent: &std::path::Path, e: &rf_core::Entry, icon_px: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !cx.global::<crate::settings::Settings>().overview_desktop_icons {
+            return None;
+        }
+        let im = self.images.update(cx, |c, cx| c.icon(parent, e, cx))?;
+        Some(img(im).size(px(icon_px)).flex_shrink_0().into_any_element())
+    }
+
     fn render_home(&mut self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let places = self.places.read(cx);
         let pinned = places.pinned.clone();
@@ -4943,18 +5036,24 @@ impl FolderView {
         let mut pinned_grid = div().grid().grid_cols(tile_cols(avail, 140., 220., 12.)).gap_3();
         // the home folder first (the Overview page itself is what Windows calls Home)
         if let Some(home) = dirs::home_dir() {
+            let icon_el = self
+                .overview_theme_icon(&["user-home", "folder-home"], 28., cx)
+                .unwrap_or_else(|| Icon::new(L::House).size(px(28.)).text_color(p.accent).into_any_element());
             pinned_grid = pinned_grid.child(
                 card("pin-home".into())
-                    .child(Icon::new(L::House).size(px(28.)).text_color(p.accent))
+                    .child(icon_el)
                     .child(div().text_sm().child(t!("Home")))
                     .on_click(cx.listener(move |this, _, _, cx| this.navigate(Location::Path(home.clone()), cx))),
             );
         }
         for (i, f) in pinned.into_iter().enumerate() {
             let path = f.path.clone();
+            let icon_el = self
+                .overview_folder_icon(&path, 28., cx)
+                .unwrap_or_else(|| Icon::new(f.icon).size(px(28.)).text_color(p.accent).into_any_element());
             pinned_grid = pinned_grid.child(
                 card(("pin", i).into())
-                    .child(Icon::new(f.icon).size(px(28.)).text_color(p.accent))
+                    .child(icon_el)
                     .child(div().text_sm().child(crate::i18n::td(&f.title)))
                     .on_click(cx.listener(move |this, _, _, cx| this.navigate(Location::Path(path.clone()), cx))),
             );
@@ -4981,7 +5080,12 @@ impl FolderView {
                         h_flex()
                             .gap_3()
                             .items_center()
-                            .child(Icon::new(places::drive_icon(&d)).size(px(28.)).text_color(if offline_at.is_some() { p.text_tertiary } else { p.text_secondary }))
+                            .child(
+                                // the desktop's picture under "Desktop icons in Overview", the
+                                // same names the sidebar's drive row uses
+                                self.overview_theme_icon(places::drive_theme(&d), 28., cx)
+                                    .unwrap_or_else(|| Icon::new(places::drive_icon(&d)).size(px(28.)).text_color(if offline_at.is_some() { p.text_tertiary } else { p.text_secondary }).into_any_element()),
+                            )
                             .child(
                                 v_flex()
                                     .flex_1()
@@ -5036,13 +5140,16 @@ impl FolderView {
             }
         }
         // saved network locations and servers found on the network (not already listed)
-        let mut net_items: Vec<(L, String, String)> = saved_net.iter().map(|(name, t)| (L::Network, name.clone(), t.to_string_lossy().into_owned())).collect();
+        const NET_SHARE: &[&str] = &["folder-remote", "network-workgroup"];
+        const NET_SERVER: &[&str] = &["network-server"];
+        let mut net_items: Vec<(&'static [&'static str], L, String, String)> =
+            saved_net.iter().map(|(name, t)| (NET_SHARE, L::Network, name.clone(), t.to_string_lossy().into_owned())).collect();
         for sv in &servers {
-            if !net_items.iter().any(|(_, _, u)| u.trim_end_matches('/') == sv.url.trim_end_matches('/')) {
-                net_items.push((L::Server, sv.name.clone(), sv.url.clone()));
+            if !net_items.iter().any(|(_, _, _, u)| u.trim_end_matches('/') == sv.url.trim_end_matches('/')) {
+                net_items.push((NET_SERVER, L::Server, sv.name.clone(), sv.url.clone()));
             }
         }
-        for (i, (icon, name, url)) in net_items.into_iter().enumerate() {
+        for (i, (names, icon, name, url)) in net_items.into_iter().enumerate() {
             has_net = true;
             let target = PathBuf::from(&url);
             net_grid = net_grid.child(
@@ -5051,7 +5158,10 @@ impl FolderView {
                         h_flex()
                             .gap_3()
                             .items_center()
-                            .child(Icon::new(icon).size(px(28.)).text_color(p.text_secondary))
+                            .child(
+                                self.overview_theme_icon(names, 28., cx)
+                                    .unwrap_or_else(|| Icon::new(icon).size(px(28.)).text_color(p.text_secondary).into_any_element()),
+                            )
                             .child(
                                 v_flex()
                                     .flex_1()
@@ -5071,6 +5181,7 @@ impl FolderView {
         for (i, r) in recent.into_iter().enumerate() {
             let e = rf_core::Entry::new(&r.name, if r.is_dir { rf_core::EntryKind::Dir } else { rf_core::EntryKind::File }, 0, 0, 0, 0);
             let cat = icons::category(&e);
+            let parent_dir = r.target.parent().map(|p| p.to_path_buf()).unwrap_or_default();
             let parent = r.target.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
             let target = r.target.clone();
             let is_dir = r.is_dir;
@@ -5087,7 +5198,12 @@ impl FolderView {
                     .text_sm()
                     .hover(|s| s.bg(p.hover))
                     .cursor_pointer()
-                    .child(Icon::new(icons::icon_for(cat)).size(px(16.)).text_color(theme::kind_color(cat, p.dark)))
+                    .child(
+                        // the desktop's picture when Settings → Appearance → "Desktop icons in
+                        // Overview" is on; rfiles' symbol until it arrives, or when it is off
+                        self.overview_entry_icon(&parent_dir, &e, 16., cx)
+                            .unwrap_or_else(|| Icon::new(icons::icon_for(cat)).size(px(16.)).text_color(theme::kind_color(cat, p.dark)).into_any_element()),
+                    )
                     .child(div().w(px(260.)).flex_shrink_0().overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().child(shown))
                     .child(
                         div()
@@ -5342,7 +5458,8 @@ fn shown_name(e: &Entry, show_ext: bool) -> String {
     }
 }
 
-const COL_W: Pixels = px(250.);
+/// Column widths for the Columns layout, set by the same Size slider (index 1 = 250 px).
+const COLUMN_SIZES: [f32; 4] = [210., 250., 320., 400.];
 
 /// A read-only column (ancestor or next folder) in the columns view.
 fn static_column(
@@ -5354,6 +5471,7 @@ fn static_column(
     p: &Palette,
     view: Entity<FolderView>,
     bars: bool,
+    col_w: Pixels,
 ) -> impl IntoElement {
     // worked out before `dir` is moved into the rows' closure
     let bar_id = gpui_kit::ElementId::Name(format!("col-bar:{}", dir.display()).into());
@@ -5447,7 +5565,7 @@ fn static_column(
         }
     };
     div()
-        .w(COL_W)
+        .w(col_w)
         .flex_shrink_0()
         .h_full()
         .border_r_1()
@@ -5469,6 +5587,22 @@ const LIST_PAD_LEFT: f32 = 6.;
 /// Grid sizes (Ctrl+= / Ctrl+-): tile width, row height, thumbnail pixels. Four stops;
 /// the tiniest first one was dropped (the slider shows the rest).
 const GRID_SIZES: [(f32, f32, u32); 4] = [(92., 112., 80), (124., 150., 128), (172., 204., 192), (236., 276., 272)];
+/// Cards sizes: tile width, row height, thumbnail pixels, picture size. Index 1 is the
+/// classic 300×84 card.
+const CARDS_SIZES: [(f32, f32, u32, f32); 4] = [
+    (240., 84., 64, 44.),
+    (300., 84., 96, 60.),
+    (380., 108., 128, 80.),
+    (480., 132., 168, 104.),
+];
+/// List sizes: tile width, row height, thumbnail pixels, picture size. Index 1 is the
+/// classic 240×32 row.
+const LIST_SIZES: [(f32, f32, u32, f32); 4] = [
+    (180., 30., 32, 16.),
+    (240., 32., 32, 20.),
+    (320., 40., 44, 26.),
+    (440., 52., 52, 34.),
+];
 const DEFAULT_GRID_SIZE: u8 = 1;
 /// Details row heights for the "Size" slider (30 = the classic one).
 const ROW_SIZES: [f32; 5] = [26., 30., 36., 44., 52.];
@@ -5979,6 +6113,39 @@ fn same_type_key(name: &str, is_dir: bool) -> Option<String> {
         return None;
     }
     Some(std::path::Path::new(name).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default())
+}
+
+#[cfg(test)]
+mod layout_size_tests {
+    use super::{CARDS_SIZES, COLUMN_SIZES, FolderView, GRID_SIZES, GridStyle, LIST_SIZES, ROW_SIZES, ViewMode};
+
+    #[test]
+    fn every_layout_has_a_size_slider() {
+        for mode in [ViewMode::Details, ViewMode::Grid, ViewMode::Columns] {
+            for style in [GridStyle::Tiles, GridStyle::Cards, GridStyle::List] {
+                let n = FolderView::size_stops(mode, style);
+                assert!(n >= 2, "{mode:?}/{style:?}");
+                assert_eq!(n == ROW_SIZES.len(), mode == ViewMode::Details, "{mode:?}/{style:?}");
+                assert_eq!(n == GRID_SIZES.len(), mode != ViewMode::Details, "{mode:?}/{style:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_size_tables_grow_and_keep_their_classic_step() {
+        // index 1 (the default) keeps the old fixed sizes of each layout
+        assert_eq!((CARDS_SIZES[1].0, CARDS_SIZES[1].1), (300., 84.));
+        assert_eq!((LIST_SIZES[1].0, LIST_SIZES[1].1), (240., 32.));
+        assert_eq!(COLUMN_SIZES[1], 250.);
+        let sizes = |t: &[(f32, f32, u32, f32)]| t.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 <= w[1].1 && w[0].2 <= w[1].2);
+        let tiles = |t: &[(f32, f32, u32)]| t.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 < w[1].1 && w[0].2 < w[1].2);
+        // width, height and picture grow from stop to stop
+        assert!(tiles(&GRID_SIZES));
+        assert!(sizes(&CARDS_SIZES));
+        assert!(sizes(&LIST_SIZES));
+        assert!(COLUMN_SIZES.windows(2).all(|w| w[0] < w[1]));
+        assert!(LIST_SIZES.windows(2).all(|w| w[0].1 < w[1].1));
+    }
 }
 
 #[cfg(test)]

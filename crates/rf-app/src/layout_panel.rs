@@ -15,6 +15,11 @@ use crate::t;
 use crate::theme::{self, Palette};
 
 const WIDTH: f32 = 436.;
+/// Inner slider width (the panel's WIDTH minus its px_4 on both sides), the knob's diameter
+/// and the distance its left edge travels from the first stop to the last.
+const SLIDER_W: f32 = WIDTH - 32.;
+const KNOB: f32 = 18.;
+const TRAVEL: f32 = SLIDER_W - KNOB;
 
 pub fn open(view: WeakEntity<FolderView>, dual: bool, shelf: bool, pos: Point<Pixels>, window: &mut Window, cx: &mut App) {
     let owner = window.window_handle();
@@ -48,7 +53,7 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
     let s = cx.global::<crate::settings::Settings>().clone();
     let weak = v.downgrade();
     // the slider's stop count follows the layout: Details has 5 row heights, the
-    // grid 4 tile sizes (its smallest was dropped)
+    // grid styles and Columns 4 sizes
     let n_stops = FolderView::size_stops(mode, style);
 
     // ---- layout tiles
@@ -83,9 +88,9 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
         .child(tile("lt-grid", L::LayoutGrid, t!("Grid"), ViewMode::Grid, GridStyle::Tiles))
         .child(tile("lt-cols", L::Columns3, t!("Columns"), ViewMode::Columns, GridStyle::Tiles));
 
-    // ---- size slider (Details row height / grid tile size)
+    // ---- size slider (Details row height, grid/card/list size or Columns width)
     let enabled = size.is_some();
-    let cur = size.unwrap_or(1) as usize;
+    let cur = (size.unwrap_or(1) as usize).min(n_stops - 1);
     let frac = cur as f32 / (n_stops - 1) as f32;
     let track_color = if enabled { p.accent } else { p.text_tertiary };
     let mut stops = h_flex().absolute().inset_0();
@@ -107,8 +112,8 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
         .relative()
         .mx_4()
         .h(px(24.))
-        // dragging the knob (or the track) slides the size live, like Files': the knob
-        // travels 0.94 of the slider width over the full range
+        // dragging the knob (or the track) slides the size live, like Files': the knob's
+        // centre follows the track from one end to the other
         .when(enabled, |d| {
             let drag = drag.clone();
             let drag_frac0 = drag_frac0.clone();
@@ -131,8 +136,7 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
                 if !drag.get() {
                     return;
                 }
-                let travel = (WIDTH - 32.) * 0.94;
-                let frac = (drag_frac0.get() + (f32::from(event.position.x) - drag_x0.get()) / travel).clamp(0.0, 1.0);
+                let frac = (drag_frac0.get() + (f32::from(event.position.x) - drag_x0.get()) / TRAVEL).clamp(0.0, 1.0);
                 let idx = (frac * (n_stops - 1) as f32).round() as u8;
                 let changed = w.update(cx, |v, cx| {
                     if v.layout_size() == Some(idx) {
@@ -159,8 +163,8 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
             // track, filled up to the knob
             div()
                 .absolute()
-                .left(px(9.))
-                .right(px(9.))
+                .left(px(KNOB / 2.))
+                .right(px(KNOB / 2.))
                 .top(px(10.))
                 .h(px(4.))
                 .rounded_full()
@@ -171,8 +175,8 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
             div()
                 .absolute()
                 .top(px(3.))
-                .left(relative(frac * 0.94))
-                .size(px(18.))
+                .left(relative(frac * TRAVEL / SLIDER_W))
+                .size(px(KNOB))
                 .rounded_full()
                 .bg(p.card_bg)
                 .border_1()
@@ -180,8 +184,13 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
                 .child(div().m(px(4.)).size(px(8.)).rounded_full().bg(track_color)),
         )
         .child(stops);
+    let size_icon = match mode {
+        ViewMode::Details => L::Rows3,
+        ViewMode::Columns => L::Columns3,
+        ViewMode::Grid => L::Image,
+    };
     let size_icons = h_flex().mx_4().mt_1().justify_between().text_color(if enabled { p.text_secondary } else { p.text_tertiary }).children(
-        (0..n_stops).map(|i| Icon::new(if mode == ViewMode::Details { L::Rows3 } else { L::Image }).size(px(12. + i as f32 * 2.))),
+        (0..n_stops).map(|i| Icon::new(size_icon).size(px(12. + i as f32 * 2.))),
     );
 
     // ---- switches

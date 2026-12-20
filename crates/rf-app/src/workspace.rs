@@ -13,7 +13,7 @@ use gpui_kit::*;
 use rf_core::{Location, format};
 
 use crate::actions::*;
-use crate::folder_view::{FolderEvent, FolderView, ViewMode};
+use crate::folder_view::{FolderEvent, FolderView, GridStyle, ViewMode};
 use crate::image_cache::ImageCache;
 use crate::preview::Preview;
 use crate::places::{self, Places};
@@ -117,7 +117,7 @@ pub struct Workspace {
     quick_look: Option<Entity<Preview>>,
     shelf: Entity<crate::shelf_view::ShelfView>,
     shelf_open: bool,
-    /// The toolbar dropdown ("New", "Sort and group", "Appearance") whose menu is open: while
+    /// The toolbar dropdown ("New", "Sort and group", "Layout") whose menu is open: while
     /// that menu is up, its button stays painted as pressed.
     bar_menu_open: Option<&'static str>,
     address: Entity<InputState>,
@@ -324,6 +324,22 @@ pub fn route_ipc(msg: String, cx: &mut App) {
     }
     *START_SELECT.lock().unwrap() = select;
     crate::open_main_window(Some(loc), None, None, cx);
+}
+
+/// The live state one command-bar button renders from, read once per bar.
+struct BarFlags {
+    in_folder: bool,
+    has_sel: bool,
+    writable_sel: bool,
+    paste_ok: bool,
+    preview_open: bool,
+    dual_open: bool,
+    filter_on: bool,
+    term_open: bool,
+    details: bool,
+    layout_icon: L,
+    popups_open: bool,
+    menu_tag: Option<&'static str>,
 }
 
 impl Workspace {
@@ -2269,52 +2285,102 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Command bar above the file list (Files' toolbar): create, clipboard and item commands on
-    /// the left; sort, view and the preview pane on the right.
-    fn render_commandbar(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// The live state one bar button renders from, read once per bar: what is selected, what
+    /// is open, and which icon the Layout button shows.
+    fn bar_flags(&mut self, cx: &mut Context<Self>) -> BarFlags {
         let tab = self.active_tab().read(cx);
         let in_folder = tab.location().path().is_some();
         let (sel, _, _) = tab.selection_summary();
         let has_sel = sel > 0;
         // a phone's folder is read-only here: changing commands are greyed out, not refused later
-        let writable_sel = has_sel ;
+        let writable_sel = has_sel;
         let preview_open = self.preview_open;
         let dual_open = self.tabs[self.active].right.is_some();
         let filter_on = self.filter_bar;
-        // read while the tab guard is still fresh: the chain below needs cx back
         let details = tab.view_mode == ViewMode::Details;
+        // the Layout button shows the icon of the layout currently on screen
+        let layout_icon = match (tab.view_mode, tab.grid_style) {
+            (ViewMode::Details, _) => L::List,
+            (ViewMode::Columns, _) => L::Columns3,
+            (ViewMode::Grid, GridStyle::List) => L::TextAlignJustify,
+            (ViewMode::Grid, GridStyle::Cards) => L::LayoutList,
+            (ViewMode::Grid, GridStyle::Tiles) => L::LayoutGrid,
+        };
         let paste_ok = in_folder && rf_linux::clipboard::has_files();
+        let popups_open = self.popups_open(cx);
+        // the dropdown whose menu is up stays pressed until it goes away — the
+        // Layout button opens a flyout, the other two a fluent menu
+        if !crate::fluent_menu::is_open(cx) && !crate::flyout::is_open(cx) {
+            self.bar_menu_open = None;
+        }
+        BarFlags { in_folder, has_sel, writable_sel, paste_ok, preview_open, dual_open, filter_on, term_open: self.tabs[self.active].term_open, details, layout_icon, popups_open, menu_tag: self.bar_menu_open }
+    }
 
+    /// Command bar above the file list (Files' toolbar): create, clipboard and item commands on
+    /// the left; sort, view and the preview pane on the right. The buttons and their order come
+    /// from Settings → Toolbars: `commandbar` holds the item ids, and the single "#spacer" splits
+    /// the list into the left- and the right-aligned group.
+    fn render_commandbar(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let flags = self.bar_flags(cx);
+        let (left, right) = {
+            let s = cx.global::<crate::settings::Settings>();
+            (s.bar_left(), s.bar_right())
+        };
+        let mut bar = h_flex()
+            .flex_wrap()
+            .min_h(px(44.))
+            .px_2()
+            .gap_0p5()
+            .items_center()
+            .border_b_1()
+            .border_color(p.divider);
+        for item in &left {
+            if let Some(el) = self.bar_item(item, &flags, p, false, cx) {
+                bar = bar.child(el);
+            }
+        }
+        bar = bar.child(div().flex_1());
+        for item in &right {
+            if let Some(el) = self.bar_item(item, &flags, p, false, cx) {
+                bar = bar.child(el);
+            }
+        }
+        bar
+    }
+
+    /// One configured command-bar item as its live button; `None` for an id this build does
+    /// not know, and for "expand" outside the Details view (its button only shows there).
+    /// `compact` draws the small chrome the status bar uses (22 px tall, 12 px icon).
+    fn bar_item(&mut self, item: &str, f: &BarFlags, p: &Palette, compact: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if crate::commandbar::is_sep(item) {
+            return Some(crate::commandbar::sep(p).into_any_element());
+        }
+        let (bh, isz) = if compact { (px(22.), px(12.)) } else {(px(32.), px(16.))};
         let cmd = |id: &'static str, icon: L, tip: &'static str, enabled: bool, cx: &mut Context<Self>, run: fn(&mut Self, &mut Window, &mut Context<Self>)| {
-            div()
+            let d = div()
                 .id(id)
-                .h(px(32.))
-                .w(px(36.))
-                .flex_shrink_0()
+                .h(bh)
+                .when(!compact, |d| d.w(px(36.)).flex_shrink_0())
+                .when(compact, |d| d.px_1())
                 .flex()
                 .items_center()
                 .justify_center()
                 .rounded(theme::RADIUS_SM)
                 .text_color(if enabled { p.text } else { p.text_tertiary })
-                .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t(tip)).build(w, cx))
-                .when(enabled, |d| {
-                    d.hover(|s| s.bg(p.hover))
-                        .active(|s| s.bg(p.pressed))
-                        .on_click(cx.listener(move |this, _, window, cx| run(this, window, cx)))
-                })
-                .child(Icon::new(icon).size(px(16.)))
+                .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t(tip)).build(w, cx));
+            d.when(enabled, |d| {
+                d.hover(|s| s.bg(p.hover))
+                    .active(|s| s.bg(p.pressed))
+                    .on_click(cx.listener(move |this, _, window, cx| run(this, window, cx)))
+            })
+            .child(Icon::new(icon).size(isz))
         };
-        let popups_open = self.popups_open(cx);
-        // the dropdown whose menu is up stays pressed until it goes away — the
-        // Appearance button opens a flyout, the other two a fluent menu
-        if !crate::fluent_menu::is_open(cx) && !crate::flyout::is_open(cx) {
-            self.bar_menu_open = None;
-        }
-        let menu_tag = self.bar_menu_open;
+        let menu_tag = f.menu_tag;
+        let popups_open = f.popups_open;
         let drop = |id: &'static str, icon: L, label: Option<&'static str>, tip: &'static str, enabled: bool, cx: &mut Context<Self>, which: fn(&Self, &App) -> crate::ctx_menu::BarMenu| {
             h_flex()
                 .id(id)
-                .h(px(32.))
+                .h(bh)
                 .px_2()
                 .gap_1()
                 .flex_shrink_0()
@@ -2325,7 +2391,7 @@ impl Workspace {
                 // same "on" look as the filter/preview/dual buttons while its menu is open
                 .when(menu_tag == Some(id), |d| d.bg(p.selection).text_color(p.accent))
                 .when(!popups_open, |d| d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t(tip)).build(w, cx)))
-                .child(Icon::new(icon).size(px(16.)))
+                .child(Icon::new(icon).size(isz))
                 .children(label.map(|l| div().child(crate::i18n::t(l))))
                 .child(Icon::new(L::ChevronDown).size(px(12.)).text_color(p.text_secondary))
                 .when(enabled, |d| {
@@ -2333,7 +2399,11 @@ impl Workspace {
                         this.bar_menu_open = Some(id);
                         let menu = which(this, cx);
                         // drop down from under the button (the bar's bottom edge)
-                        let pos = point(ev.position().x - px(14.), theme::TITLEBAR_H + px(48. + 46.));
+                        let pos = if compact {
+                            point(ev.position().x - px(14.), ev.position().y + px(30.))
+                        } else {
+                            point(ev.position().x - px(14.), theme::TITLEBAR_H + px(48. + 46.))
+                        };
                         match menu {
                             // the Layout flyout, opened right here: going through the view's
                             // update would defer it a frame, and in between the button would
@@ -2347,120 +2417,143 @@ impl Workspace {
                     }))
                 })
         };
-        let sep = || div().w(px(1.)).h(px(20.)).mx_1().bg(p.divider);
-
-        h_flex()
-            .h(px(44.))
-            .px_2()
-            .gap_0p5()
-            .items_center()
-            .border_b_1()
-            .border_color(p.divider)
-            .child(drop("cb-new", L::CirclePlus, Some("New"), "New item", in_folder, cx, |_, _| crate::ctx_menu::BarMenu::New))
-            .child(sep())
-            .child(cmd("cb-cut", L::Scissors, "Cut  (Ctrl+X)", writable_sel, cx, |this, w, cx| {
+        let el: AnyElement = match item {
+            "new" => drop("cb-new", L::CirclePlus, Some("New"), "New item", f.in_folder, cx, |_, _| crate::ctx_menu::BarMenu::New).into_any_element(),
+            "cut" => cmd("cb-cut", L::Scissors, "Cut  (Ctrl+X)", f.writable_sel, cx, |this, w, cx| {
                 this.with_tab(cx, |v, cx| v.copy_to_clipboard(rf_linux::fileops::Transfer::Move, w, cx))
-            }))
-            .child(cmd("cb-copy", L::Copy, "Copy  (Ctrl+C)", has_sel, cx, |this, w, cx| {
-                this.with_tab(cx, |v, cx| v.copy_to_clipboard(rf_linux::fileops::Transfer::Copy, w, cx))
-            }))
-            .child(cmd("cb-paste", L::ClipboardPaste, "Paste  (Ctrl+V)", paste_ok, cx, |this, w, cx| {
-                this.with_tab(cx, |v, cx| v.paste(w, cx))
-            }))
-            .child(cmd("cb-rename", L::TextCursorInput, "Rename  (F2)", writable_sel, cx, |this, w, cx| {
-                this.with_tab(cx, |v, cx| v.rename_selection(w, cx))
-            }))
-            // Share is Windows' share sheet
-            .child(cmd("cb-delete", L::Trash, "Delete  (Del)", writable_sel, cx, |this, w, cx| {
-                this.with_tab(cx, |v, cx| v.delete_selected(false, w, cx))
-            }))
-            .child(cmd("cb-props", L::Wrench, "Properties  (Alt+Enter)", in_folder, cx, |this, _, cx| {
-                this.with_tab(cx, |v, cx| if v.selection_paths().is_empty() { v.folder_properties(cx) } else { v.properties(cx) })
-            }))
-            .child(div().flex_1())
-            // expandable folders (Dolphin's), Details view only: the same toggle as the
-            // Appearance flyout's, one click away, with the same "on" look as the filter's
-            .when(details, |d| {
-                let on = cx.global::<crate::settings::Settings>().expand_folders;
-                d.child(
-                    div()
-                        .id("cb-expand")
-                        .h(px(32.))
-                        .w(px(36.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(theme::RADIUS_SM)
-                        .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Expandable folders")).build(w, cx))
-                        .when(on, |d| d.bg(p.selection).text_color(p.accent))
-                        .when(!on, |d| d.hover(|s| s.bg(p.hover)))
-                        .on_click(cx.listener(|_, _, window, cx| {
-                            crate::settings::update(cx, |s| s.expand_folders = !s.expand_folders);
-                            window.refresh();
-                        }))
-                        .child(Icon::new(L::FolderTree).size(px(16.))),
-                )
             })
-            .child(
+            .into_any_element(),
+            "copy" => cmd("cb-copy", L::Copy, "Copy  (Ctrl+C)", f.has_sel, cx, |this, w, cx| {
+                this.with_tab(cx, |v, cx| v.copy_to_clipboard(rf_linux::fileops::Transfer::Copy, w, cx))
+            })
+            .into_any_element(),
+            "paste" => cmd("cb-paste", L::ClipboardPaste, "Paste  (Ctrl+V)", f.paste_ok, cx, |this, w, cx| {
+                this.with_tab(cx, |v, cx| v.paste(w, cx))
+            })
+            .into_any_element(),
+            "rename" => cmd("cb-rename", L::TextCursorInput, "Rename  (F2)", f.writable_sel, cx, |this, w, cx| {
+                this.with_tab(cx, |v, cx| v.rename_selection(w, cx))
+            })
+            .into_any_element(),
+            "delete" => cmd("cb-delete", L::Trash, "Delete  (Del)", f.writable_sel, cx, |this, w, cx| {
+                this.with_tab(cx, |v, cx| v.delete_selected(false, w, cx))
+            })
+            .into_any_element(),
+            // Share is Windows' share sheet
+            "props" => cmd("cb-props", L::Wrench, "Properties  (Alt+Enter)", f.in_folder, cx, |this, _, cx| {
+                this.with_tab(cx, |v, cx| if v.selection_paths().is_empty() { v.folder_properties(cx) } else { v.properties(cx) })
+            })
+            .into_any_element(),
+            // the pane inside the window, not an external terminal: it follows the current
+            // folder and takes the keys like the rest of the app. While the pane is up the
+            // button stays pressed, and pressing it again closes the pane.
+            "terminal" => div()
+                .id("sb-terminal")
+                .h(bh)
+                .when(!compact, |d| d.w(px(36.)).flex_shrink_0())
+                .when(compact, |d| d.px_1())
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(theme::RADIUS_SM)
+                .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Open terminal")).build(w, cx))
+                .when(f.term_open, |d| d.bg(p.selection).text_color(p.accent))
+                .when(!f.term_open, |d| d.hover(|s| s.bg(p.hover)))
+                .child(Icon::new(L::SquareTerminal).size(isz))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    if this.tabs[this.active].term_open {
+                        this.tabs[this.active].term_open = false;
+                        this.focus_active(window, cx);
+                    } else {
+                        this.show_terminal(None, window, cx);
+                    }
+                }))
+                .into_any_element(),
+            // expandable folders (Dolphin's), Details view only: the same toggle as the
+            // Layout flyout's, one click away, with the same "on" look as the filter's
+            "expand" if !f.details => return None,
+            "expand" => {
+                let on = cx.global::<crate::settings::Settings>().expand_folders;
                 div()
-                    .id("cb-filter")
-                    .h(px(32.))
-                    .w(px(36.))
+                    .id("cb-expand")
+                    .h(bh)
+                    .when(!compact, |d| d.w(px(36.)).flex_shrink_0())
+                    .when(compact, |d| d.px_1())
                     .flex()
                     .items_center()
                     .justify_center()
                     .rounded(theme::RADIUS_SM)
-                    .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Filter")).build(w, cx))
-                    .when(filter_on, |d| d.bg(p.selection).text_color(p.accent))
-                    .when(!filter_on, |d| d.hover(|s| s.bg(p.hover)))
-                    .when(in_folder, |d| d.on_click(cx.listener(|this, _, window, cx| this.toggle_filter_bar(window, cx))))
-                    .when(!in_folder, |d| d.text_color(p.text_tertiary))
-                    .child(Icon::new(L::ListFilter).size(px(16.))),
-            )
-            .child(drop("cb-sort", L::ArrowUpDown, None, "Sort and group", in_folder, cx, |_, _| crate::ctx_menu::BarMenu::Sort))
-            .child(drop("cb-view", L::LayoutGrid, None, "Appearance", true, cx, move |this, _| crate::ctx_menu::BarMenu::View {
+                    .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Expandable folders")).build(w, cx))
+                    .when(on, |d| d.bg(p.selection).text_color(p.accent))
+                    .when(!on, |d| d.hover(|s| s.bg(p.hover)))
+                    .on_click(cx.listener(|_, _, window, cx| {
+                        crate::settings::update(cx, |s| s.expand_folders = !s.expand_folders);
+                        window.refresh();
+                    }))
+                    .child(Icon::new(L::FolderTree).size(isz))
+                    .into_any_element()
+            }
+            "filter" => div()
+                .id("cb-filter")
+                .h(bh)
+                .when(!compact, |d| d.w(px(36.)).flex_shrink_0())
+                .when(compact, |d| d.px_1())
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(theme::RADIUS_SM)
+                .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Filter")).build(w, cx))
+                .when(f.filter_on, |d| d.bg(p.selection).text_color(p.accent))
+                .when(!f.filter_on, |d| d.hover(|s| s.bg(p.hover)))
+                .when(f.in_folder, |d| d.on_click(cx.listener(|this, _, window, cx| this.toggle_filter_bar(window, cx))))
+                .when(!f.in_folder, |d| d.text_color(p.text_tertiary))
+                .child(Icon::new(L::ListFilter).size(isz))
+                .into_any_element(),
+            "sort" => drop("cb-sort", L::ArrowUpDown, None, "Sort and group", f.in_folder, cx, |_, _| crate::ctx_menu::BarMenu::Sort).into_any_element(),
+            "layout" => drop("cb-view", f.layout_icon, None, "Layout", true, cx, |this, _| crate::ctx_menu::BarMenu::View {
                 dual: this.tabs[this.active].right.is_some(),
                 shelf: this.shelf_open,
-            }))
-            .child(sep())
-            .child(
-                div()
-                    .id("cb-preview")
-                    .h(px(32.))
-                    .w(px(36.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(theme::RADIUS_SM)
-                    .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Preview pane  (Alt+P)")).build(w, cx))
-                    .when(preview_open, |d| d.bg(p.selection).text_color(p.accent))
-                    .when(!preview_open, |d| d.hover(|s| s.bg(p.hover)))
-                    .child(Icon::new(L::PanelRight).size(px(16.)))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.toggle_preview(cx);
-                    })),
-            )
-            .child(
-                h_flex()
-                    .id("cb-dual")
-                    .h(px(32.))
-                    .px_2()
-                    .gap_1()
-                    .flex_shrink_0()
-                    .items_center()
-                    .rounded(theme::RADIUS_SM)
-                    .text_sm()
-                    .text_color(if dual_open { p.accent } else { p.text })
-                    .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Dual pane  (Ctrl+Shift+D)")).build(w, cx))
-                    .when(dual_open, |d| d.bg(p.selection))
-                    .when(!dual_open, |d| d.hover(|s| s.bg(p.hover)))
-                    .child(Icon::new(L::Columns2).size(px(16.)))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.toggle_dual_pane(window, cx);
-                    })),
-            )
+            })
+            .into_any_element(),
+            "preview" => div()
+                .id("cb-preview")
+                .h(bh)
+                .when(!compact, |d| d.w(px(36.)).flex_shrink_0())
+                .when(compact, |d| d.px_1())
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(theme::RADIUS_SM)
+                .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Preview pane  (Alt+P)")).build(w, cx))
+                .when(f.preview_open, |d| d.bg(p.selection).text_color(p.accent))
+                .when(!f.preview_open, |d| d.hover(|s| s.bg(p.hover)))
+                .child(Icon::new(L::PanelRight).size(isz))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.toggle_preview(cx);
+                }))
+                .into_any_element(),
+            "dual" => h_flex()
+                .id("cb-dual")
+                .h(bh)
+                .px_2()
+                .gap_1()
+                .flex_shrink_0()
+                .items_center()
+                .rounded(theme::RADIUS_SM)
+                .text_sm()
+                .text_color(if f.dual_open { p.accent } else { p.text })
+                .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Dual pane  (Ctrl+Shift+D)")).build(w, cx))
+                .when(f.dual_open, |d| d.bg(p.selection))
+                .when(!f.dual_open, |d| d.hover(|s| s.bg(p.hover)))
+                .child(Icon::new(L::Columns2).size(isz))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.toggle_dual_pane(window, cx);
+                }))
+                .into_any_element(),
+            _ => return None,
+        };
+        Some(el)
     }
-
     fn render_breadcrumb(&mut self, loc: &Location, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let drop_bg = p.selection;
         let mut row = h_flex().gap_0p5().items_center().text_sm().overflow_hidden();
@@ -3174,6 +3267,10 @@ impl Workspace {
                     format!("{} · {}", crate::i18n::items_selected(sel), format::size(sel_size))
                 };
                 left = left.child(div().text_color(p.text).child(s));
+            } else if let Some((name, size, is_dir)) = tab.hover_summary() {
+                // nothing selected: the file under the mouse stands in for it, same treatment
+                let s = if is_dir { name } else { format!("{name} · {}", format::size(size)) };
+                left = left.child(div().text_color(p.text).max_w(px(420.)).overflow_hidden().whitespace_nowrap().text_overflow(crate::theme::ellipsis()).child(s));
             }
             if loading {
                 left = left.child(t!("Loading…"));
@@ -3200,6 +3297,19 @@ impl Workspace {
             }
         }
         let perf = cx.global::<crate::settings::Settings>().show_perf_info;
+        // the configured status bar buttons (Settings → Toolbars → Status Bar): right-aligned,
+        // like everything else on this side
+        let status_buttons: Vec<AnyElement> = {
+            let items = cx.global::<crate::settings::Settings>().statusbar_items();
+            let flags = self.bar_flags(cx);
+            let mut v = Vec::new();
+            for item in &items {
+                if let Some(el) = self.bar_item(item, &flags, p, true, cx) {
+                    v.push(el);
+                }
+            }
+            v
+        };
         h_flex()
             .h(px(32.))
             .flex_shrink_0()
@@ -3281,6 +3391,7 @@ impl Workspace {
                                 this.navigate(Location::Settings, window, cx);
                             }))
                     }))
+                    .children(status_buttons)
                     .children(ms.filter(|_| in_folder && perf).map(|ms| format!("{ms} ms"))),
             )
     }
@@ -3448,6 +3559,11 @@ fn drop_files(paths: &ExternalPaths, dest: PathBuf, window: &mut Window, cx: &mu
         crate::dbg_log(&format!("drop_files mods ctrl={} shift={} alt={}", m.ctrl, m.shift, m.alt));
         crate::file_drag::action(&sources, &dest, m, s)
     };
+    // dropping next to itself: a copy (or a link, or the ask menu) makes something, a move
+    // would do nothing — so only that one is refused
+    if rf_linux::dnd::same_folder(&sources, &dest) && act == Some(crate::file_drag::Action::Move) {
+        return;
+    }
     crate::file_drag::perform(cx, sources, dest, act, window);
 }
 
@@ -4021,17 +4137,20 @@ impl Render for Workspace {
             // mouse moves carry them too, so a key released outside the window can't stick
             .on_modifiers_changed(|e: &ModifiersChangedEvent, window, cx| {
                 crate::sys::note_modifiers(e.modifiers);
-                // the cursor's answer follows the keys even when the pointer stands still
+                // the ghost's badge follows the keys even when the pointer stands still
                 crate::file_drag::refresh(window, cx);
-                // and so does the desktop's drag cursor while it owns our drag
-                crate::file_drag::sync_platform_actions(window, cx);
+                // the keys are the truth for a drag we do not own, too (see file_drag::relay)
+                crate::file_drag::relay_modifiers(cx);
             })
             .on_mouse_move(|e: &MouseMoveEvent, window, cx| {
                 crate::sys::note_modifiers(e.modifiers);
                 crate::file_drag::forget_stale(cx);
-                // the folder under the pointer (and the keys) decide the mask the desktop
-                // offers while it owns our drag
-                crate::file_drag::sync_platform_actions(window, cx);
+                // the folder under the pointer and the keys answer the ghost's badge; this
+                // also puts the fixed drag hand on the first move after a drag starts
+                crate::file_drag::refresh(window, cx);
+                // a drag over our window reports its motion here: the keys still have to
+                // reach the instance that owns it (only a change goes out)
+                crate::file_drag::relay_modifiers(cx);
             })
             .relative()
             .children(backdrop_layers)

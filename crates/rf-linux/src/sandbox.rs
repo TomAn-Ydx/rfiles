@@ -159,6 +159,17 @@ pub fn stale_xauthority() -> Option<&'static std::ffi::OsStr> {
     .as_deref()
 }
 
+/// Points this process at the session's live X11 cookie when ours is stale (see
+/// [`stale_xauthority`]): the startup GPU probe and anything else opening the X display
+/// then connect instead of failing with "Authorization required" (which also made the
+/// Vulkan loader skip the NVIDIA ICD). Call from `main` before any thread is spawned.
+pub fn adopt_live_xauthority() {
+    if let Some(x) = stale_xauthority() {
+        // SAFETY: startup, before any thread exists.
+        unsafe { std::env::set_var("XAUTHORITY", x) };
+    }
+}
+
 /// An app or terminal that outlives rfiles: always the host's inside Flatpak.
 pub fn launch(prog: impl AsRef<OsStr>) -> Command {
     let prog = prog.as_ref();

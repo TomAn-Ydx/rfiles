@@ -552,6 +552,18 @@ pub struct Settings {
     pub show_toolbar: bool,
     pub show_statusbar: bool,
 
+    // ---- Toolbars (Settings → Toolbars)
+    /// The command bar: button ids in order, with at most one "#spacer" — everything before
+    /// it is left-aligned, everything after it right-aligned. `None` = the default order.
+    #[serde(default)]
+    pub commandbar: Option<Vec<String>>,
+    /// Buttons dragged out of the bar, in the order they were put away (Settings → Toolbars).
+    #[serde(default)]
+    pub commandbar_basket: Vec<String>,
+    /// The status bar's buttons, in order — all of them right-aligned. `None` = the default.
+    #[serde(default)]
+    pub statusbar: Option<Vec<String>>,
+
     // ---- Layout
     /// One layout/sort for every folder (off = each folder remembers its own).
     pub sync_layout: bool,
@@ -579,6 +591,9 @@ pub struct Settings {
     /// The same for the left bar: a pin, a drive or the trash drawn with the desktop's picture.
     /// Tags keep rfiles' own symbol, since theirs is coloured by the tag.
     pub sidebar_desktop_icons: bool,
+    /// The same for the Overview (Home) page: its pins and the recent files carry the
+    /// desktop's pictures instead of rfiles' symbols.
+    pub overview_desktop_icons: bool,
     pub show_checkboxes: bool,
     pub single_click: ClickPref,
     pub open_folders_in_new_tab: bool,
@@ -714,6 +729,9 @@ impl Default for Settings {
             font: None,
             show_toolbar: true,
             show_statusbar: true,
+            commandbar: None,
+            commandbar_basket: Vec::new(),
+            statusbar: None,
             sync_layout: false,
             default_sort: rf_core::SortKey::Name,
             default_sort_desc: false,
@@ -728,6 +746,7 @@ impl Default for Settings {
             show_thumbnails: true,
             desktop_icons: true,
             sidebar_desktop_icons: true,
+            overview_desktop_icons: true,
             show_checkboxes: false,
             single_click: ClickPref::Never,
             open_folders_in_new_tab: false,
@@ -767,6 +786,57 @@ impl Default for Settings {
 }
 
 impl Global for Settings {}
+
+impl Settings {
+    /// The command bar's left side as configured: the saved order, cleaned and completed with
+    /// this build's buttons (see [`crate::commandbar::merge_saved`]).
+    /// The whole configured command bar: cleaned and completed, against the status bar and the
+    /// palette (see [`crate::commandbar::merge_saved`]).
+    pub fn bar_items(&self) -> Vec<String> {
+        let other = self.statusbar.as_deref().unwrap_or(&[]);
+        crate::commandbar::merge_saved(self.commandbar.as_deref(), &crate::commandbar::default_bar(), &self.commandbar_basket, other)
+    }
+
+    /// The left-aligned group: everything before the spacer.
+    pub fn bar_left(&self) -> Vec<String> {
+        crate::commandbar::split(&self.bar_items()).0
+    }
+
+    /// The right-aligned group: everything after the spacer.
+    pub fn bar_right(&self) -> Vec<String> {
+        crate::commandbar::split(&self.bar_items()).1
+    }
+
+    /// The hidden buttons, in the order they were put away (shared by both bars).
+    pub fn bar_basket(&self) -> Vec<String> {
+        self.commandbar_basket
+            .iter()
+            .filter(|x| crate::commandbar::spec(x).is_some() || crate::commandbar::status_spec(x).is_some())
+            .cloned()
+            .collect()
+    }
+
+    /// The whole arrangement back to its default: the command bar shows all its default
+    /// buttons, the status bar its terminal, and nothing is hidden. A button that had been
+    /// moved to the other bar comes home, so it is never on both bars.
+    pub fn reset_commandbar(&mut self) {
+        self.commandbar = None;
+        self.statusbar = None;
+        self.commandbar_basket.clear();
+    }
+
+    /// The status bar's configured buttons, cleaned and completed.
+    pub fn statusbar_items(&self) -> Vec<String> {
+        let other = self.commandbar.as_deref().unwrap_or(&[]);
+        crate::commandbar::merge_status(self.statusbar.as_deref(), &self.commandbar_basket, other)
+    }
+
+    /// The status bar back to its default button; a hidden terminal comes back too.
+    pub fn reset_statusbar(&mut self) {
+        self.statusbar = None;
+        self.commandbar_basket.retain(|x| x != "terminal");
+    }
+}
 
 static THEME: AtomicU8 = AtomicU8::new(0);
 static SOLID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

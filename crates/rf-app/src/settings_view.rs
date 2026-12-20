@@ -12,6 +12,7 @@ use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::commandbar::{self, Zone};
 use crate::fluent_menu::{self, Item, Menu, MenuIcon};
 use crate::select_box::{Choice, select_box};
 use crate::i18n::Lang;
@@ -27,6 +28,7 @@ pub enum Page {
     General,
     Appearance,
     Layout,
+    Toolbars,
     Files,
     DragDrop,
     Actions,
@@ -37,10 +39,11 @@ pub enum Page {
     About,
 }
 
-const PAGES: [(Page, L, &str); 11] = [
+const PAGES: [(Page, L, &str); 12] = [
     (Page::General, L::Settings, "General"),
     (Page::Appearance, L::Palette, "Appearance"),
     (Page::Layout, L::LayoutGrid, "Layout"),
+    (Page::Toolbars, L::GripHorizontal, "Toolbars"),
     (Page::Files, L::Folder, "Files and folders"),
     (Page::DragDrop, L::Move, "Drag and drop"),
     (Page::Actions, L::Keyboard, "Actions"),
@@ -57,6 +60,8 @@ struct Ui {
     open: HashSet<&'static str>,
     /// Vertical scroll handle for the settings page.
     scroll: ScrollHandle,
+    /// Sideways scroll handle for the settings page (a window narrower than the page minimum).
+    xscroll: ScrollHandle,
     /// The search text shown last (the page scroll goes back to the top when it changes).
     query: String,
     /// The date pattern field (made on first show; it needs a window), and the pattern it last
@@ -76,7 +81,7 @@ impl Global for Ui {}
 
 fn ui(cx: &mut App) -> &mut Ui {
     if !cx.has_global::<Ui>() {
-        cx.set_global(Ui { page: Page::General, open: HashSet::new(), scroll: ScrollHandle::new(), query: String::new(), date_input: None, search: None, grace: 0, flash: None, flash_pending: false });
+        cx.set_global(Ui { page: Page::General, open: HashSet::new(), scroll: ScrollHandle::new(), xscroll: ScrollHandle::new(), query: String::new(), date_input: None, search: None, grace: 0, flash: None, flash_pending: false });
     }
     cx.global_mut::<Ui>()
 }
@@ -231,6 +236,7 @@ fn build_page(page: Page, p: &Palette, s: &Settings, window: &mut Window, cx: &m
         Page::General => general(p, s, window, cx),
         Page::Appearance => appearance(p, s, cx),
         Page::Layout => layout(p, s, cx),
+        Page::Toolbars => toolbars(p, s, window, cx),
         Page::Files => files(p, s, cx),
         Page::DragDrop => drag_drop(p, s, cx),
         Page::Actions => actions(p, cx),
@@ -553,6 +559,7 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App) -> AnyElement {
     }
     FLASH.with(|f| *f.borrow_mut() = ui(cx).flash.clone());
     let scroll = ui(cx).scroll.clone();
+    let xscroll = ui(cx).xscroll.clone();
     let s = cx.global::<Settings>().clone();
     let search = match ui(cx).search.clone() {
         Some(e) => e,
@@ -689,7 +696,7 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App) -> AnyElement {
                 .flex_1()
                 .min_w_0()
                 .h_full()
-                // the page heading stays put while the page scrolls under it
+                // the page heading stays put while the page scrolls under it, sideways included
                 .child(
                     div()
                         .flex_shrink_0()
@@ -703,27 +710,47 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App) -> AnyElement {
                         .child(title),
                 )
                 .child(
+                    // Below 500 px wide the content scrolls sideways instead of squeezing, so
+                    // every page keeps its shape on small windows. The width is in logical
+                    // pixels, so it scales with the display's DPI like everything else — a 4K
+                    // screen at 200% gets the same layout, in physically larger windows.
                     div().flex_1().min_h_0().relative().child(
                         div()
-                            .id("settings-page")
+                            .id("settings-xscroll")
                             .size_full()
-                            .overflow_y_scroll()
-                            .track_scroll(&scroll)
+                            .overflow_x_scroll()
+                            .track_scroll(&xscroll)
                             .child(
                                 v_flex()
-                                    .w_full()
-                                    .max_w(px(980.))
-                                    .px_6()
-                                    .pt_2()
-                                    .pb_8()
-                                    .gap_2()
-                                    .children(body),
+                                    .min_w(px(500.))
+                                    .h_full()
+                                    .child(
+                                        div()
+                                            .id("settings-page")
+                                            .flex_1()
+                                            .min_h_0()
+                                            .overflow_y_scroll()
+                                            .track_scroll(&scroll)
+                                            .child(
+                                                v_flex()
+                                                    .w_full()
+                                                    .max_w(px(980.))
+                                                    .px_6()
+                                                    .pt_2()
+                                                    .pb_8()
+                                                    .gap_2()
+                                                    .children(body),
+                                            ),
+                                    ),
                             ),
                     )
                     // vertical scrollbar, painted over the content like the file list (a sibling,
                     // not a child of the scrolled box: inside it would be shifted with the content
-                    // and counted in the scroll height)
-                    .child(Scrollbar::vertical(&scroll).id("settings-scrollbar").mode(ScrollbarMode::Always)),
+                    // and counted in the scroll height). Outside the sideways scroller it stays at
+                    // the window's right edge, reachable however far the page is scrolled sideways.
+                    .child(Scrollbar::vertical(&scroll).id("settings-scrollbar").mode(ScrollbarMode::Always))
+                    // gpui paints no bar of its own, so the sideways bar is one of ours too
+                    .child(Scrollbar::horizontal(&xscroll).id("settings-hscrollbar").mode(ScrollbarMode::Always)),
                 ),
         )
         .into_any_element()
@@ -852,7 +879,9 @@ fn date_input(current: &str, window: &mut Window, cx: &mut App) -> Entity<InputS
     inp
 }
 
-/// Date format: a pattern field, with a preview (or what is wrong) under the title.
+/// Date format: a pattern field, with a preview (or what is wrong) under the title. The
+/// explanation of the pattern and the presets open inside the card, like every other
+/// collapsible card.
 fn date_pattern_card(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> AnyElement {
     let inp = date_input(&s.date_pattern, window, cx);
     let typed = inp.read(cx).value().trim().to_string();
@@ -864,11 +893,14 @@ fn date_pattern_card(p: &Palette, s: &Settings, window: &mut Window, cx: &mut Ap
             _ => format!("Type a format, e.g. dd/mm/yyyy hh:mm; still using {}", s.date_pattern),
         },
     };
-    card(p, L::CalendarClock, t!("Date format"), Some(&desc), div().w(px(220.)).child(Input::new(&inp)).into_any_element())
+    let control = div().w(px(220.)).child(Input::new(&inp)).into_any_element();
+    let help = date_help_content(p);
+    expander("date-help", p, L::CalendarClock, t!("Date format"), Some(&desc), Some(control), move || vec![help], cx)
 }
 
-/// What the date pattern accepts, and a few to pick from.
-fn date_help(p: &Palette) -> AnyElement {
+/// What the date pattern accepts, and a few to pick from: the collapsible part of the
+/// Date format card.
+fn date_help_content(p: &Palette) -> AnyElement {
     const PRESETS: [&str; 4] = ["dd/mm/yyyy hh:mm", "dd-mm-yyyy hh:mm", "yyyy-mm-dd hh:mm", "dd.mm.yyyy hh:mm"];
     let chips = PRESETS.iter().enumerate().map(|(i, pat)| {
         let pat = *pat;
@@ -898,12 +930,10 @@ fn date_help(p: &Palette) -> AnyElement {
         .pr_4()
         .pb_2()
         .gap_1p5()
-        .text_xs()
-        .text_color(p.text_secondary)
-        .child(
+        .child(div().text_xs().text_color(p.text_secondary).child(
             "dd day · mm month (mmm Nov, mmmm November) · yy or yyyy year · hh hour · mm right after hh: minutes · ss seconds. \
              Upper or lower case; anything else (: . / - , spaces) is shown as typed.",
-        )
+        ))
         .child(h_flex().gap_1p5().flex_wrap().children(chips))
         .into_any_element()
 }
@@ -926,7 +956,6 @@ fn general(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<
             ),
         ),
         date_pattern_card(p, s, window, cx),
-        date_help(p),
         card(
             p,
             L::CalendarClock,
@@ -1027,7 +1056,7 @@ fn general(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<
             type Set = fn(&mut Settings, bool);
             let mut rows: Vec<AnyElement> = Vec::new();
             let mut ix = 0usize;
-            let mut cap = |rows: &mut Vec<AnyElement>, label: SharedString| {
+            let cap = |rows: &mut Vec<AnyElement>, label: SharedString| {
                 rows.push(div().pt_2().text_xs().text_color(pp.text_secondary).child(label).into_any_element())
             };
             let mut row = |rows: &mut Vec<AnyElement>, label: &str, on: bool, set: Set| {
@@ -1309,19 +1338,32 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 |s, v| s.ellipsis = v,
             ),
         ),
-        card(
+        // the rest of the desktop-icon choices open inside the card, like every other
+        // collapsible one
+        expander(
+            "desktop-icons",
             p,
             L::Folder,
             t!("Desktop icons"),
             Some(t!("Tabs, the window and the taskbar use the desktop's own icons — the same pictures the file list draws. Off: rfiles' own symbols.")),
-            sw("desktop_icons", p, s.desktop_icons, |s, v| s.desktop_icons = v),
-        ),
-        card(
-            p,
-            L::PanelLeft,
-            t!("Desktop icons in the side panel"),
-            Some(t!("The left bar's pins, drives and the trash use the desktop's own pictures. Tags keep rfiles' symbol, since theirs is coloured by the tag.")),
-            sw("sidebar_desktop_icons", p, s.sidebar_desktop_icons, |s, v| s.sidebar_desktop_icons = v),
+            Some(sw("desktop_icons", p, s.desktop_icons, |s, v| s.desktop_icons = v)),
+            move || {
+                vec![
+                    sub(
+                        p,
+                        &t!("Desktop icons in the side panel"),
+                        Some(&t!("The left bar's pins, drives and the trash use the desktop's own pictures. Tags keep rfiles' symbol, since theirs is coloured by the tag.")),
+                        sw("sidebar_desktop_icons", p, s.sidebar_desktop_icons, |s, v| s.sidebar_desktop_icons = v),
+                    ),
+                    sub(
+                        p,
+                        &t!("Desktop icons in Overview"),
+                        Some(&t!("The Overview's pins and the recent files carry the desktop's pictures, like the file list's.")),
+                        sw("overview_desktop_icons", p, s.overview_desktop_icons, |s, v| s.overview_desktop_icons = v),
+                    ),
+                ]
+            },
+            cx,
         ),
     ];
     // tint swatches
@@ -1504,6 +1546,254 @@ fn font_choices(cx: &App) -> Vec<String> {
     .filter(|f| all.contains(**f))
     .map(|f| f.to_string())
     .collect()
+}
+
+// ---------------------------------------------------------------- toolbars
+
+/// A button (or the spacer) being dragged between the bar and the palette.
+#[derive(Clone)]
+struct BarDrag {
+    item: String,
+    from: Zone,
+}
+
+/// The chip that follows the drag.
+struct BarGhost {
+    item: String,
+}
+
+impl Render for BarGhost {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let p = Palette::for_window(window);
+        if commandbar::is_spacer(&self.item) {
+            return h_flex().px_2().py_1().rounded(theme::RADIUS_SM).bg(p.hover).border_1().border_color(p.accent)
+                .child(Icon::new(L::GripHorizontal).size(px(14.))).into_any_element();
+        }
+        if commandbar::is_sep(&self.item) {
+            return div().w(px(2.)).h(px(20.)).mx_1().bg(p.accent).into_any_element();
+        }
+        h_flex()
+            .px_2()
+            .py_1()
+            .gap_1()
+            .items_center()
+            .rounded(theme::RADIUS_SM)
+            .bg(p.hover)
+            .border_1()
+            .border_color(p.accent)
+            .child(Icon::new(commandbar::any_spec(&self.item).map(|b| b.icon).unwrap_or(L::CirclePlus)).size(px(16.)))
+            .child(div().text_sm().child(commandbar::any_spec(&self.item).map(|b| crate::i18n::t(b.tip)).unwrap_or_default()))
+            .into_any_element()
+    }
+}
+
+/// The bar as one row in the editor: every item a draggable chip that is also a drop target
+/// inserting before it, and a free stretch at the end that appends.
+fn bar_row(p: &Palette, items: &[String]) -> AnyElement {
+    let sel = p.selection;
+    let mut row = h_flex().gap_0p5().items_center().w_full().flex_wrap();
+    for (i, item) in items.iter().enumerate() {
+        let drag = BarDrag { item: item.to_string(), from: Zone::Bar };
+        row = row.child(
+            div()
+                .id((SharedString::from("tb-slot"), i))
+                .on_drag(drag, |d: &BarDrag, _, _, cx| cx.new(|_| BarGhost { item: d.item.clone() }))
+                .drag_over::<BarDrag>(move |s, _, _, _| s.bg(sel))
+                .on_drop(move |d: &BarDrag, _, cx| settings::update(cx, |s| commandbar::apply_move(s, &d.item, d.from, Zone::Bar, i)))
+                .child(commandbar::preview_item(item, p)),
+        );
+    }
+    let n = items.len();
+    row = row.child(
+        div()
+            .id((SharedString::from("tb-tail"), 0))
+            .flex_1()
+            .h(px(32.))
+            .drag_over::<BarDrag>(move |s, _, _, _| s.bg(sel))
+            .on_drop(move |d: &BarDrag, _, cx| settings::update(cx, |s| commandbar::apply_move(s, &d.item, d.from, Zone::Bar, n))),
+    );
+    row.into_any_element()
+}
+
+/// The palette under the preview: the hidden buttons, each labelled with its popup text, and
+/// the spacer chip — which is a single item, so it shows only while the bar has none.
+fn basket_card(p: &Palette, basket: &[String], has_spacer: bool) -> AnyElement {
+    let sel = p.selection;
+    let mut col = v_flex().px_4().pt_3().pb_3().gap_1();
+    col = col.child(
+        h_flex()
+            .gap_2()
+            .items_center()
+            .child(Icon::new(L::GripVertical).size(px(18.)).text_color(p.text))
+            .child(div().text_sm().child(t!("Command Palette")))
+            .child(div().text_xs().text_color(p.text_secondary).child(t!("Drag buttons here to take them off the bar")))
+            .child(div().flex_1()),
+    );
+    // The palette body: always there, always a drop area — dropping on empty space puts the
+    // button at the end of the palette, dropping on a row puts it before that row.
+    let n = basket.len();
+    let mut body = v_flex()
+        .id("tb-basket-body")
+        .w_full()
+        .min_h(px(76.))
+        .gap_1()
+        .px_2()
+        .py_2()
+        .rounded(theme::RADIUS_SM)
+        .bg(p.content_bg)
+        .border_1()
+        .border_color(p.border)
+        .drag_over::<BarDrag>(move |s, _, _, _| s.bg(sel))
+        .on_drop(move |d: &BarDrag, _, cx| settings::update(cx, |s| commandbar::apply_move(s, &d.item, d.from, Zone::Basket, n)));
+    // the rule chip: always here, so a separator can go onto the bar anywhere
+    body = body.child(
+        h_flex()
+            .id("tb-sep-chip")
+            .h(px(36.))
+            .px_2()
+            .gap_2()
+            .items_center()
+            .rounded(theme::RADIUS_SM)
+            .hover(|s| s.bg(p.hover))
+            .child(Icon::new(L::SeparatorVertical).size(px(16.)).text_color(p.text_secondary).flex_shrink_0())
+            .child(div().flex_1().overflow_hidden().child(div().text_sm().child(t!("Separator"))))
+            .child(Icon::new(L::GripVertical).size(px(14.)).text_color(p.text_tertiary).flex_shrink_0())
+            .on_drag(BarDrag { item: commandbar::SEP.to_string(), from: Zone::Basket }, |d: &BarDrag, _, _, cx| cx.new(|_| BarGhost { item: d.item.clone() })),
+    );
+    // the spacer chip: a single item — shown only while the bar holds no spacer, so putting it
+    // on the bar takes it away here and taking it off brings it back
+    if !has_spacer {
+        body = body.child(
+            h_flex()
+                .id("tb-spacer-chip")
+                .h(px(36.))
+                .px_2()
+                .gap_2()
+                .items_center()
+                .rounded(theme::RADIUS_SM)
+                .hover(|s| s.bg(p.hover))
+                .child(Icon::new(L::GripHorizontal).size(px(16.)).text_color(p.text_secondary).flex_shrink_0())
+                .child(div().flex_1().overflow_hidden().child(div().text_sm().child(t!("Spacer"))))
+                .child(Icon::new(L::GripVertical).size(px(14.)).text_color(p.text_tertiary).flex_shrink_0())
+                .on_drag(BarDrag { item: commandbar::SPACER.to_string(), from: Zone::Basket }, |d: &BarDrag, _, _, cx| cx.new(|_| BarGhost { item: d.item.clone() })),
+        );
+    }
+    for (i, item) in basket.iter().enumerate() {
+        let drag = BarDrag { item: item.to_string(), from: Zone::Basket };
+        body = body.child(
+            div()
+                .id(("tb-basket", i))
+                .on_drag(drag, |d: &BarDrag, _, _, cx| cx.new(|_| BarGhost { item: d.item.clone() }))
+                .on_drop(move |d: &BarDrag, _, cx| settings::update(cx, |s| commandbar::apply_move(s, &d.item, d.from, Zone::Basket, i)))
+                .child(
+                    h_flex()
+                        .h(px(36.))
+                        .px_2()
+                        .gap_2()
+                        .items_center()
+                        .rounded(theme::RADIUS_SM)
+                        .hover(|s| s.bg(p.hover))
+                        .child(Icon::new(commandbar::any_spec(item).map(|b| b.icon).unwrap_or(L::CirclePlus)).size(px(16.)).text_color(p.text_secondary).flex_shrink_0())
+                        .child(div().flex_1().overflow_hidden().child(div().text_sm().child(crate::i18n::t(commandbar::any_spec(item).map(|b| b.tip).unwrap_or("")))))
+                        .child(Icon::new(L::GripVertical).size(px(14.)).text_color(p.text_tertiary).flex_shrink_0()),
+                ),
+        );
+    }
+    col = col.child(body);
+    shell(p).child(col).into_any_element()
+}
+
+/// Settings → Toolbars → Status Bar: the bar's buttons as a preview you edit by dragging. They
+/// are all right-aligned; taking one off drops it onto the Command Palette below, which is
+/// shared with the command bar.
+fn status_card(p: &Palette, items: &[String], show: bool) -> AnyElement {
+    let sel = p.selection;
+    let mut col = v_flex().px_4().pt_3().pb_3().gap_1();
+    col = col.child(
+        h_flex()
+            .gap_2()
+            .items_center()
+            .child(div().text_sm().child(t!("Status Bar")))
+            .child(div().flex_1())
+            // the same switch as the one on the Appearance page, here for convenience
+            .child(sw("sb-show", p, show, |s, v| s.show_statusbar = v))
+            .child(button("sb-reset", p, t!("Reset to default"), |_, cx| settings::update(cx, |s| s.reset_statusbar()))),
+    );
+    // the preview row: a free stretch on the left, then the buttons hugging the right edge —
+    // each chip a drop target inserting before it, the stretch appending at the end
+    let n = items.len();
+    let mut row = h_flex().gap_0p5().items_center().w_full().flex_wrap();
+    row = row.child(
+        div()
+            .id((SharedString::from("sb-tail"), 0))
+            .flex_1()
+            .h(px(32.))
+            .drag_over::<BarDrag>(move |s, _, _, _| s.bg(sel))
+            .on_drop(move |d: &BarDrag, _, cx| settings::update(cx, |s| commandbar::apply_move(s, &d.item, d.from, Zone::Status, n))),
+    );
+    for (i, item) in items.iter().enumerate() {
+        let drag = BarDrag { item: item.to_string(), from: Zone::Status };
+        row = row.child(
+            div()
+                .id((SharedString::from("sb-slot"), i))
+                .on_drag(drag, |d: &BarDrag, _, _, cx| cx.new(|_| BarGhost { item: d.item.clone() }))
+                .drag_over::<BarDrag>(move |s, _, _, _| s.bg(sel))
+                .on_drop(move |d: &BarDrag, _, cx| settings::update(cx, |s| commandbar::apply_move(s, &d.item, d.from, Zone::Status, i)))
+                .child(commandbar::preview_item(item, p)),
+        );
+    }
+    col = col.child(
+        div()
+            .px_2()
+            .py_1()
+            .rounded(theme::RADIUS_SM)
+            .bg(p.content_bg)
+            .border_1()
+            .border_color(p.border)
+            .child(row),
+    );
+    shell(p).child(col).into_any_element()
+}
+
+/// Settings → Toolbars: the command bar as a preview you edit by dragging its buttons and the
+/// spacer around — everything after the spacer is right-aligned — with the palette of hidden
+/// buttons under it.
+fn toolbars(p: &Palette, s: &Settings, _window: &mut Window, _cx: &mut App) -> Vec<AnyElement> {
+    note_setting(t!("Command Bar"), Some(t!("Drag buttons between the bar and the palette")));
+    let items = s.bar_items();
+    let preview = shell(p)
+        .child(
+            v_flex()
+                .px_4()
+                .pt_3()
+                .pb_3()
+                .gap_2()
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(Icon::new(L::GripHorizontal).size(px(18.)).text_color(p.text))
+                        .child(div().text_sm().child(t!("Command Bar")))
+                        .child(div().flex_1())
+                        // the same switch as the one on the Appearance page, here for convenience
+                        .child(sw("tb-show", p, s.show_toolbar, |s, v| s.show_toolbar = v))
+                        .child(button("tb-reset", p, t!("Reset to default"), |_, cx| settings::update(cx, |s| s.reset_commandbar()))),
+                )
+                .child(
+                    div()
+                        .px_2()
+                        .py_1()
+                        .rounded(theme::RADIUS_SM)
+                        .bg(p.content_bg)
+                        .border_1()
+                        .border_color(p.border)
+                        .child(bar_row(p, &items)),
+                ),
+        )
+        .into_any_element();
+    let status = status_card(p, &s.statusbar_items(), s.show_statusbar);
+    note_setting(t!("Status Bar"), Some(t!("Only right-aligned buttons")));
+    vec![preview, status, basket_card(p, &s.bar_basket(), items.iter().any(|x| commandbar::is_spacer(x)))]
 }
 
 fn layout(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {

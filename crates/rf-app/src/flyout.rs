@@ -16,8 +16,11 @@ pub type Body = Rc<dyn Fn(&Palette, &mut Window, &mut App) -> AnyElement>;
 /// A flyout drawn inside its owner window.
 struct Inline {
     owner: AnyWindowHandle,
-    /// Top-left in the owner's window coordinates.
+    /// Top-left in the owner's window coordinates (the x is ignored when `right` is set).
     pos: Point<Pixels>,
+    /// When the flyout opened against the window's right edge: its inset from that edge, so
+    /// it stays right-aligned as the window is resized.
+    right: Option<Pixels>,
     width: f32,
     body: Body,
     focus: FocusHandle,
@@ -75,12 +78,23 @@ pub fn toggle(key: &'static str, pos: Point<Pixels>, width: f32, body: Body, own
     }
     close(cx);
     let vw = f32::from(owner.viewport_size().width);
-    let x = f32::from(pos.x).min(vw - width - 8.).max(8.);
+    let min_x = 8.;
+    let fits_x = vw - width - 8.;
+    let max_x = fits_x.max(min_x);
+    let want_x = f32::from(pos.x);
+    // Clamped against the right edge (where the command bar's Layout button sits): remember
+    // the edge alignment rather than the fixed x, so resizing the window moves the panel
+    // with it instead of leaving it behind.
+    let (x, right) = if want_x > max_x && fits_x >= min_x {
+        (max_x, Some(px(vw - max_x - width)))
+    } else {
+        (want_x.clamp(min_x, max_x), None)
+    };
     let focus = cx.focus_handle();
     let restore = owner.focused(cx);
     owner.focus(&focus, cx);
     let h = host(cx);
-    h.inline = Some(Inline { owner: owner.window_handle(), pos: point(px(x), pos.y), width, body, focus, restore });
+    h.inline = Some(Inline { owner: owner.window_handle(), pos: point(px(x), pos.y), right, width, body, focus, restore });
     h.key = key;
     owner.refresh();
 }
@@ -88,12 +102,17 @@ pub fn toggle(key: &'static str, pos: Point<Pixels>, width: f32, body: Body, own
 /// The in-window flyout, if one is open in `window`: a click-away layer with the panel on it.
 /// The workspace paints it as one of its top layers.
 pub fn current(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
-    let (pos, width, body, focus, key) = {
+    let (pos, right, width, body, focus, key) = {
         let i = cx.try_global::<Host>()?.inline.as_ref()?;
         if i.owner != window.window_handle() {
             return None;
         }
-        (i.pos, i.width, i.body.clone(), i.focus.clone(), cx.global::<Host>().key)
+        (i.pos, i.right, i.width, i.body.clone(), i.focus.clone(), cx.global::<Host>().key)
+    };
+    let x = match right {
+        // right-aligned: follow the window's current width
+        Some(inset) => (f32::from(window.viewport_size().width) - width - f32::from(inset)).max(8.),
+        None => f32::from(pos.x),
     };
     let p = Palette::for_window(window);
     let content = body(&p, window, cx);
@@ -113,7 +132,7 @@ pub fn current(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
                 v_flex()
                     .id("flyout-panel")
                     .absolute()
-                    .left(pos.x)
+                    .left(px(x))
                     .top(pos.y)
                     .w(px(width))
                     .max_h(window.viewport_size().height - pos.y - px(8.))

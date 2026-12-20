@@ -18,6 +18,7 @@ mod renamed;
 mod archive_view;
 mod bulk_rename;
 mod command_palette;
+mod commandbar;
 mod conflict_dialog;
 mod ctx_menu;
 mod cut_marks;
@@ -189,6 +190,10 @@ pub(crate) fn start_mark(step: &str) {
 }
 
 pub fn main() {
+    // A terminal from before an X/session restart carries a dead XAUTHORITY: fix it before
+    // the GPU/display libraries open X (otherwise "Authorization required" spam and the
+    // Vulkan loader skips the NVIDIA ICD).
+    rf_linux::sandbox::adopt_live_xauthority();
     // Flatpak: the host's XDG folders (trash, settings, apps), before any thread starts
     rf_linux::sandbox::adopt_host_dirs();
     // rfiles was rustyfiles before: old variables and folders

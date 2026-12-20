@@ -20,6 +20,24 @@ pub fn note_modifiers(m: gpui_kit::Modifiers) {
     }
 }
 
+/// The keys last noted, in the bits [`note_modifiers`] uses.
+pub fn modifier_bits() -> u8 {
+    MODIFIERS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Records the keys another instance relayed (`rf_linux::dnd_mods`): while a native drag runs
+/// the compositor gives the keys to the window under the pointer, so the instance that owns
+/// the drag stops seeing them as soon as the pointer is over another window. A local event
+/// always overwrites them — the window that gets the keys is the truthful one.
+pub fn note_remote_modifiers(bits: u8) {
+    let v = bits & 7;
+    let old = MODIFIERS.swap(v, std::sync::atomic::Ordering::Relaxed);
+    // TEMP (drag-debug)
+    if old != v {
+        crate::dbg_log(&format!("note_remote_modifiers {old} -> {v}"));
+    }
+}
+
 /// Whether Shift is held right now.
 pub fn shift_down() -> bool {
     MODIFIERS.load(std::sync::atomic::Ordering::Relaxed) & 1 != 0

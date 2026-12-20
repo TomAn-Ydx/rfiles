@@ -5,14 +5,15 @@
 //! Both are the same pixels, so the ghost keeps its size, icon, name and badges wherever
 //! the pointer goes. The layout follows the folder view's own cells: the item's picture at
 //! the folder's picture size, the name in the cell's typography, the link mark and the
-//! "N items" count on the picture's corners.
+//! "N items" count on the picture's corners, and the copy/link action mark just below the
+//! pointer (the picture is held at its top-middle under the pointer).
 
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName as L;
 use gpui_kit::*;
 
-use crate::file_drag::{Ghost, Look};
+use crate::file_drag::{Badge, Ghost, Look};
 use crate::folder_view::GridStyle;
 use crate::theme::Palette;
 
@@ -152,6 +153,17 @@ fn compose(ghost: &Ghost, window: &Window, scale: f32) -> Canvas {
     let vx = box_x + (box_side - visual_px) / 2.0;
     let vy = box_y + (box_side - visual_px) / 2.0;
 
+    // The action badge sits just below the pointer: the ghost (and the desktop's drag icon)
+    // is held at its top-middle under the pointer, so the top-centre of this picture is the
+    // pointer. The cursor arrow reaches about 20 px down from the hotspot; keeping the badge
+    // below that keeps it visible under the compositor's cursor. The canvas is 20 px taller
+    // than the content — the content stays at the top (the ghost does not move down), and
+    // the size is the same badge or not (the drag icon surface cannot be resized live).
+    const ACTION_BADGE: f32 = 18.0;
+    const ACTION_BADGE_TOP: f32 = 20.0;
+    let content_height = height_css;
+    let height_css = (content_height + 20.0).max(ACTION_BADGE_TOP + ACTION_BADGE + 2.0);
+
     let width = (width_css * scale).ceil().max(1.0) as u32;
     let height = (height_css * scale).ceil().max(1.0) as u32;
     let mut canvas = Canvas::new(width, height);
@@ -201,7 +213,7 @@ fn compose(ghost: &Ghost, window: &Window, scale: f32) -> Canvas {
         }
         let (line_top, left) = match flow {
             Flow::Vertical => (pad_y + box_side + gap + i as f32 * line_h, (width_css - r.advance / scale) / 2.0),
-            Flow::Horizontal => ((height_css - line_h) / 2.0, pad_x + box_side + gap),
+            Flow::Horizontal => ((content_height - line_h) / 2.0, pad_x + box_side + gap),
         };
         // centre the font's ascent+descent in the line box, then put the baseline below it
         let baseline = line_top + (line_h - (r.ascent + r.descent) / scale) / 2.0 + r.ascent / scale;
@@ -225,10 +237,9 @@ fn compose(ghost: &Ghost, window: &Window, scale: f32) -> Canvas {
         (vx + (visual_px - icon_size) / 2.0, vy + (visual_px - icon_size) / 2.0, icon_size)
     };
 
-    // A link: the link mark on the picture's bottom-left corner. Shown for a real symlink, and
-    // for a drag that would create one (a key turned the drop into a link) — the desktop's
-    // cursor cannot carry "link" itself, so the picture says it.
-    if ghost.symlink || ghost.create_link {
+    // A real symlink: the link mark on the picture's bottom-left corner, like the folder
+    // view shows it.
+    if ghost.symlink {
         // 12px glyph + 2px padding + 1px border on each side
         let b = 18.0 * scale;
         let bx = anchor_x * scale;
@@ -238,6 +249,30 @@ fn compose(ghost: &Ghost, window: &Window, scale: f32) -> Canvas {
         let glyph = ((12.0 * scale).round() as u32).max(1);
         let pixels = bgra_from_rgba(&crate::window_icon::glyph_pixels(
             L::Link,
+            crate::window_icon::tint(p.text_secondary),
+            glyph,
+        ));
+        canvas.blend_image(bx + 3.0 * scale, by + 3.0 * scale, glyph, glyph, &pixels, 1.0, 0.0);
+    }
+
+    // The action mark just below the pointer: Copy gets the Lucide plus, Link the
+    // interlocked link, and nothing is drawn for Move / Ask / Off. The desktop's cursor
+    // cannot carry these (the protocol has no link bit; KWin maps only copy and move), so
+    // the picture says it.
+    let mark = match ghost.badge {
+        Badge::Copy => Some(L::Plus),
+        Badge::Link => Some(L::Link2),
+        Badge::None => None,
+    };
+    if let Some(mark) = mark {
+        let b = ACTION_BADGE * scale;
+        let bx = (width as f32 - b) / 2.0;
+        let by = ACTION_BADGE_TOP * scale;
+        canvas.fill_rounded_rect(bx, by, b, b, 4.0 * scale, p.card_bg, 1.0);
+        canvas.stroke_rounded_rect(bx, by, b, b, 4.0 * scale, scale, p.border, 1.0);
+        let glyph = ((12.0 * scale).round() as u32).max(1);
+        let pixels = bgra_from_rgba(&crate::window_icon::glyph_pixels(
+            mark,
             crate::window_icon::tint(p.text_secondary),
             glyph,
         ));

@@ -22,20 +22,44 @@ use crate::icons::Category;
 struct Current {
     anchor: PathBuf,
     items: Vec<PathBuf>,
-    /// The ghost's snapshot, so the picture can be rebuilt when the link badge toggles.
+    /// The ghost's snapshot, so the picture can be rebuilt when the action badge toggles.
     ghost: Ghost,
     /// The ghost's picture, premultiplied BGRA, handed to the desktop as the native drag
     /// icon when the pointer leaves the window. Kept current as the badge toggles, so the
     /// hand-over always carries the picture that matches the keys held.
     icon: Option<DragIcon>,
-    /// Whether `icon` was composed for the current badge state (a link when a key turns the
-    /// drop into one). Set when the picture is stored — also when no session ran to push it
-    /// to, since the hand-over carries the picture — and left unset when the push to a
-    /// running session fails, so the next event retries (see `sync_ghost_badge`).
-    icon_link: bool,
+    /// The badge `icon` was composed for. Set when the picture is stored — also when no
+    /// session ran to push it to, since the hand-over carries the picture — and left at the
+    /// old value when the push to a running session fails, so the next event retries (see
+    /// `sync_ghost_badge`).
+    icon_badge: Badge,
 }
 
 static DRAG: Mutex<Option<Current>> = Mutex::new(None);
+/// The in-window drag preview entity, so the ghost can be swapped live when the badge
+/// toggles while the drag is still GPUI's own (before the hand-over to the desktop).
+static PREVIEW: Mutex<Option<WeakEntity<Ghost>>> = Mutex::new(None);
+
+/// The mark on the ghost's picture saying what the drop would do: `+` for a copy, the
+/// interlocked link for a link, nothing for move / ask / off. It replaces the cursor, which
+/// the desktop owns during a native drag (and which the protocol has no link shape for).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Badge {
+    #[default]
+    None,
+    Copy,
+    Link,
+}
+
+impl Badge {
+    fn from_action(act: Option<Action>) -> Self {
+        match act {
+            Some(Action::Copy) => Badge::Copy,
+            Some(Action::Link) => Badge::Link,
+            _ => Badge::None,
+        }
+    }
+}
 
 /// The drag of `anchor` started; `items` are all the files it carries, `ghost` is its snapshot
 /// (for rebuilding the picture), `icon` the ghost's picture (handed to the desktop as the
@@ -43,14 +67,20 @@ static DRAG: Mutex<Option<Current>> = Mutex::new(None);
 pub fn begin(anchor: PathBuf, items: Vec<PathBuf>, ghost: Ghost, icon: Option<DragIcon>) {
     // TEMP (drag-debug)
     crate::dbg_log(&format!("drag begin: {} item(s)", items.len()));
-    *DRAG.lock() = Some(Current { anchor, items, ghost, icon, icon_link: false });
-    *ACTION.lock() = None;
+    let badge = ghost.badge;
+    *DRAG.lock() = Some(Current { anchor, items, ghost, icon, icon_badge: badge });
+    *PREVIEW.lock() = None;
     *HOVER.lock() = None;
+}
+
+/// Registers the drag preview entity GPUI paints inside the window, so the picture can be
+/// replaced in place when the action badge changes before the drag leaves the window.
+pub fn attach_preview(preview: WeakEntity<Ghost>) {
+    *PREVIEW.lock() = Some(preview);
 }
 
 /// The files of a drop (ours expanded to the whole selection) — once: the record is cleared.
 pub fn take(p: &ExternalPaths) -> Vec<PathBuf> {
-    *ACTION.lock() = None;
     let mut d = DRAG.lock();
     match d.take() {
         Some(cur) if p.paths() == std::slice::from_ref(&cur.anchor) => cur.items,
@@ -84,7 +114,7 @@ pub fn dragging() -> bool {
 pub fn forget_stale(cx: &App) {
     if !cx.has_active_drag() && !cx.platform_drag_active() && DRAG.lock().is_some() {
         *DRAG.lock() = None;
-        *ACTION.lock() = None;
+        *PREVIEW.lock() = None;
         *HOVER.lock() = None;
     }
 }
@@ -111,10 +141,9 @@ pub fn payload(
     }));
     let icon = DRAG.lock().as_ref().and_then(|cur| cur.icon.clone());
     // The actions the desktop is offered when the drag starts: copy and move, the two the
-    // protocol can express. While the drag runs, the drag-and-drop settings narrow this to
-    // the single action a drop would perform (see `sync_platform_actions`), and the
-    // desktop's cursor follows the mask. Which action a drop into another app performs
-    // stays the target's call; drops into rfiles follow the settings (see `action`).
+    // protocol can express, kept unchanged for the whole gesture. Which action a drop into
+    // another app performs stays the target's call; drops into rfiles follow the settings
+    // and keys (see `action`), and the ghost's badge says which one a drop would be.
     let actions = DragActions::new(DragActions::COPY | DragActions::MOVE);
     Some(ExternalDragPayload::Files {
         paths,
@@ -229,15 +258,14 @@ pub fn drop_menu(sources: Vec<PathBuf>, dest: PathBuf, window: &mut Window, cx: 
 }
 
 // ---------------------------------------------------------------------------------------------
-// What a drop would do: shown as the mouse cursor
+// What a drop would do: drawn as a badge on the ghost
 // ---------------------------------------------------------------------------------------------
 
-static ACTION: Mutex<Option<Action>> = Mutex::new(None);
 /// The folder under the pointer during a drag (the answer follows it).
 static HOVER: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// The pointer is over `dest` during a drag (or over nothing that takes a drop). Called from
-/// the drop targets' `drag_over`; [`refresh`] turns the answer into the mouse cursor.
+/// the drop targets' `drag_over`; [`refresh`] turns the answer into the ghost's badge.
 pub fn hover(dest: Option<PathBuf>) {
     *HOVER.lock() = dest;
 }
@@ -257,12 +285,10 @@ static RESOLVED: Mutex<
 > = Mutex::new(None);
 
 /// What a drop would do right now: the folder under the pointer (when one that takes drops
-/// is there) and the keys held, after the drag-and-drop settings. Also reports whether a
-/// folder is under the pointer and how many files the drag carries (the log uses both).
-fn resolved_action(cx: &mut App) -> (Option<Action>, bool, usize) {
+/// is there) and the keys held, after the drag-and-drop settings.
+fn resolved_action(cx: &mut App) -> Option<Action> {
     let (dest, src) = (HOVER.lock().clone(), sources());
     let s = cx.global::<crate::settings::Settings>();
-    let (dbg_dest, dbg_src) = (dest.is_some(), src.len());
     let mods = Mods::held();
     // everything `action` reads: the folder, the drag's first file, the keys, the settings
     let key = (
@@ -283,79 +309,104 @@ fn resolved_action(cx: &mut App) -> (Option<Action>, bool, usize) {
         && hit.2 == key.2
         && hit.3 == key.3
     {
-        return (hit.4, dbg_dest, dbg_src);
+        return hit.4;
     }
     let act = match mods_action(mods, s) {
         // the keys answer on their own: a drag from another instance (no record here) or
-        // another app still gets its cursor right, and the drop follows the same keys
+        // another app still gets its badge right, and the drop follows the same keys
         Some(a) => Some(a),
         None => match (dest, src.first()) {
             (Some(dest), Some(src)) => action(std::slice::from_ref(src), &dest, mods, s),
             // nothing under the pointer — the drag's own icon, or a spot that takes no drop:
-            // the keys held still say what a drop would do, so the cursor keeps answering
+            // the keys held still say what a drop would do, so the badge keeps answering
             (None, Some(src)) => action(std::slice::from_ref(src), src, mods, s),
             _ => None,
         },
     };
     *RESOLVED.lock() = Some((key.0, key.1, key.2, key.3, act));
-    (act, dbg_dest, dbg_src)
+    act
 }
 
 /// Recomputes what a drop would do from the folder under the pointer and the keys held, and
-/// shows it as the mouse cursor — the system's copy cursor for a copy, its alias cursor for a
-/// link, the plain arrow for a move.
+/// keeps the ghost's badge in step (Copy `+`, Link link mark, nothing otherwise). The cursor
+/// is not changed per action: inside the window a drag shows a fixed hand while it runs, and
+/// once the drag leaves the window the desktop owns the cursor.
 pub fn refresh(window: &mut Window, cx: &mut App) {
-    // TEMP (drag-debug)
-    {
-        let m = Mods::held();
-        crate::dbg_log(&format!("refresh mods ctrl={} shift={} alt={}", m.ctrl, m.shift, m.alt));
-    }
-    let (act, dbg_dest, dbg_src) = resolved_action(cx);
-    // TEMP (drag-debug)
-    crate::dbg_log(&format!(
-        "refresh act={:?} prev={:?} dest={} src={}",
-        act, *ACTION.lock(), dbg_dest, dbg_src
-    ));
-    let _ = (dbg_dest, dbg_src);
-    // The ghost's badge reconciles before the early return below: it is idempotent, and a
-    // push that failed repairs itself on the next event even when the answer did not change.
-    sync_ghost_badge(window, cx);
-    if *ACTION.lock() == act {
+    // only our own file drag has a ghost to badge (a tab or sidebar resize drag is not ours)
+    if !dragging() && !cx.platform_drag_active() {
         return;
     }
-    *ACTION.lock() = act;
-    let style = match act {
-        Some(Action::Copy) => CursorStyle::DragCopy,
-        Some(Action::Link) => CursorStyle::DragLink,
-        _ => CursorStyle::Arrow,
-    };
-    let ok = cx.set_active_drag_cursor_style(style, window);
-    // TEMP (drag-debug)
-    crate::dbg_log(&format!("refresh set_cursor {style:?} ok={ok}"));
+    if dragging() && !cx.platform_drag_active() && cx.active_drag_cursor_style() != Some(CursorStyle::ClosedHand) {
+        cx.set_active_drag_cursor_style(CursorStyle::ClosedHand, window);
+    }
+    sync_ghost_badge(window, cx);
 }
 
-/// Brings the ghost's picture in line with the link badge the resolved action wants: the
-/// picture must say "link" exactly when a key turns the drop into one, because the desktop's
-/// cursor cannot (the protocol has no link bit — the compositor draws copy or move). Called
-/// from [`refresh`] on every key/mouse event and once more from [`payload`] at hand-over, so
-/// it is idempotent and cheap when nothing changed — and a push that failed, or a flip that
-/// raced the promotion, repairs itself on the next call.
+/// Tells the other instances which keys are held (see [`rf_linux::dnd_mods`]). The compositor
+/// gives the keys to the window under the pointer: while the platform owns our own drag we see
+/// them ourselves, but when another instance owns it, ours are the only truth it can get — its
+/// ghost has to say "link" while the pointer is over our window. Called wherever the keys are
+/// noted; the relay itself drops repeats.
+pub fn relay_modifiers(cx: &App) {
+    if cx.platform_drag_active() {
+        return;
+    }
+    rf_linux::dnd_mods::send(crate::sys::modifier_bits());
+}
+
+/// Applies the keys another instance relayed: the ghost's link badge follows them, so the
+/// picture under the pointer says "link" over another window too. Inside our own window our
+/// own keys answer (they arrive here), so a relayed set only speaks for the outside.
+pub fn note_remote_modifiers(bits: u8, cx: &mut App) {
+    if !cx.platform_drag_active() {
+        return;
+    }
+    crate::sys::note_remote_modifiers(bits);
+    for w in cx.windows() {
+        let _ = w.update(cx, |_, window, cx| {
+            if cx.platform_drag_restored(window.window_handle().window_id()) {
+                return;
+            }
+            sync_ghost_badge(window, cx);
+        });
+    }
+}
+
+/// Brings the ghost's picture in line with the badge the resolved action wants: `+` for a
+/// copy, the interlocked link for a link, nothing otherwise. Called from [`refresh`] on every
+/// key/mouse event and once more from [`payload`] at hand-over, so it is idempotent and cheap
+/// when nothing changed — and a push that failed, or a flip that raced the promotion, repairs
+/// itself on the next call. Inside the window the preview entity gets the new picture; once
+/// the desktop owns the drag the native icon surface gets it (both are the same pixels).
 fn sync_ghost_badge(window: &mut Window, cx: &mut App) {
-    let create_link = resolved_action(cx).0 == Some(Action::Link);
+    let badge = Badge::from_action(resolved_action(cx));
     // The snapshot leaves the lock before composing: the picture build is heavy, and nothing
     // may nest a lock on this mutex while it is held.
     let mut ghost = match DRAG.lock().as_mut() {
-        Some(cur) if cur.icon_link != create_link => cur.ghost.clone(),
+        Some(cur) if cur.icon_badge != badge => cur.ghost.clone(),
         _ => return,
     };
-    ghost.create_link = create_link;
+    ghost.badge = badge;
     let built = crate::drag_image::build(&ghost, window);
+    // The in-window preview draws its own picture until the drag is handed to the desktop;
+    // swap it in place and let GPUI repaint.
+    let preview = PREVIEW.lock().clone();
+    if let Some(preview) = preview {
+        let image = built.image.clone();
+        let (width, height) = (built.size.width, built.size.height);
+        let _ = preview.update(cx, |ghost, cx| {
+            ghost.badge = badge;
+            ghost.image = Some(image);
+            ghost.size = Size { width, height };
+            cx.notify();
+        });
+    }
     // Only a running platform session can show the new picture now: before promotion the
     // hand-over carries it, so there is nothing to push (and skipping is not a failure).
     let pushed = !cx.platform_drag_active() || window.update_platform_drag_icon(&built.icon);
     if let Some(cur) = DRAG.lock().as_mut() {
         // TEMP (drag-debug)
-        crate::dbg_log(&format!("ghost badge={create_link} pushed={pushed}"));
+        crate::dbg_log(&format!("ghost badge={badge:?} pushed={pushed}"));
         // The surface offset is set once at start_drag from the first picture's size: a
         // rebuild at another size would misplace the ghost. The badge is an overlay on the
         // same snapshot, so the size cannot change — say so if it ever does.
@@ -371,75 +422,10 @@ fn sync_ghost_badge(window: &mut Window, cx: &mut App) {
         // even when no session ran (the hand-over carries the picture), and left unset when
         // the push to a running session fails, so the next event retries.
         cur.icon = Some(built.icon);
-        // Keep the stored snapshot honest about the badge state its picture was composed
-        // for (the rebuild worked on a clone; nothing else reads this field yet).
-        cur.ghost.create_link = create_link;
+        cur.ghost.badge = badge;
         if pushed {
-            cur.icon_link = create_link;
+            cur.icon_badge = badge;
         }
-    }
-}
-
-// ---------------------------------------------------------------------------------------------
-// The desktop's drag cursor while the platform owns the drag
-// ---------------------------------------------------------------------------------------------
-
-/// The action mask the native drag offers the desktop for a resolved drop action: the
-/// single action a drop would perform, so the desktop's cursor — picked from the source's
-/// mask — has nothing else to choose and follows the drag-and-drop settings. Link has no
-/// protocol bit (it goes as copy; the drop itself still links), and Ask and Off have no
-/// safe wire form (an ask mask starts a post-drop negotiation, an empty mask hits a KWin
-/// bug on drop) — both fall back to the neutral pair, and the real action still happens on
-/// the drop itself (see [`perform`]).
-fn wire_actions(act: Option<Action>) -> DragActions {
-    match act {
-        Some(Action::Copy) | Some(Action::Link) => DragActions::new(DragActions::COPY),
-        Some(Action::Move) => DragActions::new(DragActions::MOVE),
-        Some(Action::Ask) | None => DragActions::neutral(),
-    }
-}
-
-/// Keeps the desktop's drag cursor in step with the drag-and-drop settings while the
-/// platform owns the drag: while the drag is inside our window the source offers exactly
-/// the action a drop would perform (the desktop picks its cursor from the mask and
-/// re-matches when it changes); outside, the neutral pair again, because the target
-/// outside decides. Called on key changes and pointer moves; the platform skips a mask
-/// it already offered, and compositors that do not tolerate a mid-drag mask change keep
-/// the static mask from the payload.
-pub fn sync_platform_actions(window: &mut Window, cx: &mut App) {
-    if !cx.platform_drag_active() {
-        return;
-    }
-    // Inside means the drag was restored into the window: a data-device enter followed the
-    // hand-over, and no leave has followed since.
-    let inside = cx.platform_drag_restored(window.window_handle().window_id());
-    let mask = if inside {
-        wire_actions(resolved_action(cx).0)
-    } else {
-        DragActions::neutral()
-    };
-    // Always send: the client dedups against the mask actually on the wire, which is the
-    // truth — the exit path also pushes (the neutral pair), and a local "nothing changed"
-    // guess here would strand the desktop on the old mask after re-entry. The log only
-    // fires when the wanted mask changes, so pointer-rate moves don't flood it.
-    // TEMP (drag-debug)
-    static LAST: Mutex<Option<DragActions>> = Mutex::new(None);
-    let changed = {
-        let mut last = LAST.lock();
-        if *last == Some(mask) {
-            false
-        } else {
-            *last = Some(mask);
-            true
-        }
-    };
-    if changed {
-        crate::dbg_log(&format!("sync: inside={inside} mask={mask:?}"));
-    }
-    let ok = window.update_platform_drag_actions(mask);
-    // TEMP (drag-debug)
-    if changed {
-        crate::dbg_log(&format!("sync: push ok={ok}"));
     }
 }
 
@@ -467,9 +453,10 @@ pub struct Ghost {
     /// A real thumbnail (image/video/pdf): rounded corners, like the cell's.
     pub is_thumb: bool,
     pub symlink: bool,
-    /// The drag would create a link (a key turned the drop into one): the picture carries the
-    /// link mark, because the desktop's cursor cannot show it (the protocol has no link bit).
-    pub create_link: bool,
+    /// What the drop would do — drawn just below the pointer (`+` for a copy, the
+    /// interlocked link for a link, nothing otherwise), since the desktop's cursor cannot
+    /// carry these (the protocol has no link bit and KWin maps only copy/move).
+    pub badge: Badge,
     /// Hidden, cloud placeholder or cut: dimmed, like the cell's.
     pub dim: bool,
     /// How many items the drag carries; more than one shows a count badge.
@@ -490,7 +477,7 @@ impl Ghost {
             cat: Category::Other,
             is_thumb: false,
             symlink: false,
-            create_link: false,
+            badge: Badge::None,
             dim: false,
             // the name already says "N items", so no count pill on top
             count: 1,
@@ -518,22 +505,18 @@ impl Render for Ghost {
 
 #[cfg(test)]
 mod tests {
-    use super::{Ghost, Look, Mods, action, begin, mods_action, peek, take, wire_actions, Action};
-    use gpui_kit::{DragActions, ExternalPaths};
+    use super::{Action, Badge, Ghost, Look, Mods, action, begin, mods_action, peek, take};
+    use gpui_kit::ExternalPaths;
     use std::path::PathBuf;
 
     #[test]
-    fn the_wire_mask_narrows_to_the_resolved_action() {
-        // the action a drop would perform becomes the single action offered, so the
-        // desktop's cursor — picked from the mask — follows the settings
-        assert_eq!(wire_actions(Some(Action::Copy)), DragActions::new(DragActions::COPY));
-        assert_eq!(wire_actions(Some(Action::Move)), DragActions::new(DragActions::MOVE));
-        // link has no protocol bit: it goes as copy (the drop itself still links)
-        assert_eq!(wire_actions(Some(Action::Link)), DragActions::new(DragActions::COPY));
-        // ask and off have no safe wire form: the neutral pair stands, and the drop itself
-        // still asks (the menu) / does nothing
-        assert_eq!(wire_actions(Some(Action::Ask)), DragActions::neutral());
-        assert_eq!(wire_actions(None), DragActions::neutral());
+    fn the_badge_shows_copy_and_link_only() {
+        assert_eq!(Badge::from_action(Some(Action::Copy)), Badge::Copy);
+        assert_eq!(Badge::from_action(Some(Action::Link)), Badge::Link);
+        // move, ask and off carry no mark
+        assert_eq!(Badge::from_action(Some(Action::Move)), Badge::None);
+        assert_eq!(Badge::from_action(Some(Action::Ask)), Badge::None);
+        assert_eq!(Badge::from_action(None), Badge::None);
     }
 
     #[test]

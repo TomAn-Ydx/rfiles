@@ -41,9 +41,15 @@ pub fn same_device(a: &Path, b: &Path) -> bool {
 }
 
 /// True when dropping `sources` into `dest_dir` makes no sense (onto itself or its own child).
+/// A drop next to itself is legal here: a copy makes "x (1)", a move is the caller's business.
 pub fn is_invalid_drop(sources: &[PathBuf], dest_dir: &Path) -> bool {
     sources.iter().any(|s| dest_dir == s || dest_dir.starts_with(s))
-        || sources.iter().all(|s| s.parent() == Some(dest_dir))
+}
+
+/// True when every source already stands in `dest_dir`: dropping there copies (the fileops
+/// layer names the copy "x (1)" and up) and moves would do nothing.
+pub fn same_folder(sources: &[PathBuf], dest_dir: &Path) -> bool {
+    !sources.is_empty() && sources.iter().all(|s| s.parent() == Some(dest_dir))
 }
 
 #[cfg(test)]
@@ -64,9 +70,12 @@ mod tests {
         assert_eq!(default_transfer(&src, &d.join("b"), true, false), Transfer::Copy);
         // a source that vanished meanwhile: copy (never a surprise move)
         assert_eq!(default_transfer(&[d.join("gone")], &d.join("b"), false, false), Transfer::Copy);
-        assert!(is_invalid_drop(&src, &d));
+        // next to itself is a legal drop: a copy lands there as "x (1)"
+        assert!(!is_invalid_drop(&src, &d));
+        assert!(same_folder(&src, &d));
         assert!(is_invalid_drop(&[d.clone()], &d.join("b")));
         assert!(!is_invalid_drop(&src, &d.join("b")));
+        assert!(!same_folder(&src, &d.join("b")));
         let _ = std::fs::remove_dir_all(&d);
     }
 }

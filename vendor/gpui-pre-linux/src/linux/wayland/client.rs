@@ -902,8 +902,7 @@ impl WaylandClientStatePtr {
             crate::dbg_log("mask push: the drop was already performed");
             return false;
         }
-        // Only the two expressible actions may drive the live mask (the settings resolve
-        // Ask and Off to the neutral pair — see `file_drag::wire_actions`).
+        // Only the two expressible actions may drive the live mask.
         debug_assert_eq!(
             actions.0 & !(DragActions::COPY | DragActions::MOVE),
             0,
@@ -3242,12 +3241,12 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
 
                     // What this window takes as a drop: copy and move. The desktop picks the
                     // drag's action from the source's mask and this offer. Our own source
-                    // never offers Ask (the settings resolve it to the neutral pair — see
-                    // `file_drag::wire_actions`), so the intersection stays non-empty; and
-                    // declaring Ask here would let an external source's Ask match, which
-                    // starts a post-drop negotiation this window does not implement (a hung
-                    // drop, a source waiting for `finish`). Preferring move keeps a plain
-                    // drag a move, the way a keyless drag behaves everywhere else.
+                    // offers the neutral Copy|Move pair for the whole drag, so the
+                    // intersection stays non-empty; and declaring Ask here would let an
+                    // external source's Ask match, which starts a post-drop negotiation this
+                    // window does not implement (a hung drop, a source waiting for `finish`).
+                    // Preferring move keeps a plain drag a move, the way a keyless drag
+                    // behaves everywhere else.
                     let supported = DndAction::Copy | DndAction::Move;
                     let preferred = DndAction::Move;
                     data_offer.set_actions(supported, preferred);

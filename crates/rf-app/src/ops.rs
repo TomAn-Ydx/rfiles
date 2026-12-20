@@ -710,6 +710,11 @@ impl FolderView {
             crate::dbg_log(&format!("drop_into mods ctrl={} shift={} alt={}", m.ctrl, m.shift, m.alt));
             crate::file_drag::action(&sources, &dest, m, s)
         };
+        // dropping next to itself: a copy (or a link, or the ask menu) makes something, a move
+        // would do nothing — so only that one is refused
+        if rf_linux::dnd::same_folder(&sources, &dest) && act == Some(crate::file_drag::Action::Move) {
+            return;
+        }
         // a link lands in this folder and is selected here, like "Create link" in the menu
         if act == Some(crate::file_drag::Action::Link) {
             self.make_links(vec![(dest, sources)], cx);

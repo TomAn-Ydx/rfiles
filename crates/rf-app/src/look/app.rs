@@ -94,6 +94,7 @@ fn handle(msg: Msg, cx: &mut App) {
 
 /// directlook.exe
 pub fn main() {
+    rf_linux::sandbox::adopt_live_xauthority();
     rf_linux::sandbox::adopt_host_dirs();
     crate::renamed::adopt_old_name();
     crate::install_panic_log();

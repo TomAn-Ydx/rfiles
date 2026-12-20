@@ -296,7 +296,8 @@ fn free_name(dst: &Path, is_dir: bool) -> PathBuf {
         Some(i) if i > 0 && !is_dir => (name[..i].to_string(), name[i..].to_string()),
         _ => (name.clone(), String::new()),
     };
-    (2..).map(|n| dir.join(format!("{stem} ({n}){ext}"))).find(|p| std::fs::symlink_metadata(p).is_err()).expect("a free name")
+    // the first copy next to the original is "x (1)", then "x (2)" and so on
+    (1..).map(|n| dir.join(format!("{stem} ({n}){ext}"))).find(|p| std::fs::symlink_metadata(p).is_err()).expect("a free name")
 }
 
 /// Copies `src` to the new path `dst`: files with their permissions and times, folders
@@ -516,13 +517,27 @@ mod tests {
         let d = base("unique");
         let a = new_folder(&d).unwrap();
         let b = new_folder(&d).unwrap();
+        // new items follow Windows: the second "New folder" is "New folder (2)"
         assert!(a.ends_with("New folder") && b.ends_with("New folder (2)"));
         let f = new_text_file(&d).unwrap();
         assert!(rename(&f, "x.txt").unwrap());
         assert!(rename(&a, "x.txt").is_err(), "taken name refused");
         assert!(rename(&d.join("x.txt"), "X.txt").unwrap(), "case-only rename");
+        // a copy next to itself is numbered from (1)
         assert!(transfer(Transfer::Copy, &[d.join("X.txt")], &d).unwrap());
-        assert!(d.join("X (2).txt").exists());
+        assert!(d.join("X (1).txt").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn second_copy_in_the_same_folder_is_numbered_two() {
+        let d = base("second");
+        let f = new_text_file(&d).unwrap();
+        rename(&f, "x.txt").unwrap();
+        assert!(transfer(Transfer::Copy, &[d.join("x.txt")], &d).unwrap());
+        assert!(d.join("x (1).txt").exists(), "first copy is (1)");
+        assert!(transfer(Transfer::Copy, &[d.join("x.txt")], &d).unwrap());
+        assert!(d.join("x (2).txt").exists(), "second copy of the same file is (2)");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -550,9 +565,9 @@ mod tests {
         std::fs::create_dir_all(d.join("b")).unwrap();
         std::fs::write(d.join("a/aynı.txt"), b"yeni").unwrap();
         std::fs::write(d.join("b/aynı.txt"), b"eski").unwrap();
-        // keep both (no ask): the old one stays, the moved one gets "(2)"
+        // keep both (no ask): the old one stays, the moved one gets "(1)"
         assert!(transfer(Transfer::Move, &[d.join("a/aynı.txt")], &d.join("b")).unwrap());
-        assert_eq!(std::fs::read(d.join("b/aynı (2).txt")).unwrap(), b"yeni");
+        assert_eq!(std::fs::read(d.join("b/aynı (1).txt")).unwrap(), b"yeni");
         assert!(!d.join("a/aynı.txt").exists());
         // replace
         std::fs::write(d.join("a/aynı.txt"), b"daha yeni").unwrap();

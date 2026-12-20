@@ -5976,5 +5976,100 @@
   "id": "bf0ead4f",
   "en": "Each launch opens its own window instead of joining the running one",
   "new": true
+ },
+ {
+  "id": "320260b3",
+  "en": "Basket",
+  "new": true
+ },
+ {
+  "id": "ced77be5",
+  "en": "Drag buttons here to take them off the bar",
+  "new": true
+ },
+ {
+  "id": "0db9f7dc",
+  "en": "Reset to default",
+  "new": true
+ },
+ {
+  "id": "38d8725c",
+  "en": "Separator",
+  "new": true
+ },
+ {
+  "id": "1beecd4f",
+  "en": "Command bar",
+  "new": true
+ },
+ {
+  "id": "997eee5c",
+  "en": "Drag buttons between the bar and the basket",
+  "new": true
+ },
+ {
+  "id": "4bde0b11",
+  "en": "Toolbars",
+  "new": true
+ },
+ {
+  "id": "92773890",
+  "en": "Left",
+  "new": true
+ },
+ {
+  "id": "1e9e9f85",
+  "en": "Right",
+  "new": true
+ },
+ {
+  "id": "a49e4e11",
+  "en": "Command Palette",
+  "new": true
+ },
+ {
+  "id": "5edb3ef5",
+  "en": "Spacer",
+  "new": true
+ },
+ {
+  "id": "1795ab41",
+  "en": "Drag buttons between the bar and the palette",
+  "new": true
+ },
+ {
+  "id": "44695b62",
+  "en": "Status Bar",
+  "new": true
+ },
+ {
+  "id": "6246a5b9",
+  "en": "Only right-aligned buttons",
+  "new": true
+ },
+ {
+  "id": "e97ed987",
+  "en": "Open terminal",
+  "new": true
+ },
+ {
+  "id": "4d5312e8",
+  "en": "Pattern help",
+  "new": true
+ },
+ {
+  "id": "b96435af",
+  "en": "Command Bar",
+  "new": true
+ },
+ {
+  "id": "fa4855bf",
+  "en": "Desktop icons in Overview",
+  "new": true
+ },
+ {
+  "id": "267abcaa",
+  "en": "The Overview's pins and the recent files carry the desktop's pictures, like the file list's.",
+  "new": true
  }
 ]

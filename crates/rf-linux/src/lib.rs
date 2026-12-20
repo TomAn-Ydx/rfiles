@@ -27,6 +27,7 @@ pub mod default_fm;
 pub mod dialogs;
 pub mod diskusage;
 pub mod dnd;
+pub mod dnd_mods;
 pub mod drives;
 pub mod format;
 pub mod encoding;

@@ -17,9 +17,10 @@ pub struct FolderLayout {
     pub dirs_first: bool,
     #[serde(default)]
     pub files_first: bool,
-    /// "Size" slider: Details row height / grid tile size (indices).
+    /// "Size" slider: Details row height (index into ROW_SIZES).
     #[serde(default = "default_row")]
     pub row_size: u8,
+    /// "Size" slider for the grid styles (Tiles/Cards/List) and Columns width.
     #[serde(default = "default_grid")]
     pub grid_size: u8,
     /// 0 none, 1 name, 2 type, 3 modified, 4 size

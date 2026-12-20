@@ -51,7 +51,7 @@ pub fn sync_tray(on: bool) {
     crate::look::ipc::send(crate::look::ipc::Msg::Reload, false);
 }
 
-/// Routes tray clicks to the app (call once at startup).
+/// Routes tray clicks and the other instances' drag keys to the app (call once at startup).
 pub fn init(cx: &mut App) {
     let (tx, mut rx) = futures::channel::mpsc::unbounded::<rf_linux::tray::TrayEvent>();
     rf_linux::tray::set_handler(move |e| {
@@ -61,6 +61,19 @@ pub fn init(cx: &mut App) {
         use futures::StreamExt;
         while let Some(e) = rx.next().await {
             cx.update(|cx| on_tray(e, cx));
+        }
+    })
+    .detach();
+    // The compositor gives a native drag's keys to the window under the pointer: the other
+    // instances relay theirs, so our ghost's link badge answers over their windows too.
+    let (keys_tx, mut keys_rx) = futures::channel::mpsc::unbounded::<u8>();
+    rf_linux::dnd_mods::listen(move |bits| {
+        let _ = keys_tx.unbounded_send(bits);
+    });
+    cx.spawn(async move |cx| {
+        use futures::StreamExt;
+        while let Some(bits) = keys_rx.next().await {
+            cx.update(|cx| crate::file_drag::note_remote_modifiers(bits, cx));
         }
     })
     .detach();
