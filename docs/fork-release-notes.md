@@ -1,0 +1,102 @@
+# rfiles — tomans fork: release notes
+
+Updates on top of upstream **v0.14.3** (merge base `18b54b3`, 2026-12-07),
+branch `tomans-updates`. Compiled 2026-12-21.
+
+Upstream has since shipped **v0.14.4**, **v0.15.0** and **v0.16.0**; merging
+those into this branch is the next planned step. Everything below describes
+the state of `tomans-updates` including work finished but not yet committed.
+
+## Drag and drop
+
+- **Drag-and-drop rules with their own settings page** — what a drag does with
+  each modifier: copy, move, link, ask, or off.
+- **Action badges on the drag ghost**: a `+` for copy, a link mark for link,
+  no badge for move or ask. The badge sits below the pointer; the ghost canvas
+  carries 20 px of slack so it is never clipped.
+- **The ghost shows the dragged item's own icon and name**, in the folder
+  view's look — one ghost for the whole selection, held steady (it no longer
+  slides left when its icon swaps).
+- **Drag cursor fixes**: the desktop's cursor follows the drag-and-drop
+  settings and answers the modifier keys while the drag runs; on KWin the
+  platform's default cursor is kept. Keys held when a drag leaves the window
+  survive the trip outside and back; synthetic drag moves no longer hand the
+  drag to the platform twice.
+- A Ctrl drag holds the list still; right-button drag behaves like the left.
+- **Same-folder drops**: dragging a copy into the folder it already lives in
+  is allowed in copy mode, and copies are numbered `(1)`, `(2)`, … Moving into
+  the same folder is still refused.
+- A second launch of rfiles can open its own window instead of focusing the
+  first (setting).
+
+## Toolbar, layout and Settings → Toolbars
+
+- **Settings → Toolbars**: a drag-and-drop editor for the command bar, the
+  status bar and a shared button palette. A button lives in exactly one of the
+  three and can be dragged between them, keeping its action; separators and a
+  spacer can be placed anywhere on the bars; each bar has an on/off switch;
+  each has a "Reset to default".
+- The command bar and the status bar **render the configured items with their
+  real actions**; overflow wraps to a second row instead of scrolling
+  horizontally.
+- **Internal terminal pane** toggled by a toolbar button that stays pressed
+  while the pane is open; pressing it again closes the pane.
+- The **Layout button** got an icon and a tooltip; the Layout flyout stays
+  right-aligned when the window is resized; its **Size slider** is draggable
+  in all layouts. Toolbar dropdowns and the Appearance flyout stay pressed
+  while their menu is open.
+- The expandable-folders toggle lives in the command bar.
+- The breadcrumb collapses only when the bar really runs out of room.
+
+## Status bar
+
+- With nothing selected, the **hovered file's or folder's name and size** show
+  in the status bar; with a selection, the selection's summary.
+- The single selected file's name and size; `Calculating…` while a copy or
+  move scans the batch; an `Opening …` chip while an app launch is in flight,
+  with the theme's busy cursor, like Dolphin.
+
+## Settings
+
+- **Toolbars** page (above).
+- **General → Date format**: the pattern help is a standard collapsible card
+  with the preset chips inside it; Settings search finds it while the card is
+  closed, like every other expander.
+- **Appearance → Desktop icons** is now a collapsible card with two
+  sub-options — the side panel and **Overview**. With "Desktop icons in
+  Overview" on, the Overview's Home card, pinned folders, drives, network
+  shares and recent files carry the desktop's own pictures (the same pipeline
+  the file list uses, with its caching); rfiles' glyphs stand in while an icon
+  loads or when the setting is off.
+- **Ellipsis position** (middle/end) for long names.
+- **Scrollbars**: the sidebar and the Overview page get scrollbars when their
+  contents outgrow the window; Settings pages scroll horizontally below 500 px
+  content width with the vertical scrollbar always reachable, DPI-aware.
+
+## File list, columns and Trash
+
+- **Columns** resize from their right edge, like a table; the Name column's
+  width is saved; grid sizes got four stops (the smallest dropped); stray 1 px
+  lines around grid icons removed.
+- **Trash**: the page gets column headers, a scrollbar and the desktop's
+  icons; the desktop's Trash link (`trash:/`) opens it here; symlinks are
+  followed to the file system the item really lives on; `Format…` appears only
+  for drives that really are external.
+- One column header for the folder and the Trash.
+
+## Apps, startup and stability
+
+- Apps launch through **KIO's `kioclient`** when the system has one; a stale
+  X11 cookie is refreshed from the live session; an **error box** shows when
+  an opened app fails to start or dies at once; fixed the crash on every
+  finished app launch (no cursor nudge outside paint).
+- **Window resize**: the window freezes during a drag-resize, the folder panes
+  blank while it runs, refresh is capped at 10 steps per second, and the GPU
+  targets are no longer reallocated per resize step.
+- **Startup**: the two known-harmless stderr warnings are silenced.
+
+## Internationalisation and tests
+
+- The Turkish locale is updated with every new string; all new user-facing
+  strings are registered for translation.
+- 139 rf-app tests and 200 rf-linux tests pass on this branch.
