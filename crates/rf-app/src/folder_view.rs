@@ -804,6 +804,14 @@ impl Focusable for FolderView {
     }
 }
 
+/// Whether F5 can list the place again through the soft swap (`swap_in`) and keep the selection, the
+/// cursor and the scroll place. Only a plain folder: search results, tags, Home, the trash and the other
+/// pages have their own reading, and inside an archive a failed listing has an error to show that the
+/// soft swap would swallow. A listing already under way and a place showing an error take the hard load.
+fn refresh_keeps_place(location: &Location, loading: bool, has_error: bool) -> bool {
+    !loading && !has_error && matches!(location, Location::Path(p) if crate::archive_view::split(p).is_none())
+}
+
 impl FolderView {
     pub fn new(location: Location, places: Entity<Places>, images: Entity<ImageCache>, cx: &mut Context<Self>) -> Self {
         cx.observe(&places, |_, _, cx| cx.notify()).detach();
@@ -1624,7 +1632,22 @@ impl FolderView {
         }
         // folders whose size was asked for are measured again, not forgotten
         let measured: Vec<PathBuf> = self.folder_sizes.keys().cloned().collect();
-        self.load(cx);
+        // F5 in a plain folder lists it again through the soft swap the watcher uses, so the selection,
+        // the cursor and the scroll place stay where they were (the hard load clears all three and
+        // sends the list back to the top)
+        if refresh_keeps_place(self.location(), self.loading, self.error.is_some()) {
+            // sizes are measured afresh, as the hard load does: the remembered ones go and the folders
+            // whose size was asked for are asked again below
+            self.folder_sizes.clear();
+            self.size_queue.clear();
+            for (b, _) in self.size_batches.drain(..) {
+                b.cancel();
+            }
+            self.refresh_git(cx);
+            self.load_inner(true, cx);
+        } else {
+            self.load(cx);
+        }
         for p in measured {
             self.folder_size(p, cx);
         }
@@ -7028,5 +7051,26 @@ mod a11y_description_tests {
         let d = join_description(&[Some("Folder".into()), None, Some("1/2/2026".into())]);
         assert_eq!(d, "Folder, 1/2/2026");
         assert_eq!(join_description(&[None, Some(String::new())]), "");
+    }
+}
+
+#[cfg(test)]
+mod refresh_keeps_place_tests {
+    // (no `use super::*`: it brings gpui's own `test` attribute in)
+    use super::refresh_keeps_place;
+    use rf_core::Location;
+    use std::path::PathBuf;
+
+    /// F5 in a plain folder keeps the selection, the cursor and the scroll place. The other pages, a
+    /// listing under way and a place showing an error keep the hard load.
+    #[test]
+    fn only_a_plain_folder_keeps_its_place_on_refresh() {
+        let folder = Location::Path(PathBuf::from("/home/u/Documents"));
+        assert!(refresh_keeps_place(&folder, false, false));
+        assert!(!refresh_keeps_place(&folder, true, false));
+        assert!(!refresh_keeps_place(&folder, false, true));
+        assert!(!refresh_keeps_place(&Location::Home, false, false));
+        assert!(!refresh_keeps_place(&Location::RecycleBin, false, false));
+        assert!(!refresh_keeps_place(&Location::Search { root: PathBuf::from("/home/u"), query: "x".into() }, false, false));
     }
 }
