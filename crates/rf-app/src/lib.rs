@@ -10,6 +10,9 @@ mod new_folders;
 mod bulk_rename;
 mod command_palette;
 mod conflict_dialog;
+mod convert_audio;
+mod convert_documents;
+mod convert_table;
 mod ctx_menu;
 mod cut_marks;
 mod file_drag;
@@ -181,6 +184,15 @@ pub(crate) fn start_mark(step: &str) {
 }
 
 pub fn main() {
+    // the converter's helper processes (one audio or table file each, see convert_audio and convert_table): no window, no
+    // settings, nothing of the file manager's start-up
+    let args: Vec<String> = std::env::args().collect();
+    if convert_audio::is_arg(args.get(1).map(String::as_str)) {
+        std::process::exit(convert_audio::run(&args[2..]));
+    }
+    if convert_table::is_arg(args.get(1).map(String::as_str)) {
+        std::process::exit(convert_table::run(&args[2..]));
+    }
     // Flatpak: the host's XDG folders (trash, settings, apps), before any thread starts
     rf_linux::sandbox::adopt_host_dirs();
     // rfiles was rustyfiles before: old variables and folders

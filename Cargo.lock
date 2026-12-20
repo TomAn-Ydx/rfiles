@@ -6905,6 +6905,7 @@ dependencies = [
  "parking_lot",
  "raw-window-handle",
  "rf-archive",
+ "rf-convert",
  "rf-core",
  "rf-linux",
  "rf-player",
