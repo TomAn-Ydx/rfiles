@@ -1195,6 +1195,14 @@ impl FolderView {
     }
 
     pub fn back(&mut self, cx: &mut Context<Self>) {
+        // in Disk usage Back goes up the folder the map shows first
+        if let (Location::DiskUsage(_), Some(dv)) = (self.location(), self.disk_usage.clone())
+            && dv.read(cx).can_back()
+        {
+            dv.update(cx, |d, cx| d.back(cx));
+            cx.notify();
+            return;
+        }
         let from = self.location().clone();
         if self.history.back().is_some() {
             self.select_came_from(&from, cx);
@@ -1203,10 +1211,33 @@ impl FolderView {
     }
 
     pub fn forward(&mut self, cx: &mut Context<Self>) {
+        if let (Location::DiskUsage(_), Some(dv)) = (self.location(), self.disk_usage.clone())
+            && dv.read(cx).can_forward()
+        {
+            dv.update(cx, |d, cx| d.forward(cx));
+            cx.notify();
+            return;
+        }
         let from = self.location().clone();
         if self.history.forward().is_some() {
             self.select_came_from(&from, cx);
             self.load(cx);
+        }
+    }
+
+    /// Whether Back / Forward have somewhere to go: the tab's history, or in Disk usage the folders of its map.
+    pub(crate) fn can_back(&self, cx: &App) -> bool {
+        self.history.can_back() || self.disk_usage_shown(cx).is_some_and(|d| d.can_back())
+    }
+
+    pub(crate) fn can_forward(&self, cx: &App) -> bool {
+        self.history.can_forward() || self.disk_usage_shown(cx).is_some_and(|d| d.can_forward())
+    }
+
+    fn disk_usage_shown<'a>(&'a self, cx: &'a App) -> Option<&'a crate::disk_usage::DiskUsageView> {
+        match (self.location(), &self.disk_usage) {
+            (Location::DiskUsage(_), Some(dv)) => Some(dv.read(cx)),
+            _ => None,
         }
     }
 

@@ -3041,8 +3041,8 @@ impl Workspace {
     fn render_toolbar(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let popups_open = self.popups_open(cx);
         let tab = self.active_tab().read(cx);
-        let can_back = tab.history.can_back();
-        let can_fwd = tab.history.can_forward();
+        let can_back = tab.can_back(cx);
+        let can_fwd = tab.can_forward(cx);
         let loc = tab.location().clone();
         let can_up = loc.parent().is_some();
         // The Omnibar shows the search box only while it is being typed in; afterwards the path
@@ -4895,7 +4895,7 @@ impl Render for Workspace {
                     // `pane_nav_buttons` the strip also has this pane's own Back and Up (drawn then even with the paths off).
                     let path_strip = (show_paths || pane_buttons).then(|| {
                         let v = view.read(cx);
-                        let (can_back, can_up) = (v.history.can_back(), v.location().parent().is_some());
+                        let (can_back, can_up) = (v.can_back(cx), v.location().parent().is_some());
                         let steps = pane_path_steps(v.location().path().filter(|_| show_paths));
                         let title = (show_paths && steps.is_empty()).then(|| v.title(cx));
                         let last = steps.len().saturating_sub(1);
