@@ -92,6 +92,17 @@ pub mod wide;
 pub mod xdg_apps;
 pub mod xdg_icons;
 pub mod xdg_thumbs;
+
+/// A file time in Unix milliseconds. A time before 1970 is negative, a real date; 0 stands for no time.
+pub(crate) fn time_ms(t: std::io::Result<std::time::SystemTime>) -> i64 {
+    match t {
+        Ok(t) => match t.duration_since(std::time::UNIX_EPOCH) {
+            Ok(d) => d.as_millis() as i64,
+            Err(before) => -(before.duration().as_millis() as i64),
+        },
+        Err(_) => 0,
+    }
+}
 pub use drives::{Drive, DriveKind, list_drives};
 pub use known::{KnownFolder, known_folders};
 pub use listing::{ListError, list_dir, stat_entry};
@@ -121,5 +132,22 @@ mod tests {
         assert!(a > 0 && a < 3_600_000, "{a} ms");
         std::thread::sleep(std::time::Duration::from_millis(50));
         assert!(super::process_age_ms() >= a + 40);
+    }
+
+    #[test]
+    fn a_time_before_1970_is_a_negative_date() {
+        use std::time::{Duration, UNIX_EPOCH};
+        let dir = std::env::temp_dir().join(format!("rf-linux-1965-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("old.txt");
+        std::fs::write(&f, b"x").unwrap();
+        // 1965-06-15 12:00 UTC
+        let t = UNIX_EPOCH - Duration::from_secs(143_467_200);
+        std::fs::File::options().write(true).open(&f).unwrap().set_modified(t).unwrap();
+        assert_eq!(super::time_ms(std::fs::metadata(&f).and_then(|m| m.modified())), -143_467_200_000);
+        assert_eq!(super::time_ms(Ok(UNIX_EPOCH + Duration::from_millis(1500))), 1500);
+        assert_eq!(super::time_ms(Err(std::io::Error::other("no time"))), 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

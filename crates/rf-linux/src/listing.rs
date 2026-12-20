@@ -92,9 +92,7 @@ pub fn list_dir(
 }
 
 fn ms(t: std::io::Result<std::time::SystemTime>) -> i64 {
-    t.ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_millis() as i64)
+    crate::time_ms(t)
 }
 
 /// One entry. A symlink shows as what it points to (a broken one as a file) and carries
