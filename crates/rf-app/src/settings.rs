@@ -529,6 +529,8 @@ pub struct Settings {
     /// Files dragged over a folder and held there for a moment open that folder (a list row, a sidebar place, a folder of the
     /// address bar), as in Finder, so the drop can go deeper (`spring_load`).
     pub spring_folders: bool,
+    /// The conversion dialogs' remembered rows, by family and format ("picture:JPEG"): see `convert_defaults`.
+    pub convert_defaults: std::collections::BTreeMap<String, Vec<usize>>,
     pub double_click_up: bool,
     /// A ".." row first in the file list, the folder above, as in Total Commander: a double click
     /// or Enter on it goes up. It is no item (nothing selects, counts, drags or deletes it). Off.
@@ -675,6 +677,7 @@ impl Default for Settings {
             tab_focus_cycle: false,
             tc_confirm_ops: false,
             spring_folders: false,
+            convert_defaults: Default::default(),
             double_click_up: true,
             parent_row: false,
             select_previous_on_up: true,

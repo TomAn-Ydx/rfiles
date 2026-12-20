@@ -13,6 +13,7 @@ mod conflict_dialog;
 mod convert_audio;
 mod convert_documents;
 mod convert_cli;
+mod convert_defaults;
 mod convert_table;
 mod ctx_menu;
 mod cut_marks;
