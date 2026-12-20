@@ -497,6 +497,16 @@ pub fn dimensions(path: &Path) -> Option<(u32, u32)> {
 }
 /// Resmi tam çözünürlükte (en uzun kenar en çok `max_side`) çözer; sırayla dener.
 pub fn decode_full(path: &Path, max_side: u32) -> anyhow::Result<Decoded> {
+    decode_impl(path, max_side, false)
+}
+
+/// The picture itself, for the converter: as [`decode_full`], but never a stand-in for it. A HEIC or RAW file with no decoder
+/// installed, or a file no decoder takes, is an error rather than the desktop's thumbnail or a RAW file's small embedded preview.
+pub fn decode_whole(path: &Path, max_side: u32) -> anyhow::Result<Decoded> {
+    decode_impl(path, max_side, true)
+}
+
+fn decode_impl(path: &Path, max_side: u32, whole: bool) -> anyhow::Result<Decoded> {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -521,6 +531,7 @@ pub fn decode_full(path: &Path, max_side: u32) -> anyhow::Result<Decoded> {
     if HEIF_EXTENSIONS.contains(&ext.as_str()) {
         match heif_tools(path, &ext, &bytes, max_side) {
             Ok(d) => return Ok(d),
+            Err(e) if whole => return Err(e),
             Err(e) if e.is::<MissingDecoder>() => {
                 // a real thumbnail (at most 1024 px) beats the hint; the file-type icon doesn't
                 return crate::xdg_thumbs::thumbnail(path, max_side.min(1024))
@@ -529,6 +540,10 @@ pub fn decode_full(path: &Path, max_side: u32) -> anyhow::Result<Decoded> {
             }
             Err(e) => log::debug!("heif {}: {e:#}", path.display()),
         }
+    }
+    if raw && whole {
+        // developed whole (dcraw_emu / dcraw), never the preview inside
+        return raw_developed(path, &bytes, max_side);
     }
     if raw {
         match raw_photo(path, &bytes, max_side) {
@@ -544,6 +559,9 @@ pub fn decode_full(path: &Path, max_side: u32) -> anyhow::Result<Decoded> {
         if let Ok(d) = psd(&bytes, max_side) {
             return Ok(d);
         }
+    }
+    if whole {
+        anyhow::bail!("{} could not be read as a picture", path.display());
     }
     let t = crate::thumbs::get_image(path, max_side.min(1024), crate::thumbs::Kind::Thumbnail)?;
     let (width, height) = (t.width, t.height);

@@ -15,6 +15,8 @@ use crate::tool::{NotInstalled, path_arg, run};
 
 /// Widest page we render (physical pixels); wider requests are capped.
 pub const MAX_WIDTH: u32 = 4096;
+/// Widest page drawn for a picture made from it (the converter's "PDF pages to pictures").
+pub const MAX_EXPORT_WIDTH: u32 = 16_384;
 
 /// How long `pdfinfo` may take to read the document.
 const INFO_TIMEOUT: Duration = Duration::from_secs(10);
@@ -212,12 +214,17 @@ impl Pdf {
 
     /// Renders page `index` (0-based) `width` pixels wide, on white.
     pub fn render(&self, index: u32, width: u32) -> anyhow::Result<Bgra> {
+        self.render_up_to(index, width, MAX_WIDTH)
+    }
+
+    /// [`render`](Self::render) with another widest width: pictures made from the pages ([`MAX_EXPORT_WIDTH`]).
+    pub fn render_up_to(&self, index: u32, width: u32, max_width: u32) -> anyhow::Result<Bgra> {
         let (pw, ph) = self.page_size(index)?;
-        let width = width.clamp(16, MAX_WIDTH);
+        let width = width.clamp(16, max_width.max(16));
         // `-scale-to-x/-y` apply to the page before its rotation; `-scale-to` (the longer side)
         // is right either way
         let height = ((width as f32) * ph / pw.max(1.0)).round().max(1.0) as u32;
-        let longer = width.max(height).min(MAX_WIDTH * 4);
+        let longer = width.max(height).min(max_width.max(16) * 4);
         let page = (index + 1).to_string();
         let mut cmd = crate::sandbox::tool("pdftoppm", &[]);
         cmd.args(["-f", &page, "-l", &page, "-singlefile", "-scale-to"])

@@ -6378,5 +6378,121 @@
  {
   "id": "46faa9d3",
   "en": "Total duration"
+ },
+ {
+  "id": "7da533b6",
+  "en": "{name} + {n} more"
+ },
+ {
+  "id": "c37f1796",
+  "en": "{n} picture(s) could not be read and are not in the PDF. The first: {name}: {why}"
+ },
+ {
+  "id": "30187812",
+  "en": "Convert to {format}"
+ },
+ {
+  "id": "ef233294",
+  "en": "Selected"
+ },
+ {
+  "id": "cb7fbec6",
+  "en": "Quality"
+ },
+ {
+  "id": "c415b3f8",
+  "en": "Shift+click: options"
+ },
+ {
+  "id": "2afbe46e",
+  "en": "Quality (WebP: 100 is lossless)"
+ },
+ {
+  "id": "9aca7274",
+  "en": "Longest side"
+ },
+ {
+  "id": "90c3da37",
+  "en": "Original size"
+ },
+ {
+  "id": "8afed8b5",
+  "en": "Metadata (EXIF)"
+ },
+ {
+  "id": "58bd0907",
+  "en": "Keep, without location"
+ },
+ {
+  "id": "e0b1775b",
+  "en": "Keep all"
+ },
+ {
+  "id": "f03e266f",
+  "en": "Frames"
+ },
+ {
+  "id": "ef44228e",
+  "en": "All frames"
+ },
+ {
+  "id": "524adeda",
+  "en": "First frame only"
+ },
+ {
+  "id": "e765b976",
+  "en": "PDF (one file)"
+ },
+ {
+  "id": "5b5bd526",
+  "en": "PDF (a file each)"
+ },
+ {
+  "id": "e5e4b5af",
+  "en": "{format} (a file for each page)"
+ },
+ {
+  "id": "38d8725c",
+  "en": "Separator"
+ },
+ {
+  "id": "63ed7997",
+  "en": "Comma (,)"
+ },
+ {
+  "id": "c2c9959a",
+  "en": "Semicolon (;)"
+ },
+ {
+  "id": "ea93d75a",
+  "en": "Indented"
+ },
+ {
+  "id": "0163ceef",
+  "en": "One line"
+ },
+ {
+  "id": "d0ed92d7",
+  "en": "Same as the source"
+ },
+ {
+  "id": "478b4312",
+  "en": "Bitrate"
+ },
+ {
+  "id": "f94ffe6d",
+  "en": "Stereo"
+ },
+ {
+  "id": "5966858a",
+  "en": "Mono"
+ },
+ {
+  "id": "af0a6e0f",
+  "en": "Tags (title, artist, cover)"
+ },
+ {
+  "id": "555cbe68",
+  "en": "Keep"
  }
 ]

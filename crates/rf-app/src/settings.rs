@@ -198,6 +198,8 @@ pub struct MenuPrefs {
     pub copy_path: bool,
     pub pin: bool,
     pub compress: bool,
+    /// "Convert": pictures, documents, tables and audio into another format, next to the originals (the converter).
+    pub convert: bool,
     pub tags: bool,
     pub shelf: bool,
     pub terminal: bool,
@@ -216,6 +218,7 @@ impl Default for MenuPrefs {
             copy_path: true,
             pin: true,
             compress: true,
+            convert: true,
             tags: true,
             shelf: true,
             terminal: true,

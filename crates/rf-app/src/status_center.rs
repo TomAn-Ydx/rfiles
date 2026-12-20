@@ -716,6 +716,98 @@ pub fn convert_archives(cx: &mut App, sources: Vec<std::path::PathBuf>, format: 
     });
 }
 
+/// The files of `outcomes` that failed, named, with why (and logged).
+fn failures(outcomes: &[rf_linux::convert::Outcome], to: &str) -> Vec<(String, String)> {
+    outcomes
+        .iter()
+        .filter_map(|o| {
+            let e = o.result.as_ref().err()?;
+            log::warn!("convert to {to}: {}: {e:#}", o.source.display());
+            Some((rf_core::history::display_name(&o.source), format!("{e:#}")))
+        })
+        .collect()
+}
+
+/// Pictures written in another format next to their originals (the converter). Nothing is replaced: a name that is taken gets a
+/// number. The files run a few at a time; one that cannot be read is named when the work ends, and the others are still made.
+pub fn convert_pictures(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_convert::PictureFormat, options: rf_convert::PictureOptions) {
+    let title = format!("{} {} → {}", t!("Converting:"), crate::convert_documents::named(&sources), format.label());
+    start(cx, title, move |t| {
+        let progress = |done: u32, total: u32, name: &str| (t.on_progress)(total, done, Some(name.to_string()));
+        let outcomes = rf_linux::convert::pictures(&sources, format, &options, &t.cancel, &progress);
+        match crate::convert_documents::failed_message(&failures(&outcomes, format.label())) {
+            Some(m) => anyhow::bail!("{m}"),
+            // (stopped before every file was begun: cancelled, not done)
+            None => Ok(outcomes.len() == sources.len()),
+        }
+    });
+}
+
+/// Text files (plain text, Markdown, HTML) into one another, each beside itself.
+pub fn convert_texts(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_convert::TextFormat) {
+    let title = format!("{} {} → {}", t!("Converting:"), crate::convert_documents::named(&sources), format.label());
+    start(cx, title, move |t| {
+        let mut failed: Vec<(String, String)> = Vec::new();
+        let n = sources.len() as u32;
+        for (i, source) in sources.iter().enumerate() {
+            if t.cancel.load(Ordering::Relaxed) {
+                return Ok(false);
+            }
+            (t.on_progress)(n, i as u32, Some(rf_core::history::display_name(source)));
+            if let Err(e) = rf_convert::convert_text_file(source, format) {
+                log::warn!("convert to {}: {}: {e:#}", format.label(), source.display());
+                failed.push((rf_core::history::display_name(source), format!("{e:#}")));
+            }
+        }
+        match crate::convert_documents::failed_message(&failed) {
+            Some(m) => anyhow::bail!("{m}"),
+            None => Ok(true),
+        }
+    });
+}
+
+/// Audio files written in another audio format next to the originals: one after another, each in a helper process of its own
+/// (`convert_audio`), the bar moving with the time of the file in work. A cancel ends the helper and removes the half-written file.
+pub fn convert_audio(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_convert::AudioFormat, options: rf_convert::AudioOptions) {
+    let title = format!("{} {} → {}", t!("Converting:"), crate::convert_documents::named(&sources), format.label());
+    start(cx, title, move |t| {
+        let mut progress = |overall: f32, name: &str| (t.on_progress)(1000, (overall.clamp(0.0, 1.0) * 1000.0) as u32, Some(name.to_string()));
+        let outcomes = crate::convert_audio::convert_files(&sources, format, &options, &t.cancel, &mut progress);
+        match crate::convert_documents::failed_message(&failures(&outcomes, format.label())) {
+            Some(m) => anyhow::bail!("{m}"),
+            // (stopped before every file was done: cancelled, not finished)
+            None => Ok(outcomes.len() == sources.len()),
+        }
+    });
+}
+
+/// Tables (CSV, XLSX, ODS, JSON…) into one another, each beside itself, each in a helper process (`convert_table`).
+pub fn convert_tables(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_convert::TableFormat, options: rf_convert::TableOptions) {
+    let title = format!("{} {} → {}", t!("Converting:"), crate::convert_documents::named(&sources), format.label());
+    start(cx, title, move |t| {
+        let mut failed: Vec<(String, String)> = Vec::new();
+        let n = sources.len() as u32;
+        for (i, source) in sources.iter().enumerate() {
+            if t.cancel.load(Ordering::Relaxed) {
+                return Ok(false);
+            }
+            (t.on_progress)(n, i as u32, Some(rf_core::history::display_name(source)));
+            match crate::convert_table::convert_file(source, format, &options, &t.cancel) {
+                Ok(Some(_)) => {}
+                Ok(None) => return Ok(false),
+                Err(e) => {
+                    log::warn!("convert to {}: {}: {e:#}", format.label(), source.display());
+                    failed.push((rf_core::history::display_name(source), format!("{e:#}")));
+                }
+            }
+        }
+        match crate::convert_documents::failed_message(&failed) {
+            Some(m) => anyhow::bail!("{m}"),
+            None => Ok(true),
+        }
+    });
+}
+
 pub fn delete(cx: &mut App, paths: Vec<std::path::PathBuf>, permanent: bool) {
     delete_ex(cx, paths, permanent, true)
 }

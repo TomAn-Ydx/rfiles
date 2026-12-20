@@ -805,12 +805,13 @@ fn general(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<
         None,
         move || {
             type Set = fn(&mut Settings, bool);
-            let rows: [(&str, bool, Set); 9] = [
+            let rows: [(&str, bool, Set); 10] = [
                 (t!("Open in new tab"), m.open_in_new_tab, |s, v| s.menu.open_in_new_tab = v),
                 (t!("Open in new window"), m.open_in_new_window, |s, v| s.menu.open_in_new_window = v),
                 (t!("Copy item path"), m.copy_path, |s, v| s.menu.copy_path = v),
                 (t!("Pin to sidebar"), m.pin, |s, v| s.menu.pin = v),
                 (t!("Compress / Extract"), m.compress, |s, v| s.menu.compress = v),
+                (t!("Convert"), m.convert, |s, v| s.menu.convert = v),
                 (t!("Tags"), m.tags, |s, v| s.menu.tags = v),
                 (t!("Add to shelf"), m.shelf, |s, v| s.menu.shelf = v),
                 (t!("Open in terminal"), m.terminal, |s, v| s.menu.terminal = v),
