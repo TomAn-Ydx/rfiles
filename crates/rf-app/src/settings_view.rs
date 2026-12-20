@@ -597,8 +597,10 @@ fn date_pattern_card(p: &Palette, s: &Settings, window: &mut Window, cx: &mut Ap
 /// What the date pattern accepts, and a few to pick from.
 fn date_help(p: &Palette) -> AnyElement {
     const PRESETS: [&str; 4] = ["dd/mm/yyyy hh:mm", "dd-mm-yyyy hh:mm", "yyyy-mm-dd hh:mm", "dd.mm.yyyy hh:mm"];
-    let chips = PRESETS.iter().enumerate().map(|(i, pat)| {
-        let pat = *pat;
+    // first, the format of the user's locale (LC_TIME), when it has one a pattern can say and it isn't a preset already
+    let system = rf_linux::locale_time::date_pattern().filter(|s| !PRESETS.contains(s));
+    let presets = system.into_iter().map(|s| (s, true)).chain(PRESETS.iter().map(|p| (*p, false)));
+    let chips = presets.enumerate().map(|(i, (pat, system))| {
         div()
             .id(("date-preset", i))
             .px_2()
@@ -610,7 +612,7 @@ fn date_help(p: &Palette) -> AnyElement {
             .font_family(crate::sys::mono_font())
             .cursor_pointer()
             .hover(|d| d.bg(p.hover))
-            .child(pat)
+            .child(if system { SharedString::from(format!("{pat}  ({})", t!("system"))) } else { SharedString::from(pat) })
             .on_click(move |_, window, cx| {
                 if let Some((inp, _)) = ui(cx).date_input.clone() {
                     inp.update(cx, |s, cx| s.set_value(pat.to_string(), window, cx));
