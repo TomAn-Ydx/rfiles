@@ -32,6 +32,9 @@ fn commands() -> Vec<Cmd> {
         cmd!("Duplicate tab", "Ctrl+Shift+K", L::Copy, DuplicateTab),
         cmd!("Close other tabs", "", L::X, CloseOtherTabs),
         cmd!("Close all tabs", "", L::X, CloseAllTabs),
+        // (no key of their own: in the list so that Settings › Keyboard shortcuts can give them one)
+        cmd!("Close tabs to the right", "", L::X, CloseTabsToRight),
+        cmd!("Close tabs to the left", "", L::X, CloseTabsToLeft),
         cmd!("Reopen closed tab", "Ctrl+Shift+T", L::RotateCcw, ReopenClosedTab),
         cmd!("New folder", "Ctrl+Shift+N", L::FolderPlus, NewFolder),
         cmd!("New text document", "", L::FilePlus, NewTextFile),
