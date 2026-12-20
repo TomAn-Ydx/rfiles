@@ -12,6 +12,7 @@ mod command_palette;
 mod conflict_dialog;
 mod convert_audio;
 mod convert_documents;
+mod convert_cli;
 mod convert_table;
 mod ctx_menu;
 mod cut_marks;
@@ -192,6 +193,10 @@ pub fn main() {
     }
     if convert_table::is_arg(args.get(1).map(String::as_str)) {
         std::process::exit(convert_table::run(&args[2..]));
+    }
+    // `convert <files...> --to <format>`: the picture converter from a terminal or a script, no window (see convert_cli)
+    if args.get(1).map(String::as_str) == Some(convert_cli::ARG) {
+        std::process::exit(convert_cli::run(&args[2..]));
     }
     // Flatpak: the host's XDG folders (trash, settings, apps), before any thread starts
     rf_linux::sandbox::adopt_host_dirs();

@@ -1,0 +1,119 @@
+//! `rfiles convert <files...> --to <format> [--quality 1-100] [--max <px>]`: the picture converter from a terminal or a script.
+//! The same work as the right-click menu's Convert (`rf_linux::convert::pictures`): the new files go next to the originals and
+//! never replace a file. No window, no settings: it prints one line a file, "source -> new" on stdout or "source: why" on
+//! stderr, and exits 0 when every file was converted, 1 when some were not, 2 for a command it cannot read (with the usage).
+
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+
+use rf_convert::{PictureFormat, PictureOptions};
+
+pub const ARG: &str = "convert";
+
+/// What the command line asks for.
+#[derive(Debug, PartialEq)]
+pub struct Job {
+    pub files: Vec<PathBuf>,
+    pub format: PictureFormat,
+    pub quality: u8,
+    pub max_side: Option<u32>,
+}
+
+const USAGE: &str = "usage: rfiles convert <files...> --to <png|jpg|webp|avif|jxl|bmp|tif|gif|ico|qoi> [--quality 1-100] [--max <pixels>]";
+
+/// Reads the words after `convert`. A format is named by its extension (`png`, `jpg`, `jpeg`, `tiff`, `jxl`...), in any case,
+/// with or without a dot. `--` ends the options, for a file whose name starts with `--`.
+pub fn parse(args: &[String]) -> Result<Job, String> {
+    let mut files = Vec::new();
+    let (mut format, mut quality, mut max_side) = (None, 90u8, None);
+    let mut it = args.iter();
+    let mut options = true;
+    while let Some(a) = it.next() {
+        if !options {
+            files.push(PathBuf::from(a));
+            continue;
+        }
+        let mut value = |name: &str| it.next().cloned().ok_or_else(|| format!("{name} needs a value"));
+        match a.as_str() {
+            "--" => options = false,
+            "--to" => {
+                let v = value("--to")?;
+                format = Some(PictureFormat::of_ext(v.trim_start_matches('.').to_ascii_lowercase().as_str()).ok_or_else(|| format!("unknown format: {v}"))?);
+            }
+            "--quality" => {
+                let v = value("--quality")?;
+                quality = v.parse::<u8>().ok().filter(|q| (1..=100).contains(q)).ok_or_else(|| format!("--quality takes 1 to 100, not {v}"))?;
+            }
+            "--max" => {
+                let v = value("--max")?;
+                max_side = Some(v.parse::<u32>().ok().filter(|m| *m >= 1).ok_or_else(|| format!("--max takes a number of pixels, not {v}"))?);
+            }
+            s if s.starts_with("--") => return Err(format!("unknown option: {s}")),
+            s => files.push(PathBuf::from(s)),
+        }
+    }
+    let format = format.ok_or("--to is missing")?;
+    if files.is_empty() {
+        return Err("no files given".into());
+    }
+    Ok(Job { files, format, quality, max_side })
+}
+
+/// Runs `rfiles convert ...` (the words after `convert`). The exit code.
+pub fn run(args: &[String]) -> i32 {
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("{USAGE}");
+        return 0;
+    }
+    let job = match parse(args) {
+        Ok(job) => job,
+        Err(why) => {
+            eprintln!("{why}\n{USAGE}");
+            return 2;
+        }
+    };
+    // relative names are the terminal's folder's
+    let here = std::env::current_dir().unwrap_or_default();
+    let files: Vec<PathBuf> = job.files.iter().map(|f| if f.is_absolute() { f.clone() } else { here.join(f) }).collect();
+    let options = PictureOptions { quality: job.quality, max_side: job.max_side, ..PictureOptions::default() };
+    let never = AtomicBool::new(false);
+    let outcomes = rf_linux::convert::pictures(&files, job.format, &options, &never, &|_, _, _| {});
+    let mut failed = 0;
+    for o in &outcomes {
+        match &o.result {
+            Ok(new) => println!("{} -> {}", o.source.display(), new.display()),
+            Err(e) => {
+                failed += 1;
+                eprintln!("{}: {e:#}", o.source.display());
+            }
+        }
+    }
+    i32::from(failed > 0 || outcomes.len() < files.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Job, parse};
+    use rf_convert::PictureFormat;
+    use std::path::PathBuf;
+
+    fn words(s: &str) -> Vec<String> {
+        s.split_whitespace().map(String::from).collect()
+    }
+
+    #[test]
+    fn a_command_line_is_read_and_a_wrong_one_is_said() {
+        assert_eq!(
+            parse(&words("a.png b.heic --to JPG --quality 80 --max 1920")),
+            Ok(Job { files: vec![PathBuf::from("a.png"), PathBuf::from("b.heic")], format: PictureFormat::Jpeg, quality: 80, max_side: Some(1920) })
+        );
+        assert_eq!(parse(&words("x.png --to .webp")).map(|j| (j.format, j.quality, j.max_side)), Ok((PictureFormat::Webp, 90, None)));
+        assert_eq!(parse(&words("--to png -- --odd.jpg")).map(|j| j.files), Ok(vec![PathBuf::from("--odd.jpg")]));
+        assert!(parse(&words("x.png")).is_err(), "no format");
+        assert!(parse(&words("--to png")).is_err(), "no files");
+        assert!(parse(&words("x.png --to docx")).is_err());
+        assert!(parse(&words("x.png --to png --quality 0")).is_err());
+        assert!(parse(&words("x.png --to png --quality")).is_err(), "a value missing at the end");
+        assert!(parse(&words("x.png --to png --fast")).is_err());
+    }
+}
