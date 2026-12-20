@@ -275,7 +275,7 @@ impl FolderView {
                     Ok(path) => {
                         crate::undo::push(crate::undo::UndoOp::Created { path: path.clone() });
                         let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-                        let _ = this.update(cx, |v, cx| v.expect_new_item(name, cx));
+                        let _ = this.update(cx, |v, cx| v.expect_new_item(name, true, cx));
                     }
                     Err(e) => log::warn!("paste as a file: {e}"),
                 }
@@ -410,6 +410,7 @@ impl FolderView {
             }
             return;
         }
+        let open_rename = cx.global::<crate::settings::Settings>().rename_new_item;
         let task = cx.background_spawn(async move {
             if folder { fileops::new_folder(&dir) } else { fileops::new_text_file(&dir) }
         });
@@ -418,7 +419,7 @@ impl FolderView {
                 crate::undo::push(crate::undo::UndoOp::Created { path: path.clone() });
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
                 let _ = this.update(cx, |v, cx| {
-                    v.expect_new_item(name, cx);
+                    v.expect_new_item(name, open_rename, cx);
                 });
             }
         })
@@ -431,12 +432,13 @@ impl FolderView {
         if crate::archive_view::split(&dir).is_some() {
             return;
         }
+        let open_rename = cx.global::<crate::settings::Settings>().rename_new_item;
         let task = cx.background_spawn(async move { rf_linux::templates::create_from(&template, &dir) });
         cx.spawn(async move |this, cx| match task.await {
             Ok(path) => {
                 crate::undo::push(crate::undo::UndoOp::Created { path: path.clone() });
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-                let _ = this.update(cx, |v, cx| v.expect_new_item(name, cx));
+                let _ = this.update(cx, |v, cx| v.expect_new_item(name, open_rename, cx));
             }
             Err(e) => log::warn!("new from template: {e}"),
         })
@@ -456,7 +458,7 @@ impl FolderView {
                 let name = folder.file_name().map(|n| n.to_string_lossy().into_owned());
                 let _ = this.update(cx, |v, cx| {
                     crate::status_center::transfer(cx, Transfer::Move, items, folder.clone());
-                    v.expect_new_item(name, cx);
+                    v.expect_new_item(name, true, cx);
                 });
             }
         })
@@ -664,7 +666,7 @@ impl FolderView {
                     return;
                 }
                 if names.len() == 1 {
-                    v.expect_new_item(names.pop(), cx);
+                    v.expect_new_item(names.pop(), true, cx);
                 } else {
                     v.select_when_listed(names, cx);
                 }
