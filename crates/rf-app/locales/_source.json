@@ -6494,5 +6494,15 @@
  {
   "id": "555cbe68",
   "en": "Keep"
+ },
+ {
+  "id": "fb47892b",
+  "en": "1 group was left alone: the copy to keep changed since the search.",
+  "new": true
+ },
+ {
+  "id": "9c9d9a2b",
+  "en": "{n} groups were left alone: the copy to keep changed since the search.",
+  "new": true
  }
 ]
