@@ -32,6 +32,17 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.16.0" date="2026-12-20">
+      <description>
+        <p>
+          Pictures, documents, tables, audio and archives can be converted from the right-click menu.
+          New: comparing two panes or two files, a Photos view, Quick jump (Ctrl+G), a Duplicates tab
+          in Disk usage, sorting by several columns, sidebar folder groups, tabs in a column, folders
+          that open while a drag rests on them, Total Commander keys, the selection's media length in
+          the status bar and screen reader support.
+        </p>
+      </description>
+    </release>
     <release version="0.15.0" date="2026-12-18">
       <description>
         <p>
