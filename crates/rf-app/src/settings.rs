@@ -385,6 +385,10 @@ pub struct Settings {
     /// expandable folders).
     pub expand_folders: bool,
     pub preview_width: f32,
+    /// The picture's height in the preview pane (drag the line under it). `None`: the usual 232 px; written only
+    /// once the user has moved it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_picture_height: Option<f32>,
     /// The terminal pane's height (drag its top edge).
     pub terminal_height: f32,
     pub restore_session: bool,
@@ -606,6 +610,7 @@ impl Default for Settings {
             list_columns_first: false,
             expand_folders: true,
             preview_width: 300.,
+            preview_picture_height: None,
             terminal_height: 260.,
             restore_session: true,
             session_tabs: Vec::new(),
