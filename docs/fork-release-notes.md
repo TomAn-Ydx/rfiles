@@ -3,9 +3,9 @@
 Updates on top of upstream **v0.14.3** (merge base `18b54b3`, 2026-12-07),
 branch `tomans-updates`. Compiled 2026-12-21.
 
-Upstream has since shipped **v0.14.4**, **v0.15.0** and **v0.16.0**; merging
-those into this branch is the next planned step. Everything below describes
-the state of `tomans-updates` including work finished but not yet committed.
+Upstream has since shipped **v0.14.4**, **v0.15.0** and **v0.16.0**; all
+three are merged into this branch — the v0.15.0 and v0.16.0 merges are
+recorded below. Everything below describes the state of `tomans-updates`.
 
 ## Drag and drop
 
@@ -104,4 +104,13 @@ the state of `tomans-updates` including work finished but not yet committed.
   sections with recent folders, the `re:` filter, folders-from-a-list,
   "Move to a folder", nested archives with the Extract button on the command
   bar, CSV preview, the grid's size-under-name, and more.
-- 169 rf-app + 3 ui_strings, 200 rf-linux and 46 rf-core tests pass.
+- Upstream **v0.16.0 is merged into this branch** (merge commit
+  `43d323c`): document and picture converters with their choice prompts, a
+  disk-duplicate finder, sidebar folder groups, Total Commander's marking
+  keys (a setting; Insert marks the item under the cursor), the Photos
+  layout, Compare panes (Shift+F2) with per-file marks, multi-column sort —
+  Shift+click on a column header, wired into the fork's own header component
+  with numbered marks — spring-load, which opens a folder when a drag hovers
+  it, and per-column widths in the Columns view: drag a column's right edge,
+  double-click to fit, the width defaulting to the Size slider's.
+- 250 rf-app + 3 ui_strings, 222 rf-linux and 105 rf-core tests pass.
