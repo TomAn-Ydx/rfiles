@@ -99,4 +99,9 @@ the state of `tomans-updates` including work finished but not yet committed.
 
 - The Turkish locale is updated with every new string; all new user-facing
   strings are registered for translation.
-- 139 rf-app tests and 200 rf-linux tests pass on this branch.
+- Upstream **v0.15.0 is merged into this branch** (merge commit
+  `64993ed`): pinned and named tabs, dual-pane path bars, foldable sidebar
+  sections with recent folders, the `re:` filter, folders-from-a-list,
+  "Move to a folder", nested archives with the Extract button on the command
+  bar, CSV preview, the grid's size-under-name, and more.
+- 169 rf-app + 3 ui_strings, 200 rf-linux and 46 rf-core tests pass.
