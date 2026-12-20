@@ -1059,14 +1059,21 @@ fn picture_convert_menu(items: &[PathBuf], targets: &[rf_convert::PictureFormat]
 
 /// The qualities and the longest sides the options dialog offers.
 const CONVERT_SIDES: [u32; 5] = [4000, 2560, 1920, 1280, 800];
+/// The sizes an icon file can hold: 4000 px means nothing for an ICO.
+const CONVERT_ICO_SIDES: [u32; 7] = [256, 128, 64, 48, 32, 24, 16];
+
+/// The longest sides the dialog offers for `format`: an ICO gets only the sizes an icon file can hold.
+fn convert_sides(format: rf_convert::PictureFormat) -> &'static [u32] {
+    if format == rf_convert::PictureFormat::Ico { &CONVERT_ICO_SIDES } else { &CONVERT_SIDES }
+}
 
 /// What the picture options dialog's rows stand for: the quality at `quality` (the usual 90 when out of range), the longest side
 /// at `side` (0: the picture's own size), the metadata at `metadata` (0: removed) and the frames at `frames` (0: all).
-fn picture_options(quality: usize, side: usize, metadata: usize, frames: usize) -> rf_convert::PictureOptions {
+fn picture_options(format: rf_convert::PictureFormat, quality: usize, side: usize, metadata: usize, frames: usize) -> rf_convert::PictureOptions {
     use rf_convert::Metadata;
     rf_convert::PictureOptions {
         quality: crate::convert_documents::QUALITIES.get(quality).copied().unwrap_or(90),
-        max_side: side.checked_sub(1).and_then(|i| CONVERT_SIDES.get(i)).copied(),
+        max_side: side.checked_sub(1).and_then(|i| convert_sides(format).get(i)).copied(),
         metadata: match metadata {
             1 => Metadata::KeepWithoutLocation,
             2 => Metadata::Keep,
@@ -1089,7 +1096,7 @@ fn picture_options_dialog(items: Vec<PathBuf>, format: rf_convert::PictureFormat
     }
     choices.push(Choice {
         label: t!("Longest side").into(),
-        options: std::iter::once(SharedString::from(t!("Original size"))).chain(CONVERT_SIDES.iter().map(|s| SharedString::from(format!("{s} px")))).collect(),
+        options: std::iter::once(SharedString::from(t!("Original size"))).chain(convert_sides(format).iter().map(|s| SharedString::from(format!("{s} px")))).collect(),
         selected: side.clone(),
     });
     if matches!(format, rf_convert::PictureFormat::Jpeg | rf_convert::PictureFormat::Png | rf_convert::PictureFormat::Webp) {
@@ -1104,7 +1111,7 @@ fn picture_options_dialog(items: Vec<PathBuf>, format: rf_convert::PictureFormat
     }
     let (title, message) = crate::convert_documents::dialog_words(format.label(), items.len());
     let go = Button::new(t!("Convert"), Kind::Primary, move |_, _, cx| {
-        crate::status_center::convert_pictures(cx, items.clone(), format, picture_options(quality.get(), side.get(), metadata.get(), frames.get()));
+        crate::status_center::convert_pictures(cx, items.clone(), format, picture_options(format, quality.get(), side.get(), metadata.get(), frames.get()));
         Ok(())
     });
     crate::prompt::show_with(title, Some(message), None, choices, vec![go, Button::cancel()], window, cx);
@@ -1323,7 +1330,7 @@ fn archive_convert_menu(items: &[PathBuf], targets: &[rf_archive::Format]) -> Ve
 
 #[cfg(test)]
 mod convert_rows_tests {
-    use super::{audio_options, convert_rows, picture_options, table_options};
+    use super::{audio_options, convert_rows, convert_sides, picture_options, table_options};
     use std::path::PathBuf;
 
     fn labels(items: &[&str], archives: bool, others: bool) -> Option<Vec<String>> {
@@ -1367,15 +1374,25 @@ mod convert_rows_tests {
 
     #[test]
     fn the_dialog_rows_as_they_open_are_what_a_plain_click_does() {
-        assert_eq!(picture_options(3, 0, 0, 0), rf_convert::PictureOptions::default());
+        use rf_convert::PictureFormat as F;
+        assert_eq!(picture_options(F::Png, 3, 0, 0, 0), rf_convert::PictureOptions::default());
         assert_eq!(audio_options(3, 0, 0, 0, 0), rf_convert::AudioOptions::default());
         assert_eq!(table_options(rf_convert::TableFormat::Csv, 0), rf_convert::TableOptions::default());
-        let o = picture_options(0, 2, 1, 1);
+        let o = picture_options(F::Png, 0, 2, 1, 1);
         assert_eq!((o.quality, o.max_side, o.metadata, o.first_frame_only), (60, Some(2560), rf_convert::Metadata::KeepWithoutLocation, true));
         let a = audio_options(5, 2, 2, 2, 1);
         assert_eq!((a.bitrate_kbps, a.sample_rate, a.channels, a.bits, a.keep_tags), (320, Some(44_100), Some(1), Some(24), false));
         assert!(table_options(rf_convert::TableFormat::Csv, 1).semicolon);
         assert!(table_options(rf_convert::TableFormat::Json, 1).compact_json);
+    }
+
+    #[test]
+    fn an_ico_is_offered_only_icon_sizes() {
+        use rf_convert::PictureFormat as F;
+        assert_eq!(convert_sides(F::Ico), [256, 128, 64, 48, 32, 24, 16]);
+        assert_eq!(picture_options(F::Ico, 3, 1, 0, 0).max_side, Some(256));
+        assert_eq!(picture_options(F::Ico, 3, 7, 0, 0).max_side, Some(16));
+        assert_eq!(picture_options(F::Png, 3, 1, 0, 0).max_side, Some(4000));
     }
 }
 
