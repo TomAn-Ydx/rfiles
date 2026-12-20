@@ -367,6 +367,24 @@ impl FolderView {
         );
     }
 
+    /// "New › Folders from a list…": a box for names, one per line, and a folder of each in this folder. Not inside an
+    /// archive or on a network location that is not mounted.
+    pub fn create_many_folders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(dir) = self.current_dir() else { return };
+        if crate::archive_view::split(&dir).is_some() || rf_linux::remote::is_remote(&dir) {
+            return;
+        }
+        let me = cx.entity().downgrade();
+        crate::new_folders::show(
+            dir,
+            std::rc::Rc::new(move |cx| {
+                let _ = me.update(cx, |v, cx| v.refresh(cx));
+            }),
+            window,
+            cx,
+        );
+    }
+
     pub fn create_new(&mut self, folder: bool, cx: &mut Context<Self>) {
         let Some(dir) = self.current_dir() else { return };
         // inside an archive: a folder entry, or an empty text file added to it

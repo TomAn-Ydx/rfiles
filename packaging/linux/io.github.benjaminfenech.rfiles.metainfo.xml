@@ -32,6 +32,27 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.15.0" date="2026-12-18">
+      <description>
+        <p>
+          Tabs can be pinned and named and survive a restart; dual pane shows each pane's path with
+          its own Back and Up; sidebar sections fold and can list recent folders. New: regular
+          expressions in the filter, Folders from a list, Move to a folder, tags that follow moves,
+          archives inside archives, an Extract button inside archives, a free-space check before
+          extracting, CSV tables in the preview pane and a better Columns view.
+        </p>
+      </description>
+    </release>
+    <release version="0.14.4" date="2026-12-18">
+      <description>
+        <p>
+          The Columns view keeps its columns for empty folders and no longer loses clicks in side
+          columns. New: optional address bar buttons, Ctrl+PageDown/PageUp between tabs, Close
+          duplicate tabs, Select the same type, Size all columns to fit, numbered same-name renames
+          and an Under another name answer when a file already exists.
+        </p>
+      </description>
+    </release>
     <release version="0.14.3" date="2026-12-07">
       <description>
         <p>

@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName as L;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -86,6 +86,8 @@ pub struct DialogView {
     progress: Option<f32>,
     busy: bool,
     input: Option<Entity<InputState>>,
+    /// A box of several lines in place of the text box (`show_lines`): Enter starts a new line there.
+    area: Option<Entity<TextareaState>>,
     choices: Vec<Choice>,
     checks: Vec<Check>,
     buttons: Vec<Button>,
@@ -181,6 +183,7 @@ fn show_inner(
             progress: None,
             busy: false,
             input,
+            area: None,
             choices,
             checks,
             buttons,
@@ -191,6 +194,34 @@ fn show_inner(
     match view.read(cx).input.clone() {
         Some(i) => i.update(cx, |s, cx| s.focus(window, cx)),
         None => window.focus(&view.read(cx).focus.clone(), cx),
+    }
+    cx.set_global(Host(Some((window.window_handle(), view, restore))));
+    window.refresh();
+}
+
+/// A dialog with a box of several lines (its placeholder `placeholder`); the buttons get its text.
+pub fn show_lines(title: impl Into<SharedString>, message: Option<String>, placeholder: String, buttons: Vec<Button>, window: &mut Window, cx: &mut App) {
+    let restore = window.focused(cx);
+    let view = cx.new(|cx| {
+        let area = cx.new(|cx| TextareaState::new(window, cx).placeholder(placeholder));
+        DialogView {
+            title: title.into(),
+            message: message.map(Into::into),
+            error: None,
+            status: None,
+            progress: None,
+            busy: false,
+            input: None,
+            area: Some(area),
+            choices: Vec::new(),
+            checks: Vec::new(),
+            buttons,
+            focus: cx.focus_handle(),
+            _sub: None,
+        }
+    });
+    if let Some(a) = view.read(cx).area.clone() {
+        a.update(cx, |s, cx| s.focus(window, cx));
     }
     cx.set_global(Host(Some((window.window_handle(), view, restore))));
     window.refresh();
@@ -212,7 +243,7 @@ pub fn close(window: &mut Window, cx: &mut App) {
 
 impl DialogView {
     fn value(&self, cx: &App) -> Option<String> {
-        self.input.as_ref().map(|i| i.read(cx).value().to_string())
+        self.input.as_ref().map(|i| i.read(cx).value().to_string()).or_else(|| self.area.as_ref().map(|a| a.read(cx).value().to_string()))
     }
 
     fn press(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -409,7 +440,7 @@ impl Render for DialogView {
                     close(window, cx);
                     cx.stop_propagation();
                 }
-                "enter" if this.input.is_none() => {
+                "enter" if this.input.is_none() && this.area.is_none() => {
                     this.press_primary(window, cx);
                     cx.stop_propagation();
                 }
@@ -442,6 +473,16 @@ impl Render for DialogView {
                                     .border_1()
                                     .border_color(if self.error.is_some() { p.danger } else { p.accent })
                                     .child(Input::new(i).appearance(false))
+                            }))
+                            .children(self.area.as_ref().map(|a| {
+                                div()
+                                    .h(px(180.))
+                                    .p_2()
+                                    .rounded(theme::RADIUS_SM)
+                                    .bg(p.content_bg)
+                                    .border_1()
+                                    .border_color(if self.error.is_some() { p.danger } else { p.accent })
+                                    .child(Textarea::new(a).appearance(false).h_full())
                             }))
                             .children(self.error.clone().map(|e| div().text_xs().text_color(p.danger).child(e)))
                             .children(choice_rows)

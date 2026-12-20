@@ -6071,5 +6071,154 @@
   "id": "267abcaa",
   "en": "The Overview's pins and the recent files carry the desktop's pictures, like the file list's.",
   "new": true
+ },
+ {
+  "id": "f015496b",
+  "en": "Address bar buttons"
+ },
+ {
+  "id": "d54729b1",
+  "en": "Command palette",
+  "new": true
+ },
+ {
+  "id": "51499304",
+  "en": "Split view",
+  "new": true
+ },
+ {
+  "id": "6aa77b35",
+  "en": "Swap panes",
+  "new": true
+ },
+ {
+  "id": "62979dc7",
+  "en": "New tabs open beside the current one"
+ },
+ {
+  "id": "3cf6925b",
+  "en": "A folder opened in a new tab, Ctrl+T and the plus button: the tab goes right after the one in front, not to the end"
+ },
+ {
+  "id": "a15ba37a",
+  "en": "Switch to the tab that already shows a folder instead of opening another",
+  "new": true
+ },
+ {
+  "id": "b0b13f81",
+  "en": "Unpin"
+ },
+ {
+  "id": "d896e58e",
+  "en": "Move to a folder"
+ },
+ {
+  "id": "6268d49f",
+  "en": "Choose a folder…"
+ },
+ {
+  "id": "41bee00d",
+  "en": "Parent folder (..) row at the top of the list",
+  "new": true
+ },
+ {
+  "id": "5c79be18",
+  "en": "In the Details and Grid views. A double-click, or Enter while it has the keyboard, goes up a folder; it is never selected, counted or dragged.",
+  "new": true
+ },
+ {
+  "id": "22ba7ec6",
+  "en": "Each pane's path in dual pane"
+ },
+ {
+  "id": "b9e9501f",
+  "en": "Each pane shows its own folder's path above it; the address bar shows only the active pane's"
+ },
+ {
+  "id": "b5ed07cc",
+  "en": "Back and Up buttons on each pane (dual pane)",
+  "new": true
+ },
+ {
+  "id": "58f46c20",
+  "en": "The strip above each pane has small Back and Up buttons that act on that pane only; the strip shows even with the pane paths off.",
+  "new": true
+ },
+ {
+  "id": "42f35940",
+  "en": "Up",
+  "new": true
+ },
+ {
+  "id": "9ea0299f",
+  "en": "Pane that closes when dual pane is switched off"
+ },
+ {
+  "id": "4b1a9652",
+  "en": "The right one"
+ },
+ {
+  "id": "79bfc85d",
+  "en": "The left one"
+ },
+ {
+  "id": "f01bec6b",
+  "en": "The one not in use"
+ },
+ {
+  "id": "341b3248",
+  "en": "Size under the name in the grid"
+ },
+ {
+  "id": "6a369181",
+  "en": "Each item's size under it; a folder's when its size is known"
+ },
+ {
+  "id": "c5e435b1",
+  "en": "Toggle single-click to open"
+ },
+ {
+  "id": "28bdcf43",
+  "en": "Recent folders"
+ },
+ {
+  "id": "71aa0131",
+  "en": "The folders visited last, in a section of their own under the pinned ones"
+ },
+ {
+  "id": "d073ffd9",
+  "en": "Folder history"
+ },
+ {
+  "id": "34ac2e17",
+  "en": "Remove from recent folders"
+ },
+ {
+  "id": "08349049",
+  "en": "Folders from a list…"
+ },
+ {
+  "id": "0447c924",
+  "en": "Type one folder name on each line."
+ },
+ {
+  "id": "1552e42f",
+  "en": "Folders from a list"
+ },
+ {
+  "id": "72ae5068",
+  "en": "The folders are made in: {dir}"
+ },
+ {
+  "id": "5291675e",
+  "en": "One name on each line"
+ },
+ {
+  "id": "ec1b873c",
+  "en": "New folders"
+ },
+ {
+  "id": "ad2f9065",
+  "en": "An archive inside an archive cannot be changed here"
  }
 ]

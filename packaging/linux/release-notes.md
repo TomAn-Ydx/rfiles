@@ -1,11 +1,18 @@
-Install shows its progress right away, and changing only the letter case of a name now works on SMB shares.
+Tabs can be pinned and named, dual pane shows each pane's path, the sidebar can fold its sections and list recent folders, and archives nested in archives now open.
 
-## What's new since 0.14.2
+## What's new since 0.14.4
 
-- **Install shows progress at once.** Pressing Install in Settings → About now shows "Downloading… 0%" and a progress bar straight away, instead of seeming to do nothing for a few seconds first.
-- **Case-only renames on SMB shares.** Renaming `Foo.txt` to `foo.txt` (or using Change case) on an SMB share or another case-insensitive mount no longer fails with "file already exists", and the folder no longer shows both spellings until you refresh. Each rename is checked against the share's own listing; if the new name didn't take, the file keeps its old name and you get an error.
+- **Tabs.** Right-click a tab to **Pin** it (it keeps a small slot at the left and can't be closed by accident) or **Rename** it. Open tabs, pins and names survive the restart after an update. Two new settings, both off by default: new tabs can open beside the current one, and opening a folder that is already open in a tab switches to that tab.
+- **Dual pane.** Each pane shows its own path above it, and a click on any folder in the path goes there. Optional Back and Up buttons on each pane. You can choose which pane closes when dual pane is switched off: the right one, the left one, or the one not in use.
+- **Sidebar.** Click a section heading to fold it. **Recent folders** (Settings → Sidebar sections; off, 5 or 10) lists the folders you visited last, under the pins.
+- **Files and folders.** The filter takes a regular expression after `re:`. **New → Folders from a list…** makes a folder for each line you type. The right-click menu can show **Move to a folder** (Settings → Context menu options). Tags follow files and folders when they are moved. An optional `..` row at the top of the list goes up a folder. Clicking a group heading selects its files.
+- **Archives.** A ZIP inside a ZIP (or any archive inside another) opens like one on disk. Inside an open archive the command bar has an **Extract** button. Extracting stops before it starts when the destination doesn't have the space.
+- **Preview pane.** CSV and TSV files show as a table.
+- **Columns view.** Folders inside archives list their files in every column, the columns get a horizontal scrollbar, and dropping files on a side column moves them into that column's folder.
+- **Grid view** can show each item's size under its name (a switch in Settings).
+- **Command palette:** Toggle single-click to open.
 
-**Updating:** from 0.8.0 or newer, Settings → About → Install (or the dot on Settings, or the status bar's "rfiles 0.14.3 available"). From 0.7.0 or older, install by hand once as below.
+**Updating:** from 0.8.0 or newer, Settings → About → Install (or the dot on Settings, or the status bar's "rfiles 0.15.0 available"). From 0.7.0 or older, install by hand once as below.
 
 ## Install
 

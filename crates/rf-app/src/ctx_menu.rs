@@ -297,27 +297,7 @@ impl FolderView {
             ));
         }
         if mp.compress && !items.is_empty() && items.iter().all(|p| rf_archive::is_supported(p) && crate::archive_view::split_inside(p).is_none()) {
-            use crate::status_center::{ExtractTo, extract_pick, extract_to};
-            let act = |label: String, ic: L, to: ExtractTo| {
-                let list = items.to_vec();
-                Item::action(label, icon(ic), move |_, cx| extract_to(cx, list.clone(), to.clone()))
-            };
-            let named = if items.len() == 1 {
-                format!("{} {}/", t!("Extract to folder:"), crate::ops::archive_stem(&items[0]))
-            } else {
-                t!("Extract each to its own folder").to_string()
-            };
-            let pick = items.to_vec();
-            v.push(Item::sub(
-                t!("Extract"),
-                icon(L::FolderOutput),
-                vec![
-                    act(t!("Extract here").to_string(), L::FolderDown, ExtractTo::Here),
-                    act(t!("Extract smartly").to_string(), L::Zap, ExtractTo::Smart),
-                    act(named, L::FolderInput, ExtractTo::Named),
-                    Item::action(t!("Extract to…"), icon(L::FolderSearch), move |_, cx| extract_pick(cx, pick.clone())),
-                ],
-            ));
+            v.push(Item::sub(t!("Extract"), icon(L::FolderOutput), extract_items(items)));
         }
         if mp.tags {
             v.push(Item::sub(t!("Tags"), icon(L::Tag), tag_items(me, items, cx)));
@@ -346,6 +326,13 @@ impl FolderView {
             let b = items.to_vec();
             v.push(Item::action(t!("Bulk rename…"), icon(L::PencilLine), act(me, move |_, _, cx| cx.emit(FolderEvent::BulkRename(b.clone())))).hint("F2"));
         }
+        // "Move to a folder": the selection into one of this folder's own folders, a new one made
+        // for it, or any folder chosen, without opening the folder or cutting and pasting. Only in
+        // a plain folder: search results come from many folders. Off by default, as a new row of
+        // the item menu is.
+        if mp.move_to && !self.is_search() && matches!(self.location(), Location::Path(_)) && crate::archive_view::split(dir).is_none() {
+            v.push(Item::sub(t!("Move to a folder"), icon(L::FolderInput), self.move_to_items(me, dir, items)));
+        }
         if self.dual && mp.other_pane {
             let (c, m) = (items.to_vec(), items.to_vec());
             v.push(Item::action(t!("Copy to other pane"), icon(L::CopyPlus), act(me, move |_, _, cx| cx.emit(FolderEvent::ToOtherPane(Transfer::Copy, c.clone())))));
@@ -362,6 +349,29 @@ impl FolderView {
             v.push(Item::action(t!("Open in terminal"), icon(L::SquareTerminal), move |w, cx| open_terminal(d.clone(), w, cx)).hint("Ctrl+Shift+`"));
         }
         Menu { quick: self.quick_clipboard(me, true), items: v }
+    }
+
+    /// The rows of "Move to a folder": a new folder for the selection (made, filled and then named
+    /// in the list, as "New folder with selection" does), any other folder, then the folders the
+    /// list shows here. From the loaded listing, so opening the menu reads nothing from the disk;
+    /// the move itself goes through the Status Center (progress, the same-name question, Undo).
+    fn move_to_items(&self, me: &Me, dir: &std::path::Path, items: &[PathBuf]) -> Vec<Item> {
+        let (sel, any) = (items.to_vec(), items.to_vec());
+        let mut v = vec![
+            Item::action(t!("New folder"), icon(L::FolderPlus), act(me, move |v, _, cx| v.folder_with_selection(sel.clone(), cx))),
+            Item::action(t!("Choose a folder…"), icon(L::FolderSearch), move |_, cx| crate::status_center::move_pick(cx, any.clone())),
+        ];
+        let shown = self.visible.iter().map(|&ei| self.entry(ei)).filter(|e| e.is_dir()).map(|e| &*e.name);
+        let targets = move_targets(shown, items);
+        if !targets.is_empty() {
+            v.push(Item::Separator);
+        }
+        let folder = MenuIcon::Tinted(L::Folder, crate::theme::kind_color(crate::icons::Category::Folder, true));
+        for name in targets {
+            let (sources, dest) = (items.to_vec(), dir.join(&name));
+            v.push(Item::action(name, folder.clone(), move |_, cx| crate::status_center::transfer(cx, Transfer::Move, sources.clone(), dest.clone())));
+        }
+        v
     }
 
     fn background_menu(&self, me: &Me, dir: &std::path::Path, cx: &mut Context<Self>) -> Menu {
@@ -533,9 +543,32 @@ fn group_items(me: &Me, group: GroupBy) -> Vec<Item> {
     ]
 }
 
+/// Extract here / smartly / to a folder named after it / to… for archive files on the disk.
+fn extract_items(items: &[PathBuf]) -> Vec<Item> {
+    use crate::status_center::{ExtractTo, extract_pick, extract_to};
+    let act = |label: String, ic: L, to: ExtractTo| {
+        let list = items.to_vec();
+        Item::action(label, icon(ic), move |_, cx| extract_to(cx, list.clone(), to.clone()))
+    };
+    let named = if items.len() == 1 {
+        format!("{} {}/", t!("Extract to folder:"), crate::ops::archive_stem(&items[0]))
+    } else {
+        t!("Extract each to its own folder").to_string()
+    };
+    let pick = items.to_vec();
+    vec![
+        act(t!("Extract here").to_string(), L::FolderDown, ExtractTo::Here),
+        act(t!("Extract smartly").to_string(), L::Zap, ExtractTo::Smart),
+        act(named, L::FolderInput, ExtractTo::Named),
+        Item::action(t!("Extract to…"), icon(L::FolderSearch), move |_, cx| extract_pick(cx, pick.clone())),
+    ]
+}
+
 /// Drop-down menus of the command bar.
 pub enum BarMenu {
     New,
+    /// Inside an archive opened like a folder: extracting that archive (its file on the disk).
+    Extract(PathBuf),
     Sort,
     /// Layout + view toggles; the flags are workspace state shown as check marks.
     View { dual: bool, shelf: bool },
@@ -567,6 +600,7 @@ impl FolderView {
                 .detach();
                 return;
             }
+            BarMenu::Extract(archive) => extract_items(&[archive]),
             BarMenu::Sort => {
                 // Files' layout: Sort ▸ / Group ▸, then the folder/file order; these apply to
                 // this folder only (each folder remembers its own) unless "sync" is on
@@ -597,6 +631,7 @@ fn own_new_items(me: &Me) -> Vec<Item> {
     let mut v = vec![
         Item::action(t!("Folder"), MenuIcon::Tinted(L::Folder, crate::theme::kind_color(crate::icons::Category::Folder, true)), act(me, |v, _, cx| v.create_new(true, cx)))
             .hint("Ctrl+Shift+N"),
+        Item::action(t!("Folders from a list…"), icon(L::FolderPlus), act(me, |v, w, cx| v.create_many_folders(w, cx))),
         Item::action(t!("Text document"), icon(L::FileText), act(me, |v, _, cx| v.create_new(false, cx))),
     ];
     // the user's templates (~/Templates), as other file managers offer them
@@ -982,4 +1017,47 @@ fn watch_last_launch(cx: &AsyncApp) {
 }
 
 impl FolderView {
+}
+
+/// The most folders "Move to a folder" lists. A folder with thousands of folders in it (a
+/// node_modules) made a menu that took long to open and was no way to find one anyway; the list
+/// is in name order, so the ones left out are at its end.
+const MOVE_TO_MAX: usize = 300;
+
+/// The folders "Move to a folder" offers: `shown` are the names of the folders the list shows,
+/// and the selected items are left out (a folder cannot be moved into itself). In natural name
+/// order, at most [`MOVE_TO_MAX`].
+fn move_targets<'a>(shown: impl Iterator<Item = &'a str>, selected: &[PathBuf]) -> Vec<String> {
+    let picked: std::collections::HashSet<&std::ffi::OsStr> = selected.iter().filter_map(|p| p.file_name()).collect();
+    let mut names: Vec<&str> = shown.filter(|n| !picked.contains(std::ffi::OsStr::new(n))).collect();
+    names.sort_by(|a, b| rf_core::sort::natural_cmp(&a.to_lowercase(), &b.to_lowercase()));
+    names.into_iter().take(MOVE_TO_MAX).map(str::to_string).collect()
+}
+
+#[cfg(test)]
+mod move_to_tests {
+    use super::{MOVE_TO_MAX, move_targets};
+    use std::path::PathBuf;
+
+    #[test]
+    fn folders_in_name_order_without_the_selected_ones() {
+        let shown = ["photos 10", "Archive", "photos 2", "Work", "work", "beta"];
+        let selected = [PathBuf::from("/x/work"), PathBuf::from("/x/notes.txt")];
+        // "work" is selected; "Work" is another folder on Linux; numbers sort by their value
+        assert_eq!(move_targets(shown.into_iter(), &selected), ["Archive", "beta", "photos 2", "photos 10", "Work"]);
+    }
+
+    #[test]
+    fn no_folders_no_rows() {
+        assert!(move_targets(std::iter::empty(), &[PathBuf::from("/x/a.txt")]).is_empty());
+    }
+
+    #[test]
+    fn a_huge_folder_lists_its_first_folders_by_name() {
+        let names: Vec<String> = (0..MOVE_TO_MAX + 50).rev().map(|i| format!("dir {i}")).collect();
+        let got = move_targets(names.iter().map(String::as_str), &[]);
+        assert_eq!(got.len(), MOVE_TO_MAX);
+        assert_eq!(got.first().map(String::as_str), Some("dir 0"));
+        assert_eq!(got.last(), Some(&format!("dir {}", MOVE_TO_MAX - 1)));
+    }
 }

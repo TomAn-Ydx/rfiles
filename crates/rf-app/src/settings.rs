@@ -22,6 +22,18 @@ pub enum ThemePref {
     Dark,
 }
 
+/// Which pane goes when dual pane is switched off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum DualPaneClose {
+    /// The right (or lower) pane, as always.
+    #[default]
+    Right,
+    Left,
+    /// The pane that is not in use: the one with the focus stays.
+    Inactive,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum DefaultView {
@@ -165,6 +177,20 @@ impl ScrollSpeed {
     }
 }
 
+impl BackdropPref {
+    /// The window material for this setting (shared by the main and the Properties window).
+    pub fn appearance(self) -> gpui_kit::WindowBackgroundAppearance {
+        use gpui_kit::WindowBackgroundAppearance as W;
+        match self {
+            BackdropPref::Mica => W::MicaBackdrop,
+            BackdropPref::MicaAlt => W::MicaAltBackdrop,
+            BackdropPref::Acrylic => W::Blurred,
+            // opaque surface painted by the palette; keep Mica under it so a switch back is instant
+            BackdropPref::Solid => W::MicaBackdrop,
+        }
+    }
+}
+
 /// Hızlı Bakış penceresinin arka planı.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -274,6 +300,9 @@ pub struct MenuPrefs {
     pub tags: bool,
     pub shelf: bool,
     pub terminal: bool,
+    /// "Move to a folder": the selection into one of this folder's own folders, a new one or any
+    /// other. Off by default, as a new row of the item menu is.
+    pub move_to: bool,
     /// Shell extensions under "Show more options" (off = listed at the bottom of the menu).
     pub shell_submenu: bool,
     // The rest of the menu, one switch each (Settings → General → Context menu). All on.
@@ -340,6 +369,7 @@ impl Default for MenuPrefs {
             tags: true,
             shelf: true,
             terminal: true,
+            move_to: false,
             shell_submenu: true,
             other_pane: true,
             mount: true,
@@ -445,6 +475,36 @@ pub enum WebSearch {
     Yandex,
 }
 
+/// Which buttons the navigation row shows. Shortcuts and commands work regardless.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AddressBarButtons {
+    pub command_palette: bool,
+    pub search: bool,
+    pub hidden_items: bool,
+    pub split_view: bool,
+    pub swap_panes: bool,
+}
+
+impl Default for AddressBarButtons {
+    fn default() -> Self {
+        Self { command_palette: true, search: true, hidden_items: false, split_view: false, swap_panes: false }
+    }
+}
+
+/// A tab of the saved session that is pinned or has a name of its own. Kept apart from
+/// `session_tabs` (a list of places) so a settings file from before tabs could be pinned or named
+/// still loads: it simply has none.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SessionTabMark {
+    /// The tab it belongs to: an index into `session_tabs`.
+    pub tab: usize,
+    pub pinned: bool,
+    /// The name the user gave the tab ("" = none, the folder's name shows).
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -454,6 +514,8 @@ pub struct Settings {
     pub default_view: DefaultView,
     /// Which drives offer "Format…" (Settings → Files and folders → Disk format).
     pub disk_format: DiskFormat,
+    /// Buttons shown in the navigation row.
+    pub address_bar_buttons: AddressBarButtons,
     pub show_hidden: bool,
     pub preview_open: bool,
     pub sidebar_open: bool,
@@ -463,8 +525,15 @@ pub struct Settings {
     pub sidebar_width: f32,
     /// Sidebar sections the user turned off ("drives", "cloud", "network", "tags").
     pub sidebar_hidden: Vec<String>,
+    /// Sidebar sections folded shut with a click on their heading ("pinned", "drives", "cloud", "network", "tags"): the
+    /// heading stays, the rows under it go. Not a choice of Settings but where the user left the sidebar, kept across starts.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sidebar_folded: Vec<String>,
     /// Pinned folders and drives open into their subfolders in the sidebar.
     pub sidebar_tree: bool,
+    /// How many folders the sidebar's "Recent folders" section lists, the last visited ones, under the pins; 0, the
+    /// default: no such section.
+    pub sidebar_recent: usize,
     /// The List layout fills each column from top to bottom and scrolls sideways, as
     /// Explorer's List does.
     pub list_columns_first: bool,
@@ -478,6 +547,8 @@ pub struct Settings {
     /// Last session's tab locations ("" = Home).
     pub session_tabs: Vec<String>,
     pub session_active: usize,
+    /// The tabs of the last session that were pinned or named (see [`SessionTabMark`]).
+    pub session_tab_marks: Vec<SessionTabMark>,
     /// User pins. `None` = the default known folders.
     pub pinned: Option<Vec<PathBuf>>,
     /// Folder aliases: `@name` in the address box (Files' folder aliases).
@@ -504,6 +575,9 @@ pub struct Settings {
     /// The one-time move from "details" to "adaptive" (0.3.3) has been made.
     pub adaptive_offered: bool,
     pub show_extensions: bool,
+    /// A line with the size under each tile's name in the grid (off). A folder's size when it is known (Calculate folder
+    /// sizes, or measured by hand).
+    pub tile_size_line: bool,
     /// Custom shortcuts: keystroke → action, e.g. `"ctrl-k" = "NewFolder"` (names as in the
     /// command palette's actions; `rfiles::` prefix optional). Applied at startup.
     pub keybindings: std::collections::BTreeMap<String, String>,
@@ -524,10 +598,22 @@ pub struct Settings {
     pub startup_pages: Vec<String>,
     /// Switch to tabs opened with Ctrl+click / middle click / "Open in new tab".
     pub focus_new_tab: bool,
+    /// A new tab stands right after the one in front instead of at the end of the row.
+    pub new_tabs_beside: bool,
+    /// A folder asked for in a new tab that a tab already shows switches to that tab instead.
+    pub reuse_existing_tab: bool,
     /// New tabs start split in two panes.
     pub dual_pane_new_tabs: bool,
+    /// Which pane closes when dual pane is switched off (the right one by default).
+    pub dual_pane_close: DualPaneClose,
     /// Dual pane side by side (true) or stacked (false).
     pub dual_pane_vertical: bool,
+    /// In dual pane, each pane shows its own folder's path above it, every folder of it a step to click: the address bar
+    /// shows only the active pane's.
+    pub dual_pane_paths: bool,
+    /// In dual pane, the strip above each pane also has that pane's own Back and Up buttons (they act on that pane,
+    /// whichever is in front). Off by default.
+    pub pane_nav_buttons: bool,
     /// The first pane's share of a split tab (drag the divider; a double click halves it).
     pub dual_pane_split: f32,
     pub menu: MenuPrefs,
@@ -601,6 +687,9 @@ pub struct Settings {
     pub warn_extension_change: bool,
     pub select_on_hover: bool,
     pub double_click_up: bool,
+    /// A ".." row first in the file list, the folder above, as in Total Commander: a double click
+    /// or Enter on it goes up. It is no item (nothing selects, counts, drags or deletes it). Off.
+    pub parent_row: bool,
     pub select_previous_on_up: bool,
     pub decimal_sizes: bool,
     pub calculate_folder_sizes: bool,
@@ -668,8 +757,10 @@ pub struct Settings {
     /// Keys this build does not know about — written by another build, or by hand. Kept and
     /// written back out, so a file survives being opened and saved by a build that has not
     /// heard of them yet (an older rfiles used to drop every setting it did not recognise).
+    /// `pub(crate)`: tests and code inside the crate build `Settings { ..Default::default() }`
+    /// literals, and those need every field visible.
     #[serde(flatten, default)]
-    extra: toml::map::Map<String, toml::Value>,
+    pub(crate) extra: toml::map::Map<String, toml::Value>,
 }
 
 impl Default for Settings {
@@ -678,13 +769,16 @@ impl Default for Settings {
             theme: ThemePref::System,
             language: Lang::System,
             default_view: DefaultView::Adaptive,
+            address_bar_buttons: AddressBarButtons::default(),
             show_hidden: false,
             preview_open: true,
             sidebar_open: true,
             sidebar_rail: false,
             sidebar_width: 232.,
             sidebar_hidden: Vec::new(),
+            sidebar_folded: Vec::new(),
             sidebar_tree: false,
+            sidebar_recent: 0,
             list_columns_first: false,
             expand_folders: true,
             preview_width: 300.,
@@ -692,6 +786,7 @@ impl Default for Settings {
             restore_session: true,
             session_tabs: Vec::new(),
             session_active: 0,
+            session_tab_marks: Vec::new(),
             pinned: None,
             folder_aliases: Default::default(),
             run_in_background: false,
@@ -704,6 +799,7 @@ impl Default for Settings {
             star_asked: false,
             adaptive_offered: false,
             show_extensions: true,
+            tile_size_line: false,
             keybindings: Default::default(),
             window: None,
             date_format: DatePref::Application,
@@ -712,8 +808,13 @@ impl Default for Settings {
             startup: StartupPref::Continue,
             startup_pages: Vec::new(),
             focus_new_tab: false,
+            new_tabs_beside: false,
+            reuse_existing_tab: false,
             dual_pane_new_tabs: false,
+            dual_pane_close: DualPaneClose::Right,
             dual_pane_vertical: true,
+            dual_pane_paths: true,
+            pane_nav_buttons: false,
             dual_pane_split: 0.5,
             menu: MenuPrefs::default(),
             smooth_scroll: true,
@@ -754,6 +855,7 @@ impl Default for Settings {
             warn_extension_change: true,
             select_on_hover: false,
             double_click_up: true,
+            parent_row: false,
             select_previous_on_up: true,
             decimal_sizes: false,
             calculate_folder_sizes: false,
@@ -845,6 +947,13 @@ static ANIM: AtomicU8 = AtomicU8::new(0);
 
 static DRIVE_NAMES: AtomicU8 = AtomicU8::new(0);
 
+static TILE_SIZE_LINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A grid tile has a line with the item's size under its name (`Settings::tile_size_line`).
+pub fn tile_size_line() -> bool {
+    TILE_SIZE_LINE.load(Ordering::Relaxed)
+}
+
 static ADDRESS_URL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// Linux: whether the address bar shows network folders as their address (Settings → Files
@@ -900,6 +1009,45 @@ fn set_scroll_speed(speed: ScrollSpeed) {
 
 pub fn path() -> Option<PathBuf> {
     app_dir().map(|d| d.join("settings.toml"))
+}
+
+impl Settings {
+    /// Whether a sidebar section is folded shut (`sidebar_folded`).
+    pub(crate) fn sidebar_section_folded(&self, key: &str) -> bool {
+        self.sidebar_folded.iter().any(|k| k == key)
+    }
+
+    /// Folds a sidebar section shut, or opens a folded one again (a click on its heading).
+    pub(crate) fn toggle_sidebar_section(&mut self, key: &str) {
+        if self.sidebar_section_folded(key) {
+            self.sidebar_folded.retain(|k| k != key);
+        } else {
+            self.sidebar_folded.push(key.to_string());
+        }
+    }
+}
+
+#[cfg(test)]
+mod sidebar_fold_tests {
+    use super::Settings;
+
+    /// A click on a sidebar section's heading folds it, a second click opens it; the other sections stay as they were,
+    /// and the state survives the settings file. A file from before folding has every section open.
+    #[test]
+    fn a_sidebar_section_folds_and_opens_again_and_is_kept() {
+        let mut s = Settings::default();
+        assert!(!s.sidebar_section_folded("drives"), "every section starts open");
+        assert!(!toml::to_string_pretty(&s).unwrap().contains("sidebar_folded"), "default settings must not gain keys");
+        s.toggle_sidebar_section("drives");
+        s.toggle_sidebar_section("tags");
+        assert!(s.sidebar_section_folded("drives") && s.sidebar_section_folded("tags"));
+        assert!(!s.sidebar_section_folded("pinned"), "folding one section leaves the others open");
+        let back: Settings = toml::from_str(&toml::to_string_pretty(&s).unwrap()).unwrap();
+        assert!(back.sidebar_section_folded("drives") && back.sidebar_section_folded("tags"), "kept across a restart");
+        s.toggle_sidebar_section("drives");
+        assert!(!s.sidebar_section_folded("drives"), "a second click opens it again");
+        assert_eq!(s.sidebar_folded, ["tags"], "opened, it leaves nothing behind");
+    }
 }
 
 impl Settings {
@@ -1013,6 +1161,7 @@ impl Settings {
         ANIM.store(self.animations as u8, Ordering::Relaxed);
         DRIVE_NAMES.store(self.drive_names as u8, Ordering::Relaxed);
         ADDRESS_URL.store(self.address_shows_url, Ordering::Relaxed);
+        TILE_SIZE_LINE.store(self.tile_size_line, Ordering::Relaxed);
         THEME.store(
             match self.theme {
                 ThemePref::System => 0,
