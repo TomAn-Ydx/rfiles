@@ -177,6 +177,8 @@ impl RecycleView {
                 };
                 self.set_sort(col, cx);
             }
+            // the Trash sorts by a single column: Shift has nothing to add
+            HeaderEvent::SortAdded(_) => {}
             HeaderEvent::Resize(ix, w) => {
                 self.col_w[*ix] = *w;
                 cx.notify();
@@ -280,16 +282,17 @@ impl Render for RecycleView {
         // the columns' header — the details view's own component: click sorts, the edge
         // resizes, a double click fits, right-click fits all
         let spec = Spec {
-            name: Cell { id: "rb-h-name", label: t!("Name"), sortable: true, active: self.sort.0 == SortCol::Name, width: 0., right: false, resize: false, reorderable: false, ix: 3 },
+            name: Cell { id: "rb-h-name", label: t!("Name"), sortable: true, place: (self.sort.0 == SortCol::Name).then(|| (0, self.sort.1)), width: 0., right: false, resize: false, reorderable: false, ix: 3 },
             // the Name takes the leftover room; the three data columns stand at their widths
             name_flex: true,
             cells: vec![
-                Cell { id: "rb-h-loc", label: t!("Original location"), sortable: true, active: self.sort.0 == SortCol::Location, width: self.col_w[0], right: false, resize: true, reorderable: false, ix: 0 },
-                Cell { id: "rb-h-deleted", label: t!("Date deleted"), sortable: true, active: self.sort.0 == SortCol::Deleted, width: self.col_w[1], right: false, resize: true, reorderable: false, ix: 1 },
-                Cell { id: "rb-h-size", label: t!("Size"), sortable: true, active: self.sort.0 == SortCol::Size, width: self.col_w[2], right: true, resize: true, reorderable: false, ix: 2 },
+                Cell { id: "rb-h-loc", label: t!("Original location"), sortable: true, place: (self.sort.0 == SortCol::Location).then(|| (0, self.sort.1)), width: self.col_w[0], right: false, resize: true, reorderable: false, ix: 0 },
+                Cell { id: "rb-h-deleted", label: t!("Date deleted"), sortable: true, place: (self.sort.0 == SortCol::Deleted).then(|| (0, self.sort.1)), width: self.col_w[1], right: false, resize: true, reorderable: false, ix: 1 },
+                Cell { id: "rb-h-size", label: t!("Size"), sortable: true, place: (self.sort.0 == SortCol::Size).then(|| (0, self.sort.1)), width: self.col_w[2], right: true, resize: true, reorderable: false, ix: 2 },
             ],
             h_off: 0.,
-            dir: self.sort.1,
+            // the Trash sorts by a single column: no numbered marks
+            multi: false,
             menu: true,
         };
         let header = match self.header.clone() {

@@ -30,6 +30,26 @@ pub struct FolderLayout {
     /// load so the tile keeps its size.
     #[serde(default)]
     pub v: u8,
+    /// The keys after `sort` when the list is sorted by several columns (Shift+click on headers).
+    /// Stored as a list; a file without it (or from an older build) reads as no further keys, and
+    /// nothing is written when there are none.
+    #[serde(default, skip_serializing_if = "rf_core::SortThen::is_empty", with = "then_list")]
+    pub then: rf_core::SortThen,
+}
+
+mod then_list {
+    use rf_core::{SortDir, SortKey, SortThen};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(t: &SortThen, s: S) -> Result<S::Ok, S::Error> {
+        t.to_list().serialize(s)
+    }
+
+    /// (repeats and keys past the limit go here; the layout's own key is dropped when applied)
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<SortThen, D::Error> {
+        let list = Vec::<(SortKey, SortDir)>::deserialize(d)?;
+        Ok(SortThen::from_list_any(&list))
+    }
 }
 
 /// The current schema version (see `v` above).
@@ -133,9 +153,11 @@ pub fn set(path: &Path, layout: FolderLayout, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
+    // (not `use super::*`: that brings gpui's `test` attribute macro into scope)
     use std::collections::HashMap;
 
     use super::{migrate, FolderLayout, VERSION};
+    use rf_core::{SortDir, SortKey, SortThen};
 
     fn lay(grid: u8) -> FolderLayout {
         FolderLayout {
@@ -148,6 +170,7 @@ mod tests {
             grid_size: grid,
             group: 0,
             v: 0,
+            then: SortThen::NONE,
         }
     }
 
@@ -175,5 +198,27 @@ mod tests {
         map.insert("a".to_string(), FolderLayout { v: VERSION, ..lay(3) });
         migrate(&mut map);
         assert_eq!(map[&"a".to_string()].grid_size, 3);
+    }
+
+    fn layout(sort: SortKey) -> FolderLayout {
+        FolderLayout { view: 0, sort, desc: true, dirs_first: true, files_first: false, row_size: 1, grid_size: 2, group: 0, v: 0, then: SortThen::NONE }
+    }
+
+    #[test]
+    fn the_keys_after_the_first_are_kept_per_folder_and_an_old_file_has_none() {
+        let then = SortThen::from_list(SortKey::Name, &[(SortKey::Size, SortDir::Desc), (SortKey::Type, SortDir::Asc)]);
+        let with = FolderLayout { then, ..layout(SortKey::Name) };
+        let text = serde_json::to_string(&with).unwrap();
+        let back: FolderLayout = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.then.to_list(), vec![(SortKey::Size, SortDir::Desc), (SortKey::Type, SortDir::Asc)]);
+        // no chain: nothing is written, and a file without the field reads as none
+        assert!(!serde_json::to_string(&layout(SortKey::Size)).unwrap().contains("then"));
+        let old_file = r#"{"view":0,"sort":"Size","desc":true,"dirs_first":true,"group":0}"#;
+        assert!(serde_json::from_str::<FolderLayout>(old_file).unwrap().then.is_empty());
+        // repeats are dropped on reading (the layout's own key goes when the layout is applied)
+        let odd = r#"{"view":0,"sort":"Size","desc":true,"dirs_first":true,"group":0,"then":[["Name","Desc"],["Name","Asc"],["Size","Asc"]]}"#;
+        let l = serde_json::from_str::<FolderLayout>(odd).unwrap();
+        assert_eq!(l.then.to_list(), vec![(SortKey::Name, SortDir::Desc), (SortKey::Size, SortDir::Asc)]);
+        assert_eq!(SortThen::from_list(l.sort, &l.then.to_list()).to_list(), vec![(SortKey::Name, SortDir::Desc)]);
     }
 }

@@ -22,10 +22,14 @@ mod bulk_rename;
 mod command_palette;
 mod commandbar;
 mod conflict_dialog;
+mod convert_audio;
+mod convert_documents;
+mod convert_table;
 mod ctx_menu;
 mod cut_marks;
 mod column_header;
 mod file_drag;
+mod disk_dupes;
 mod drag_image;
 mod format_dialog;
 mod disk_usage;
@@ -48,7 +52,10 @@ mod places;
 mod settings;
 mod select_box;
 mod settings_view;
+mod sidebar_groups;
+mod tc_confirm;
 mod sidebar_tree;
+mod spring_load;
 mod shelf_view;
 mod status_center;
 mod tags;
@@ -59,6 +66,7 @@ mod global_keys;
 mod terminal;
 mod terminal_pane;
 mod picker;
+mod quick_jump;
 mod quick_search;
 mod recycle_view;
 mod theme;
@@ -192,6 +200,15 @@ pub(crate) fn start_mark(step: &str) {
 }
 
 pub fn main() {
+    // the converter's helper processes (one audio or table file each, see convert_audio and convert_table): no window, no
+    // settings, nothing of the file manager's start-up
+    let args: Vec<String> = std::env::args().collect();
+    if convert_audio::is_arg(args.get(1).map(String::as_str)) {
+        std::process::exit(convert_audio::run(&args[2..]));
+    }
+    if convert_table::is_arg(args.get(1).map(String::as_str)) {
+        std::process::exit(convert_table::run(&args[2..]));
+    }
     // A terminal from before an X/session restart carries a dead XAUTHORITY: fix it before
     // the GPU/display libraries open X (otherwise "Authorization required" spam and the
     // Vulkan loader skips the NVIDIA ICD).
@@ -398,6 +415,7 @@ pub fn main() {
         // the terminal pane gets every key but F4 before the app's shortcuts do
         terminal_pane::intercept(cx);
         ops::rename_keys(cx);
+        ops::tc_keys(cx);
         keymap_editor::init(cx);
         if let Some(page) = &settings_arg {
             settings_view::open_page(

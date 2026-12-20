@@ -17,6 +17,7 @@ path = "src/bin/directlook.rs"
 rf-core.workspace = true
 rf-archive.workspace = true
 rf-player.workspace = true
+rf-convert = { path = "../rf-convert" }
 gpui-kit.workspace = true
 anyhow.workspace = true
 log.workspace = true

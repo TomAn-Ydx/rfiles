@@ -204,6 +204,10 @@ impl FolderView {
             let d = target_dir.clone();
             v.push(Item::action(t!("Pin to sidebar"), icon(L::Pin), act(me, move |v, _, cx| v.pin(d.clone(), cx))));
         }
+        // the sidebar's folder groups, while they are on: Add to group, Remove from group
+        if single_dir && crate::archive_view::split(&target_dir).is_none() && target_dir.parent().is_some() {
+            v.extend(crate::sidebar_groups::menu_items(&target_dir, cx));
+        }
         if mp.alias && single_dir && crate::archive_view::split(&target_dir).is_none() {
             let d = target_dir.clone();
             let label = match crate::aliases::name_of(&d) {
@@ -298,6 +302,12 @@ impl FolderView {
         }
         if mp.compress && !items.is_empty() && items.iter().all(|p| rf_archive::is_supported(p) && crate::archive_view::split_inside(p).is_none()) {
             v.push(Item::sub(t!("Extract"), icon(L::FolderOutput), extract_items(items)));
+        }
+        // the converter's rows (pictures, archives, text and documents, PDF pages, tables, audio), each file beside itself
+        if items.iter().all(|p| crate::archive_view::split_inside(p).is_none())
+            && let Some(rows) = convert_rows(items, mp.compress, mp.convert)
+        {
+            v.push(Item::sub(t!("Convert"), icon(L::Replace), rows));
         }
         if mp.tags {
             v.push(Item::sub(t!("Tags"), icon(L::Tag), tag_items(me, items, cx)));
@@ -395,6 +405,10 @@ impl FolderView {
             v.push(Item::action(label, icon(L::ChevronsDownUp), act(me, |v, _, cx| v.toggle_all_groups(cx))).hint("Ctrl+Shift+G"));
         }
         v.push(Item::action(t!("Refresh"), icon(L::RotateCw), act(me, |v, _, cx| v.refresh(cx))).hint("Ctrl+R"));
+        // a compared split tab (Shift+F2): what is worth copying to the other pane
+        if self.is_compared() {
+            v.push(Item::action(t!("Select what's different"), icon(L::ListChecks), act(me, |v, _, cx| v.select_compare_differences(cx))));
+        }
         v.push(Item::Separator);
         let fallback = Rc::new(own_new_items(me));
         v.push(Item::Sub { label: t!("New").into(), icon: icon(L::CirclePlus), items: Sub::Pending { key: "new", fallback: Some(fallback) } });
@@ -470,6 +484,7 @@ fn layout_items(me: &Me, mode: ViewMode, style: crate::folder_view::GridStyle) -
     vec![
         layout(t!("Details"), L::List, ViewMode::Details, GridStyle::Tiles, "Ctrl+Shift+1"),
         layout(t!("List"), L::TextAlignJustify, ViewMode::Grid, GridStyle::List, "Ctrl+Shift+5"),
+        layout(t!("Photos"), L::Images, ViewMode::Grid, GridStyle::Photos, "Ctrl+Shift+6"),
         layout(t!("Cards"), L::LayoutList, ViewMode::Grid, GridStyle::Cards, "Ctrl+Shift+4"),
         layout(t!("Grid"), L::LayoutGrid, ViewMode::Grid, GridStyle::Tiles, "Ctrl+Shift+2"),
         layout(t!("Columns"), L::Columns3, ViewMode::Columns, GridStyle::Tiles, "Ctrl+Shift+3"),
@@ -1032,6 +1047,426 @@ fn move_targets<'a>(shown: impl Iterator<Item = &'a str>, selected: &[PathBuf]) 
     let mut names: Vec<&str> = shown.filter(|n| !picked.contains(std::ffi::OsStr::new(n))).collect();
     names.sort_by(|a, b| rf_core::sort::natural_cmp(&a.to_lowercase(), &b.to_lowercase()));
     names.into_iter().take(MOVE_TO_MAX).map(str::to_string).collect()
+}
+
+/// The "Convert" submenu's rows for `items`, or None when the converter has nothing for them. One kind of file at a time, in this
+/// order: pictures (and one PDF of them), archives, text and documents, PDF pages, tables, audio. `archives`: the archive rows
+/// (Settings → Context menu → Compress / Extract); `others`: the rest (→ Convert).
+fn convert_rows(items: &[PathBuf], archives: bool, others: bool) -> Option<Vec<Item>> {
+    if items.is_empty() {
+        return None;
+    }
+    let exts: Vec<String> = items.iter().map(|p| rf_convert::ext_of(p)).collect();
+    let exts = || exts.iter().map(String::as_str);
+    if others {
+        let targets = rf_convert::picture_targets(exts());
+        if !targets.is_empty() {
+            let mut rows = picture_convert_menu(items, &targets);
+            // (pictures can also be one PDF: the rows go above the "Shift+click" hint)
+            let at = rows.len().saturating_sub(2);
+            rows.splice(at..at, picture_pdf_rows(items));
+            return Some(rows);
+        }
+    }
+    if archives {
+        let targets = archive_convert_targets(items);
+        if !targets.is_empty() {
+            return Some(archive_convert_menu(items, &targets));
+        }
+    }
+    if !others {
+        return None;
+    }
+    // text files: plain text, Markdown and HTML into one another; documents: Markdown, HTML and text into PDF and DOCX; DOCX, EPUB
+    // and ODT into text
+    let text_targets = rf_convert::text_targets(exts());
+    let doc_targets = crate::convert_documents::doc_targets(items);
+    if !text_targets.is_empty() || !doc_targets.is_empty() {
+        let mut rows = text_convert_menu(items, &text_targets);
+        // (what the text rows already offer is not offered twice)
+        let rest: Vec<rf_convert::DocFormat> =
+            doc_targets.into_iter().filter(|f| text_targets.is_empty() || matches!(f, rf_convert::DocFormat::Pdf | rf_convert::DocFormat::Docx)).collect();
+        rows.extend(document_menu(items, &rest));
+        return Some(rows);
+    }
+    if crate::convert_documents::all_pdf(items) {
+        return Some(pdf_pages_menu(items));
+    }
+    // tables and data: CSV, XLSX, ODS, JSON... into one another, or into an HTML or a Markdown table
+    let table_targets = rf_convert::table_targets(exts());
+    if !table_targets.is_empty() {
+        return Some(table_convert_menu(items, &table_targets));
+    }
+    // audio files: into one another (MP3, FLAC, WAV)
+    let audio_targets = rf_linux::convert_audio::targets(exts());
+    (!audio_targets.is_empty()).then(|| audio_convert_menu(items, &audio_targets))
+}
+
+/// The disabled last row of a submenu whose rows take Shift+click for their options.
+fn shift_hint() -> [Item; 2] {
+    [Item::Separator, Item::action(t!("Shift+click: options"), MenuIcon::None, |_, _| {}).enabled(false)]
+}
+
+/// The "Convert" submenu of pictures: one row a target format. A click converts every selected picture, next to its original,
+/// with the usual options; a click with Shift held asks for them first (quality, size, metadata, frames).
+fn picture_convert_menu(items: &[PathBuf], targets: &[rf_convert::PictureFormat]) -> Vec<Item> {
+    let mut rows: Vec<Item> = targets
+        .iter()
+        .map(|&format| {
+            let items = items.to_vec();
+            Item::action(format.label(), icon(L::FileImage), move |window, cx| {
+                if window.modifiers().shift {
+                    picture_options_dialog(items.clone(), format, window, cx);
+                } else {
+                    crate::status_center::convert_pictures(cx, items.clone(), format, rf_convert::PictureOptions::default());
+                }
+            })
+        })
+        .collect();
+    rows.extend(shift_hint());
+    rows
+}
+
+/// The qualities and the longest sides the options dialog offers.
+const CONVERT_SIDES: [u32; 5] = [4000, 2560, 1920, 1280, 800];
+
+/// What the picture options dialog's rows stand for: the quality at `quality` (the usual 90 when out of range), the longest side
+/// at `side` (0: the picture's own size), the metadata at `metadata` (0: removed) and the frames at `frames` (0: all).
+fn picture_options(quality: usize, side: usize, metadata: usize, frames: usize) -> rf_convert::PictureOptions {
+    use rf_convert::Metadata;
+    rf_convert::PictureOptions {
+        quality: crate::convert_documents::QUALITIES.get(quality).copied().unwrap_or(90),
+        max_side: side.checked_sub(1).and_then(|i| CONVERT_SIDES.get(i)).copied(),
+        metadata: match metadata {
+            1 => Metadata::KeepWithoutLocation,
+            2 => Metadata::Keep,
+            _ => Metadata::Remove,
+        },
+        first_frame_only: frames == 1,
+        ..Default::default()
+    }
+}
+
+/// Shift+click on a picture target: quality, longest side, metadata and frames, then the conversion.
+fn picture_options_dialog(items: Vec<PathBuf>, format: rf_convert::PictureFormat, window: &mut Window, cx: &mut App) {
+    use crate::prompt::{Button, Choice, Kind};
+    let cell = |i: usize| Rc::new(std::cell::Cell::new(i));
+    let (quality, side, metadata, frames) = (cell(3), cell(0), cell(0), cell(0));
+    let mut choices = Vec::new();
+    if format.lossy() {
+        let label = if format == rf_convert::PictureFormat::Webp { t!("Quality (WebP: 100 is lossless)") } else { t!("Quality") };
+        choices.push(Choice { label: label.into(), options: crate::convert_documents::QUALITIES.iter().map(|q| SharedString::from(q.to_string())).collect(), selected: quality.clone(), on_change: None });
+    }
+    choices.push(Choice {
+        label: t!("Longest side").into(),
+        options: std::iter::once(SharedString::from(t!("Original size"))).chain(CONVERT_SIDES.iter().map(|s| SharedString::from(format!("{s} px")))).collect(),
+        selected: side.clone(),
+        on_change: None,
+    });
+    if matches!(format, rf_convert::PictureFormat::Jpeg | rf_convert::PictureFormat::Png | rf_convert::PictureFormat::Webp) {
+        choices.push(Choice {
+            label: t!("Metadata (EXIF)").into(),
+            options: vec![SharedString::from(t!("Remove")), SharedString::from(t!("Keep, without location")), SharedString::from(t!("Keep all"))],
+            selected: metadata.clone(),
+            on_change: None,
+        });
+    }
+    if rf_convert::holds_animation(format) {
+        choices.push(Choice { label: t!("Frames").into(), options: vec![SharedString::from(t!("All frames")), SharedString::from(t!("First frame only"))], selected: frames.clone(), on_change: None });
+    }
+    let (title, message) = crate::convert_documents::dialog_words(format.label(), items.len());
+    let go = Button::new(t!("Convert"), Kind::Primary, move |_, _, cx| {
+        crate::status_center::convert_pictures(cx, items.clone(), format, picture_options(quality.get(), side.get(), metadata.get(), frames.get()));
+        Ok(())
+    });
+    crate::prompt::show_with(title, Some(message), None, choices, vec![go, Button::cancel()], window, cx);
+}
+
+/// A selection of pictures into a PDF: one file with a page a picture, in the selection's name order (and, for more than one
+/// picture, a PDF each). Shift+click asks for the quality first.
+fn picture_pdf_rows(items: &[PathBuf]) -> Vec<Item> {
+    let mut rows = Vec::new();
+    for one_file in [true, false] {
+        if !one_file && items.len() < 2 {
+            continue;
+        }
+        let label = match (items.len() > 1, one_file) {
+            (false, _) => "PDF".to_string(),
+            (true, true) => t!("PDF (one file)").to_string(),
+            (true, false) => t!("PDF (a file each)").to_string(),
+        };
+        let items = items.to_vec();
+        rows.push(Item::action(label, icon(L::FileText), move |window, cx| {
+            if window.modifiers().shift {
+                crate::convert_documents::pictures_pdf_options_dialog(items.clone(), one_file, window, cx);
+            } else {
+                crate::convert_documents::convert_pictures_to_pdf(cx, items.clone(), rf_convert::PictureOptions::default(), one_file);
+            }
+        }));
+    }
+    rows
+}
+
+fn text_convert_menu(items: &[PathBuf], targets: &[rf_convert::TextFormat]) -> Vec<Item> {
+    targets
+        .iter()
+        .map(|&format| {
+            let items = items.to_vec();
+            Item::action(format.label().to_string(), icon(L::FileText), move |_, cx| crate::status_center::convert_texts(cx, items.clone(), format))
+        })
+        .collect()
+}
+
+/// The document family's rows (PDF, DOCX, and text from a DOCX / EPUB / ODT): one conversion of each selected file, beside it.
+fn document_menu(items: &[PathBuf], targets: &[rf_convert::DocFormat]) -> Vec<Item> {
+    targets
+        .iter()
+        .map(|&format| {
+            let items = items.to_vec();
+            Item::action(format.label().to_string(), icon(L::FileText), move |_, cx| crate::convert_documents::convert_documents(cx, items.clone(), format))
+        })
+        .collect()
+}
+
+/// The pages of PDFs as pictures, one file a page (Shift+click: the resolution first).
+fn pdf_pages_menu(items: &[PathBuf]) -> Vec<Item> {
+    let mut rows: Vec<Item> = crate::convert_documents::PAGE_FORMATS
+        .iter()
+        .map(|&format| {
+            let items = items.to_vec();
+            Item::action(t!("{format} (a file for each page)").replace("{format}", format.label()), icon(L::FileImage), move |window, cx| {
+                if window.modifiers().shift {
+                    crate::convert_documents::pdf_pages_options_dialog(items.clone(), format, window, cx);
+                } else {
+                    let (options, dpi) = crate::convert_documents::pdf_pages_defaults();
+                    crate::convert_documents::convert_pdf_pages(cx, items.clone(), format, options, dpi);
+                }
+            })
+        })
+        .collect();
+    rows.extend(shift_hint());
+    rows
+}
+
+/// The "Convert" submenu of tables: one row a target format. With Shift held, CSV asks for its separator and JSON for its layout.
+fn table_convert_menu(items: &[PathBuf], targets: &[rf_convert::TableFormat]) -> Vec<Item> {
+    use rf_convert::TableFormat as F;
+    let mut rows: Vec<Item> = targets
+        .iter()
+        .map(|&format| {
+            let items = items.to_vec();
+            Item::action(format.label().to_string(), icon(L::FileSpreadsheet), move |window, cx| {
+                if window.modifiers().shift && matches!(format, F::Csv | F::Json) {
+                    table_options_dialog(items.clone(), format, window, cx);
+                } else {
+                    crate::status_center::convert_tables(cx, items.clone(), format, rf_convert::TableOptions::default());
+                }
+            })
+        })
+        .collect();
+    if targets.iter().any(|f| matches!(f, F::Csv | F::Json)) {
+        rows.extend(shift_hint());
+    }
+    rows
+}
+
+/// Shift+click on CSV or JSON in a table's "Convert": the separator or the layout, then the conversion.
+fn table_options_dialog(items: Vec<PathBuf>, format: rf_convert::TableFormat, window: &mut Window, cx: &mut App) {
+    use crate::prompt::{Button, Choice, Kind};
+    let pick = Rc::new(std::cell::Cell::new(0usize));
+    let (label, options): (SharedString, Vec<SharedString>) = if format == rf_convert::TableFormat::Csv {
+        (t!("Separator").into(), vec![t!("Comma (,)").into(), t!("Semicolon (;)").into()])
+    } else {
+        (t!("Layout").into(), vec![t!("Indented").into(), t!("One line").into()])
+    };
+    let choices = vec![Choice { label, options, selected: pick.clone(), on_change: None }];
+    let (title, message) = crate::convert_documents::dialog_words(format.label(), items.len());
+    let go = Button::new(t!("Convert"), Kind::Primary, move |_, _, cx| {
+        crate::status_center::convert_tables(cx, items.clone(), format, table_options(format, pick.get()));
+        Ok(())
+    });
+    crate::prompt::show_with(title, Some(message), None, choices, vec![go, Button::cancel()], window, cx);
+}
+
+/// A table dialog's row as options: the second choice is a semicolon for CSV, one line for JSON.
+fn table_options(format: rf_convert::TableFormat, pick: usize) -> rf_convert::TableOptions {
+    let second = pick == 1;
+    rf_convert::TableOptions { semicolon: second && format == rf_convert::TableFormat::Csv, compact_json: second && format == rf_convert::TableFormat::Json }
+}
+
+/// The "Convert" submenu of audio files: one row a target format; Shift+click asks for the bitrate, rate, channels and the rest first.
+fn audio_convert_menu(items: &[PathBuf], targets: &[rf_convert::AudioFormat]) -> Vec<Item> {
+    let mut rows: Vec<Item> = targets
+        .iter()
+        .map(|&format| {
+            let items = items.to_vec();
+            Item::action(format.label(), icon(L::FileMusic), move |window, cx| {
+                if window.modifiers().shift {
+                    audio_options_dialog(items.clone(), format, window, cx);
+                } else {
+                    crate::status_center::convert_audio(cx, items.clone(), format, rf_convert::AudioOptions::default());
+                }
+            })
+        })
+        .collect();
+    rows.extend(shift_hint());
+    rows
+}
+
+/// What the audio options dialog's rows offer: bitrates (kbit/s) and sample rates (Hz, after "as the source's"). MP3 has 32, 44.1
+/// and 48 kHz only: 22.05 kHz is offered for FLAC and WAV.
+const AUDIO_BITRATES: [u32; 6] = [96, 128, 160, 192, 256, 320];
+const AUDIO_RATES: [u32; 4] = [48_000, 44_100, 32_000, 22_050];
+
+/// What the dialog's rows stand for: the bitrate at `bitrate`, the sample rate at `rate` (0: the source's), the channels at `channels`
+/// (0: the source's, 1: stereo, 2: mono), the bit depth at `bits` (0: by the source, 1: 16, 2: 24) and the tags at `tags` (0: kept).
+/// A row out of range is what a plain click does.
+fn audio_options(bitrate: usize, rate: usize, channels: usize, bits: usize, tags: usize) -> rf_convert::AudioOptions {
+    rf_convert::AudioOptions {
+        bitrate_kbps: AUDIO_BITRATES.get(bitrate).copied().unwrap_or(192),
+        sample_rate: rate.checked_sub(1).and_then(|i| AUDIO_RATES.get(i)).copied(),
+        channels: match channels {
+            1 => Some(2),
+            2 => Some(1),
+            _ => None,
+        },
+        bits: match bits {
+            1 => Some(16),
+            2 => Some(24),
+            _ => None,
+        },
+        keep_tags: tags != 1,
+    }
+}
+
+/// Shift+click on an audio target: the bitrate, sample rate, channels, bit depth and tags, then the conversion.
+fn audio_options_dialog(items: Vec<PathBuf>, format: rf_convert::AudioFormat, window: &mut Window, cx: &mut App) {
+    use crate::prompt::{Button, Choice, Kind};
+    let cell = |i: usize| Rc::new(std::cell::Cell::new(i));
+    let (bitrate, rate, channels, bits, tags) = (cell(3), cell(0), cell(0), cell(0), cell(0));
+    let same = || SharedString::from(t!("Same as the source"));
+    let rates: &[u32] = if format == rf_convert::AudioFormat::Mp3 { &AUDIO_RATES[..3] } else { &AUDIO_RATES };
+    let mut choices = Vec::new();
+    if format.lossy() {
+        choices.push(Choice { label: t!("Bitrate").into(), options: AUDIO_BITRATES.iter().map(|b| SharedString::from(format!("{b} kb/s"))).collect(), selected: bitrate.clone(), on_change: None });
+    }
+    choices.push(Choice {
+        label: t!("Sample rate").into(),
+        options: std::iter::once(same()).chain(rates.iter().map(|r| SharedString::from(format!("{r} Hz")))).collect(),
+        selected: rate.clone(),
+        on_change: None,
+    });
+    choices.push(Choice { label: t!("Channels").into(), options: vec![same(), SharedString::from(t!("Stereo")), SharedString::from(t!("Mono"))], selected: channels.clone(), on_change: None });
+    if format.has_bit_depth() {
+        choices.push(Choice { label: t!("Bit depth").into(), options: vec![SharedString::from(t!("Automatic")), "16".into(), "24".into()], selected: bits.clone(), on_change: None });
+    }
+    choices.push(Choice { label: t!("Tags (title, artist, cover)").into(), options: vec![SharedString::from(t!("Keep")), SharedString::from(t!("Skip"))], selected: tags.clone(), on_change: None });
+    let (title, message) = crate::convert_documents::dialog_words(format.label(), items.len());
+    let go = Button::new(t!("Convert"), Kind::Primary, move |_, _, cx| {
+        crate::status_center::convert_audio(cx, items.clone(), format, audio_options(bitrate.get(), rate.get(), channels.get(), bits.get(), tags.get()));
+        Ok(())
+    });
+    crate::prompt::show_with(title, Some(message), None, choices, vec![go, Button::cancel()], window, cx);
+}
+
+/// The archive formats a selection of archives can be turned into: zip, 7z and tar.zst, less the one every item already is. Empty
+/// when an item is no archive rfiles reads (told by the name).
+fn archive_convert_targets(items: &[PathBuf]) -> Vec<rf_archive::Format> {
+    use rf_archive::Format;
+    if items.is_empty() || !items.iter().all(|p| crate::archive_view::is_browsable(p)) {
+        return Vec::new();
+    }
+    let is = |p: &PathBuf, f: Format| p.to_string_lossy().to_lowercase().ends_with(&format!(".{}", f.extension()));
+    [Format::Zip, Format::SevenZ, Format::TarZst].into_iter().filter(|&f| !items.iter().all(|p| is(p, f))).collect()
+}
+
+fn archive_convert_menu(items: &[PathBuf], targets: &[rf_archive::Format]) -> Vec<Item> {
+    targets
+        .iter()
+        .map(|&format| {
+            let items = items.to_vec();
+            let label = match format {
+                rf_archive::Format::Zip => "ZIP".to_string(),
+                other => other.extension().to_string(),
+            };
+            Item::action(label, icon(L::FileArchive), move |_, cx| crate::status_center::convert_archives(cx, items.clone(), format))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod convert_rows_tests {
+    use super::{audio_options, convert_rows, picture_options, table_options};
+    use std::path::PathBuf;
+
+    fn labels(items: &[&str], archives: bool, others: bool) -> Option<Vec<String>> {
+        let items: Vec<PathBuf> = items.iter().map(PathBuf::from).collect();
+        convert_rows(&items, archives, others).map(|rows| {
+            rows.iter()
+                .filter_map(|r| match r {
+                    crate::fluent_menu::Item::Action { label, enabled: true, .. } => Some(label.to_string()),
+                    _ => None,
+                })
+                .collect()
+        })
+    }
+
+    #[test]
+    fn each_kind_of_file_gets_its_own_rows() {
+        let pics = labels(&["a.png", "b.jpg"], true, true).unwrap();
+        assert!(pics.iter().any(|l| l == "WebP") && pics.iter().any(|l| l.starts_with("PDF")), "{pics:?}");
+        let one = labels(&["a.png"], true, true).unwrap();
+        assert!(one.contains(&"PDF".to_string()) && !one.iter().any(|l| l == "PNG"), "a PNG is not offered PNG: {one:?}");
+        let audio = labels(&["a.wav"], true, true).unwrap();
+        assert_eq!(audio, ["MP3", "FLAC"], "no AAC on Linux, and not what the file already is");
+        let docs = labels(&["a.md"], true, true).unwrap();
+        assert!(docs.iter().any(|l| l == "PDF") && docs.iter().any(|l| l == "DOCX"), "{docs:?}");
+        let pdf = labels(&["a.pdf"], true, true).unwrap();
+        assert_eq!(pdf.len(), 2, "{pdf:?}");
+        assert!(labels(&["a.csv"], true, true).unwrap().iter().any(|l| l.contains("XLSX")));
+        assert!(labels(&["a.zip"], true, true).is_some());
+        // mixed kinds, unknown kinds, nothing
+        assert!(labels(&["a.png", "b.wav"], true, true).is_none());
+        assert!(labels(&["a.xyz"], true, true).is_none());
+        assert!(labels(&[], true, true).is_none());
+    }
+
+    #[test]
+    fn the_menu_switches_hide_their_rows() {
+        assert!(labels(&["a.zip"], false, true).is_none(), "archives follow Compress / Extract");
+        assert!(labels(&["a.zip"], true, false).is_some());
+        assert!(labels(&["a.png"], true, false).is_none(), "the rest follow Convert");
+    }
+
+    #[test]
+    fn the_dialog_rows_as_they_open_are_what_a_plain_click_does() {
+        assert_eq!(picture_options(3, 0, 0, 0), rf_convert::PictureOptions::default());
+        assert_eq!(audio_options(3, 0, 0, 0, 0), rf_convert::AudioOptions::default());
+        assert_eq!(table_options(rf_convert::TableFormat::Csv, 0), rf_convert::TableOptions::default());
+        let o = picture_options(0, 2, 1, 1);
+        assert_eq!((o.quality, o.max_side, o.metadata, o.first_frame_only), (60, Some(2560), rf_convert::Metadata::KeepWithoutLocation, true));
+        let a = audio_options(5, 2, 2, 2, 1);
+        assert_eq!((a.bitrate_kbps, a.sample_rate, a.channels, a.bits, a.keep_tags), (320, Some(44_100), Some(1), Some(24), false));
+        assert!(table_options(rf_convert::TableFormat::Csv, 1).semicolon);
+        assert!(table_options(rf_convert::TableFormat::Json, 1).compact_json);
+    }
+}
+
+#[cfg(test)]
+mod archive_convert_tests {
+    use super::archive_convert_targets;
+    use rf_archive::Format;
+    use std::path::PathBuf;
+
+    #[test]
+    fn archives_are_offered_the_other_archive_formats() {
+        let p = |s: &str| PathBuf::from(s);
+        assert_eq!(archive_convert_targets(&[p("a.zip")]), [Format::SevenZ, Format::TarZst]);
+        assert_eq!(archive_convert_targets(&[p("a.RAR"), p("b.tar.gz")]), [Format::Zip, Format::SevenZ, Format::TarZst]);
+        assert_eq!(archive_convert_targets(&[p("a.zip"), p("b.7z")]), [Format::Zip, Format::SevenZ, Format::TarZst], "a mixed selection");
+        assert!(archive_convert_targets(&[p("a.zip"), p("b.txt")]).is_empty(), "not all archives");
+        assert!(archive_convert_targets(&[]).is_empty());
+    }
 }
 
 #[cfg(test)]

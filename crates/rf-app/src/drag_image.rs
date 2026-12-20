@@ -94,7 +94,7 @@ fn compose(ghost: &Ghost, window: &Window, scale: f32) -> Canvas {
         Horizontal,
     }
     let (flow, pad_x, pad_y, gap, box_side, label_max_w) = match &ghost.look {
-        Look::Tile { style: GridStyle::Tiles, tile_w, visual_px, .. } => (
+        Look::Tile { style: GridStyle::Tiles | GridStyle::Photos, tile_w, visual_px, .. } => (
             Flow::Vertical,
             4.0,
             4.0,

@@ -28,8 +28,9 @@ pub(crate) struct Cell {
     pub label: &'static str,
     /// Sortable: gets the click, the hover and the sort arrow.
     pub sortable: bool,
-    /// Carries the list's sort: the arrow shows on it.
-    pub active: bool,
+    /// Where the column sorts: (its place among the sort keys, the arrow's direction);
+    /// None: the column does not sort.
+    pub place: Option<(usize, SortDir)>,
     /// Width in px (the flexing Name column ignores it).
     pub width: f32,
     /// The text hugs the right edge (the Size column).
@@ -53,8 +54,8 @@ pub(crate) struct Spec {
     pub cells: Vec<Cell>,
     /// How far the strip after Name is scrolled sideways, px.
     pub h_off: f32,
-    /// The arrow's direction on the active column.
-    pub dir: SortDir,
+    /// More than one column sorts: the marks carry each sorting column's number.
+    pub multi: bool,
     /// Right-click on the bar asks the host for its menu.
     pub menu: bool,
 }
@@ -63,6 +64,8 @@ pub(crate) struct Spec {
 pub(crate) enum Event {
     /// A sortable header was clicked (the host's column index).
     Sort(usize),
+    /// A sortable header was clicked with Shift held: the host adds it to the sort.
+    SortAdded(usize),
     /// A column was dragged to `w` px — live, while the handle moves.
     Resize(usize, f32),
     /// A handle was double-clicked: fit that column to its contents.
@@ -157,7 +160,6 @@ impl Render for ColumnHeader {
                     .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_overflow(crate::theme::ellipsis()).child(c.label))
                     .relative();
             }
-            let arrow = if spec.dir == SortDir::Asc { L::ChevronUp } else { L::ChevronDown };
             let ix = c.ix;
             let d = h_flex()
                 .id(c.id)
@@ -168,12 +170,25 @@ impl Render for ColumnHeader {
                 .rounded(theme::RADIUS_SM)
                 .cursor_pointer()
                 .hover(|s| s.bg(p.hover))
-                .text_color(if c.active { p.text } else { p.text_secondary })
+                .text_color(if c.place.is_some() { p.text } else { p.text_secondary })
                 .when(c.right, |d| d.justify_end())
                 .overflow_hidden()
                 .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_overflow(crate::theme::ellipsis()).child(c.label))
-                .when(c.active, |d| d.child(Icon::new(arrow).size(px(12.)).flex_shrink_0().text_color(p.text_secondary)))
-                .on_click(cx.listener(move |_, _, _, cx| cx.emit(Event::Sort(ix))));
+                .when_some(c.place, |d, place| {
+                    // the column's own arrow, and its number once more than one column sorts
+                    let arrow = if place.1 == SortDir::Asc { L::ChevronUp } else { L::ChevronDown };
+                    d.child(
+                        h_flex()
+                            .flex_shrink_0()
+                            .items_center()
+                            .child(Icon::new(arrow).size(px(12.)).flex_shrink_0().text_color(p.text_secondary))
+                            .when(spec.multi, |d| d.child(div().text_size(px(10.)).text_color(p.text_secondary).child(format!("{}", place.0 + 1)))),
+                    )
+                })
+                // (Shift: one more column in the sort, or flips the direction of one that is)
+                .on_click(cx.listener(move |_, ev: &ClickEvent, _, cx| {
+                    if ev.modifiers().shift { cx.emit(Event::SortAdded(ix)) } else { cx.emit(Event::Sort(ix)) }
+                }));
             // every column stands at its width: they keep to the left and the leftover space
             // stays empty on the right — the flexing Name takes what's left
             if flex {

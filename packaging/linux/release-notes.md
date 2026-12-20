@@ -1,18 +1,22 @@
-Tabs can be pinned and named, dual pane shows each pane's path, the sidebar can fold its sections and list recent folders, and archives nested in archives now open.
+Files can be converted from the right-click menu, two panes or two files can be compared, and there are new Photos and Quick jump views, folder groups, vertical tabs and a Duplicates finder.
 
-## What's new since 0.14.4
+## What's new since 0.15.0
 
-- **Tabs.** Right-click a tab to **Pin** it (it keeps a small slot at the left and can't be closed by accident) or **Rename** it. Open tabs, pins and names survive the restart after an update. Two new settings, both off by default: new tabs can open beside the current one, and opening a folder that is already open in a tab switches to that tab.
-- **Dual pane.** Each pane shows its own path above it, and a click on any folder in the path goes there. Optional Back and Up buttons on each pane. You can choose which pane closes when dual pane is switched off: the right one, the left one, or the one not in use.
-- **Sidebar.** Click a section heading to fold it. **Recent folders** (Settings → Sidebar sections; off, 5 or 10) lists the folders you visited last, under the pins.
-- **Files and folders.** The filter takes a regular expression after `re:`. **New → Folders from a list…** makes a folder for each line you type. The right-click menu can show **Move to a folder** (Settings → Context menu options). Tags follow files and folders when they are moved. An optional `..` row at the top of the list goes up a folder. Clicking a group heading selects its files.
-- **Archives.** A ZIP inside a ZIP (or any archive inside another) opens like one on disk. Inside an open archive the command bar has an **Extract** button. Extracting stops before it starts when the destination doesn't have the space.
-- **Preview pane.** CSV and TSV files show as a table.
-- **Columns view.** Folders inside archives list their files in every column, the columns get a horizontal scrollbar, and dropping files on a side column moves them into that column's folder.
-- **Grid view** can show each item's size under its name (a switch in Settings).
-- **Command palette:** Toggle single-click to open.
+- **Convert.** Right-click pictures, documents, tables, audio or archives for **Convert**. Pictures go to JPEG, PNG, WebP, AVIF, JPEG XL, TIFF, GIF and more, or into a PDF. Text, Markdown, HTML, DOCX, EPUB and ODT convert to each other and to PDF. PDF pages become pictures. CSV, XLSX, ODS and JSON tables convert to each other. Audio goes to MP3, FLAC or WAV. Archives go to ZIP, 7z or tar.zst. Shift+click a format for its options. The original is never replaced. (Settings → Context menu options → Convert.)
+- **Compare.** Shift+F2 marks what differs between the two panes, optionally including subfolders and file contents, and **Select what's different** selects what to copy across. Space with two files selected shows them side by side, with the changed lines marked; Settings can show the same comparison in the preview pane.
+- **Photos view** (Ctrl+Shift+6) lays pictures and videos out in rows at their own shapes, grouped by month.
+- **Quick jump** (Ctrl+G) opens open, pinned, recent or indexed folders and files as you type.
+- **Disk usage** has a **Duplicates** tab that finds extra copies of files and moves them to the Trash, with Ctrl+Z to undo.
+- **Sorting.** Shift+click a Details column header to sort by up to four columns.
+- **Sidebar folder groups** under names of your own (Settings → Sidebar sections).
+- **Tabs in a column** at the left of the window, which can collapse to icons (Settings → Vertical tabs).
+- **Drag and drop.** A drag that rests on a folder opens it (Settings → Files).
+- **Keyboard.** Optional Total Commander keys (F5–F8, Insert, Space, *), and Tab can move focus between the tabs, the sidebar and the panes.
+- **Status bar** can show the total length of the selected audio and video files.
+- **Sound** when a long copy or move finishes (Settings).
+- **Screen readers** (Orca) can read the file list, tabs, sidebar and toolbar.
 
-**Updating:** from 0.8.0 or newer, Settings → About → Install (or the dot on Settings, or the status bar's "rfiles 0.15.0 available"). From 0.7.0 or older, install by hand once as below.
+**Updating:** from 0.8.0 or newer, Settings → About → Install (or the dot on Settings, or the status bar's "rfiles 0.16.0 available"). From 0.7.0 or older, install by hand once as below.
 
 ## Install
 
