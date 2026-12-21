@@ -6517,5 +6517,15 @@
  {
   "id": "b3a43630",
   "en": "Yes"
+ },
+ {
+  "id": "071d0973",
+  "en": "Rename a new item right away",
+  "new": true
+ },
+ {
+  "id": "268413c9",
+  "en": "After creating a new file or folder, open its name for editing at once with the name selected. Off: the new item is only selected.",
+  "new": true
  }
 ]

@@ -167,6 +167,10 @@ pub fn change_case(s: &str, k: CaseKind) -> String {
 
 fn format_date(ms: i64) -> String {
     use chrono::{DateTime, Local};
+    // 0 is an unknown time (a creation time the file system doesn't give), not 1 January 1970
+    if ms == 0 {
+        return String::new();
+    }
     DateTime::from_timestamp_millis(ms)
         .map(|d| d.with_timezone(&Local).format("%Y-%m-%d").to_string())
         .unwrap_or_default()
@@ -446,6 +450,8 @@ mod tests {
         let it = vec![RenameItem::new("a.txt", false, 1_700_000_000_000)];
         let r = ok(compute(&it, &pat("{date}", 1, 1)));
         assert!(r[0].ends_with(".txt") && r[0].len() == "2023-11-14.txt".len(), "{r:?}");
+        // an unknown time leaves the token empty, not 1970-01-01
+        assert_eq!(ok(compute(&items(&["a.txt"]), &pat("{date}x", 1, 1))), ["x.txt"]);
     }
 
     #[test]
