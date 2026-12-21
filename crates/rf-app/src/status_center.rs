@@ -1646,7 +1646,7 @@ fn render_details(op: &OpState, p: &Palette) -> AnyElement {
     let mut y_labels: Vec<String> = Vec::new();
     let mut v = top;
     while v > -1e-9 {
-        y_labels.push(if v <= 1e-9 { axis_unit.to_string() } else { y_label(v) });
+        y_labels.push(if v <= 1e-9 { "0".to_string() } else { y_label(v) });
         v -= step;
     }
     // the time ticks: every 5 s in the window, every 10 s once the window is wide
@@ -1663,13 +1663,18 @@ fn render_details(op: &OpState, p: &Palette) -> AnyElement {
     let fy = (1.0 - (ly / top).clamp(0.0, 1.0)) as f32;
 
     let plot = div()
+        // no flex_1 here: a column-flex child with flex-basis 0 collapses, and the
+        // absolute children (canvas, badge) then inherit the collapsed height
         .relative()
-        .flex_1()
         .h(px(96.))
         .child(
-            // the plot as SVG: crisp at any scale, its colors from the theme, and no paint-layer
-            // surprises (the canvas route drew nothing in practice)
-            svg().data(speed_chart::svg(&curve, x0, x1, top, lx, ly, step, line_c, fill_c, muted_c).as_bytes()).w_full().h_full(),
+            // the plot as SVG: crisp at any scale, its colors from the theme. The element
+            // paints only when a text color is set (it stands in for currentColor).
+            svg()
+                .data(speed_chart::svg(&curve, x0, x1, top, lx, ly, step, line_c, fill_c, muted_c).as_bytes())
+                .text_color(p.text)
+                .w_full()
+                .h_full(),
         )
         // the badge over the current point: the speed right now, in the reference's box
         .child(
@@ -1689,6 +1694,8 @@ fn render_details(op: &OpState, p: &Palette) -> AnyElement {
                 .child(div().text_xs().text_color(p.text).child(speed_text(cur))),
         );
     let chart = h_flex()
+        // the y-label column lines up with the plot's top, not the middle of the row
+        .items_start()
         .gap_2()
         .child(
             div()

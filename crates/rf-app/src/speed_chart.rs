@@ -260,6 +260,17 @@ mod tests {
     }
 
     #[test]
+    fn the_plot_svg_rasterizes() {
+        // the real usvg renderer, exactly the route the element takes: if the string has
+        // anything the rasterizer chokes on, this fails instead of painting nothing
+        let pts: Vec<(f64, f64)> = (0..24).map(|i| (i as f64 * 1.3, 20.0 + (i as f64 * 53.0) % 97.0)).collect();
+        let curve = catmull_rom(&pts, 4);
+        let s = svg(&curve, 0.0, 30.0, 120.0, 29.0, 90.0, 30.0, 0x005FB8, 0x6366F1, 0x64748B);
+        let r = gpui_kit::SvgRenderer::new(std::sync::Arc::new(()));
+        let _ = r.render_single_frame(s.as_bytes(), 2.0).expect("the plot SVG must rasterize");
+    }
+
+    #[test]
     fn axes_land_on_round_numbers() {
         assert_eq!(nice_step(133.0), 200.0);
         assert_eq!(nice_step(48.0), 50.0);
