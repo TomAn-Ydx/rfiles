@@ -9,7 +9,7 @@
 use std::time::Instant;
 
 /// The window the graph shows, in seconds (the curve fills it, then scrolls through it).
-pub const WINDOW: f64 = 30.0;
+pub const WINDOW: f64 = 35.0;
 /// Samples older than this are dropped (the window plus room for the spline's left anchor).
 pub const KEEP: f64 = WINDOW + 10.0;
 /// A hard ceiling on the buffer, so a tick storm cannot grow it without bound.
@@ -242,8 +242,8 @@ mod tests {
         assert_eq!(pts.last(), Some(&(5.0, 100.0)));
         // past it: the window slides, old segments leave
         let (x0, x1, pts) = graph_points(&s, at(base, 40.0), 0.0);
-        assert!((x0 - 10.0).abs() < 1e-9 && (x1 - 40.0).abs() < 1e-9);
-        assert!(pts.iter().all(|(t, _)| *t >= 10.0 - 1e-9));
+        assert!((x0 - 5.0).abs() < 1e-9 && (x1 - 40.0).abs() < 1e-9);
+        assert!(pts.iter().all(|(t, _)| *t >= 5.0 - 1e-9));
     }
 
     #[test]

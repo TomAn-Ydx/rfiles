@@ -1588,8 +1588,10 @@ fn render_details(op: &OpState, p: &Palette) -> AnyElement {
     let cur = if op.paused.load(Ordering::Relaxed) && matches!(op.phase, OpPhase::Running) { 0.0 } else { op.ema.unwrap_or(0.0) };
     let samples: Vec<Sample> = op.samples.iter().copied().collect();
     let avg = speed_chart::average_rate(&samples);
-    let (x0, x1, pts) = speed_chart::graph_points(&samples, now, cur);
-    let curve = speed_chart::catmull_rom(&pts, 8);
+    let (x0, _x1, pts) = speed_chart::graph_points(&samples, now, cur);
+    // the axis is pinned: times rebase onto the window's start, so the scale never
+    // moves and no tick flickers in or out — 0 s is always the window's left edge
+    let curve: Vec<(f64, f64)> = speed_chart::catmull_rom(&pts, 8).into_iter().map(|(t, v)| (t - x0, v)).collect();
     let peak = curve.iter().fold(0.0f64, |m, (_, v)| m.max(*v));
     let (step, top) = speed_chart::axis(peak);
     // TEMP (speed-graph debug): what the plot is asked to draw, at most twice a second
@@ -1649,17 +1651,15 @@ fn render_details(op: &OpState, p: &Palette) -> AnyElement {
         y_labels.push(if v <= 1e-9 { "0".to_string() } else { y_label(v) });
         v -= step;
     }
-    // the time ticks: every 5 s in the window, every 10 s once the window is wide
-    let xs = if x1 - x0 > 60.0 { 10.0 } else { 5.0 };
+    // the time ticks: fixed at 0 s…35 s, every 5 s, at the same place always
     let mut x_labels: Vec<(f32, String)> = Vec::new();
-    let mut v = (x0 / xs).ceil() * xs;
-    while v <= x1 + 1e-9 {
-        let f = ((v - x0) / (x1 - x0).max(1e-9)) as f32;
-        x_labels.push((f.clamp(0.0, 1.0), format!("{}{}", v as i64, t!("s"))));
-        v += xs;
+    let mut v = 0.0;
+    while v <= speed_chart::WINDOW + 1e-9 {
+        x_labels.push(((v / speed_chart::WINDOW) as f32, format!("{}{}", v as i64, t!("s"))));
+        v += 5.0;
     }
     let (lx, ly) = curve.last().copied().unwrap_or((0.0, 0.0));
-    let fx = (((lx - x0) / (x1 - x0).max(1e-9)) as f32).clamp(0.02, 0.98);
+    let fx = ((lx / speed_chart::WINDOW) as f32).clamp(0.02, 0.98);
     let fy = (1.0 - (ly / top).clamp(0.0, 1.0)) as f32;
 
     let plot = div()
@@ -1671,7 +1671,7 @@ fn render_details(op: &OpState, p: &Palette) -> AnyElement {
             // the plot as SVG: crisp at any scale, its colors from the theme. The element
             // paints only when a text color is set (it stands in for currentColor).
             svg()
-                .data(speed_chart::svg(&curve, x0, x1, top, lx, ly, step, line_c, fill_c, muted_c).as_bytes())
+                .data(speed_chart::svg(&curve, 0.0, speed_chart::WINDOW, top, lx, ly, step, line_c, fill_c, muted_c).as_bytes())
                 .text_color(p.text)
                 .w_full()
                 .h_full(),
