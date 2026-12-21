@@ -171,13 +171,20 @@ pub fn svg(curve: &[(f64, f64)], x0: f64, x1: f64, top: f64, lx: f64, ly: f64, s
                 hex(line)
             ));
         }
-        // the dashed guide under the current point, and the point itself
+        // the dashed guide under the current point, and the point itself. The dashes are
+        // drawn segment by segment: tiny-skia's own dashing fails on this path under the
+        // stretched viewBox and floods the log with "path dashing failed".
         let cx = x_at(lx).round();
-        s.push_str(&format!(
-            "<line x1=\"{cx}\" y1=\"{H}\" x2=\"{cx}\" y2=\"{:.1}\" stroke=\"{}\" stroke-opacity=\"0.7\" stroke-width=\"1.5\" stroke-dasharray=\"4 4\" vector-effect=\"non-scaling-stroke\" />",
-            y_at(ly),
-            hex(muted)
-        ));
+        let gy = y_at(ly);
+        let mut dy = H;
+        while dy > gy + 0.5 {
+            let d1 = (dy - 4.0).max(gy);
+            s.push_str(&format!(
+                "<line x1=\"{cx}\" y1=\"{dy:.1}\" x2=\"{cx}\" y2=\"{d1:.1}\" stroke=\"{}\" stroke-opacity=\"0.7\" stroke-width=\"1.5\" vector-effect=\"non-scaling-stroke\" />",
+                hex(muted)
+            ));
+            dy -= 8.0;
+        }
         s.push_str(&format!(
             "<circle cx=\"{cx}\" cy=\"{:.1}\" r=\"4\" fill=\"{}\" />",
             y_at(ly),
@@ -253,7 +260,9 @@ mod tests {
         let s = svg(&curve, 0.0, 30.0, 400.0, 15.0, 300.0, 100.0, 0x38D9FF, 0x6366F1, 0x94A3B8);
         assert!(s.starts_with("<svg") && s.ends_with("</svg>"));
         assert!(!s.contains("NaN"), "no NaN in {s}");
-        assert!(s.contains("polyline") && s.contains("circle") && s.contains("stroke-dasharray") && s.contains("linearGradient"));
+        assert!(s.contains("polyline") && s.contains("circle") && s.contains("linearGradient"));
+        // the guide is hand-drawn dashes: tiny-skia must never be asked to dash anything
+        assert!(!s.contains("stroke-dasharray"));
         // no curve yet: the grid alone
         let empty = svg(&[], 0.0, 30.0, 400.0, 0.0, 0.0, 100.0, 0x38D9FF, 0x6366F1, 0x94A3B8);
         assert!(!empty.contains("polyline"));
