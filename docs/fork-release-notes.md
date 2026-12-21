@@ -38,6 +38,15 @@ v0.17.0 merges are recorded below. Everything below describes the state of
 - **Same-folder drops**: dragging a copy into the folder it already lives in
   is allowed in copy mode, and copies are numbered `(1)`, `(2)`, … Moving into
   the same folder is still refused.
+- **Extract items in the drop menu**: when at least one supported archive is
+  among the dragged files, the drop menu (right-button drag, and the "Ask"
+  action) adds **Extract here** and **Extract smartly**. Both act on the
+  archives alone — other selected files are ignored. *Extract here* dumps
+  every archive's contents as they are into the folder dropped on (no folder
+  per archive); *Extract smartly* places each one smartly (as-is under one
+  root or a single file, otherwise in a folder named after it). Password
+  prompts, the Status Center's progress and cancel work as with the
+  right-click menu.
 - A second launch of rfiles can open its own window instead of focusing the
   first (setting).
 
@@ -104,6 +113,11 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   followed to the file system the item really lives on; `Format…` appears only
   for drives that really are external.
 - One column header for the folder and the Trash.
+- **Folders inside archives show a folder icon**: a member folder of a zip
+  has no path on disk, so the icon loader used to fall back to a generic
+  *file* icon — the item looked like an extensionless file instead of a
+  folder. Archive folders now get the plain theme folder icon, in the details
+  list and the grid alike.
 - The **Details (preview) pane** scrolls with a vertical scrollbar when its
   content is taller than the pane — shown while scrolling and fading out like
   the file list's, following the "Show scrollbar" setting. It starts at the

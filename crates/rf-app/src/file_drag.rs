@@ -232,29 +232,49 @@ pub fn perform(cx: &mut App, sources: Vec<PathBuf>, dest: PathBuf, act: Option<A
 }
 
 /// The drop menu (Settings → Drag and drop: "Ask", and the right-button drag): what to do with
-/// the files over a folder.
+/// the files over a folder. Archives among them add the two extract items — they act on the
+/// archives alone, whatever else was dragged stays out of them.
 pub fn drop_menu(sources: Vec<PathBuf>, dest: PathBuf, window: &mut Window, cx: &mut App) {
     use crate::fluent_menu::{Item, Menu, MenuIcon};
-    let menu = Menu {
-        quick: Vec::new(),
-        items: vec![
-            Item::action(crate::t!("Copy here"), MenuIcon::Lucide(L::Copy), {
-                let (s, d) = (sources.clone(), dest.clone());
-                move |_, cx| crate::status_center::transfer(cx, rf_linux::fileops::Transfer::Copy, s.clone(), d.clone())
-            }),
-            Item::action(crate::t!("Move here"), MenuIcon::Lucide(L::FolderInput), {
-                let (s, d) = (sources.clone(), dest.clone());
-                move |_, cx| crate::status_center::transfer(cx, rf_linux::fileops::Transfer::Move, s.clone(), d.clone())
-            }),
-            Item::action(crate::t!("Create link"), MenuIcon::Lucide(L::Link), {
-                let (s, d) = (sources, dest);
-                move |_, cx| crate::ops::links_op(cx, vec![(d.clone(), s.clone())], |_, _| {})
-            }),
-            Item::Separator,
-            Item::action(crate::t!("Cancel"), MenuIcon::Lucide(L::X), |_, _| {}),
-        ],
-    };
-    crate::fluent_menu::show(menu, window.mouse_position(), window, cx);
+    let archives = archives_among(&sources);
+    let mut items = vec![
+        Item::action(crate::t!("Copy here"), MenuIcon::Lucide(L::Copy), {
+            let (s, d) = (sources.clone(), dest.clone());
+            move |_, cx| crate::status_center::transfer(cx, rf_linux::fileops::Transfer::Copy, s.clone(), d.clone())
+        }),
+        Item::action(crate::t!("Move here"), MenuIcon::Lucide(L::FolderInput), {
+            let (s, d) = (sources.clone(), dest.clone());
+            move |_, cx| crate::status_center::transfer(cx, rf_linux::fileops::Transfer::Move, s.clone(), d.clone())
+        }),
+        Item::action(crate::t!("Create link"), MenuIcon::Lucide(L::Link), {
+            let (s, d) = (sources.clone(), dest.clone());
+            move |_, cx| crate::ops::links_op(cx, vec![(d.clone(), s.clone())], |_, _| {})
+        }),
+    ];
+    if !archives.is_empty() {
+        // here: everything as it is, straight into the folder — no folder per archive
+        let (a, d) = (archives.clone(), dest.clone());
+        items.push(Item::action(crate::t!("Extract here"), MenuIcon::Lucide(L::FolderDown), move |_, cx| {
+            crate::status_center::extract_to(cx, a.clone(), crate::status_center::ExtractTo::Into(d.clone()))
+        }));
+        // smartly: each archive its own smart way inside the folder
+        items.push(Item::action(crate::t!("Extract smartly"), MenuIcon::Lucide(L::Zap), move |_, cx| {
+            crate::status_center::extract_to(cx, archives.clone(), crate::status_center::ExtractTo::SmartInto(dest.clone()))
+        }));
+    }
+    items.push(Item::Separator);
+    items.push(Item::action(crate::t!("Cancel"), MenuIcon::Lucide(L::X), |_, _| {}));
+    crate::fluent_menu::show(Menu { quick: Vec::new(), items }, window.mouse_position(), window, cx);
+}
+
+/// The archive files among `sources`: supported by name, and real — a member inside another
+/// archive has no file of its own to extract. One is enough for the extract items to show.
+fn archives_among(sources: &[PathBuf]) -> Vec<PathBuf> {
+    sources
+        .iter()
+        .filter(|p| rf_archive::is_supported(p) && crate::archive_view::split_inside(p).is_none())
+        .cloned()
+        .collect()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -541,7 +561,7 @@ impl Render for Ghost {
 
 #[cfg(test)]
 mod tests {
-    use super::{Action, Badge, Ghost, Look, Mods, action, begin, mods_action, peek, take};
+    use super::{Action, Badge, Ghost, Look, Mods, action, archives_among, begin, mods_action, peek, take};
     use gpui_kit::ExternalPaths;
     use std::path::PathBuf;
 
@@ -632,5 +652,25 @@ mod tests {
         ] {
             assert_eq!(action(&[src.clone()], &dest, mods, &s), mods_action(mods, &s));
         }
+    }
+
+    #[test]
+    fn the_extract_items_pick_the_archives_only() {
+        let tmp = std::env::temp_dir().join(format!("rf-dnd-extract-{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(tmp.join("notes.txt"), b"x").unwrap();
+        std::fs::write(tmp.join("a.zip"), b"x").unwrap();
+        std::fs::write(tmp.join("c.7z"), b"x").unwrap();
+        // a real file named like an archive: a member inside it has no file of its own
+        std::fs::write(tmp.join("outer.zip"), b"x").unwrap();
+        let (txt, zip, zip2, inner) = (tmp.join("notes.txt"), tmp.join("a.zip"), tmp.join("c.7z"), tmp.join("outer.zip").join("b.zip"));
+        // one archive among plain files is enough; the member of another archive is not one
+        assert_eq!(archives_among(&[txt.clone(), zip.clone(), inner]), vec![zip.clone()]);
+        // several: all of them, in drag order
+        assert_eq!(archives_among(&[txt.clone(), zip.clone(), zip2.clone()]), vec![zip, zip2]);
+        // none: no extract items
+        assert!(archives_among(&[txt]).is_empty());
+        assert!(archives_among(&[]).is_empty());
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

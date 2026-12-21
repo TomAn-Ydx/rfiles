@@ -186,6 +186,12 @@ impl ImageCache {
     /// Small shell icon for a row. Generic types are cached per extension; folders per folder,
     /// since a `.directory` file or a well-known place gives each one a picture of its own.
     pub fn icon(&mut self, dir: &Path, e: &Entry, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
+        // a folder inside an archive has no real path on disk: asking the shell would stat a
+        // path that does not exist, fail, and hand back a generic *file* icon. Give it the plain
+        // theme folder instead — the picture any folder without a look of its own gets.
+        if e.is_dir() && crate::archive_view::is_browsable_path(dir) {
+            return self.theme_icon(&["folder", "inode-directory"], ICON_PX, cx);
+        }
         // folders are as numerous as launchers, so theirs go in the LRU too
         let unique = e.is_dir() || has_unique_icon(&e.ext);
         let key = if e.is_dir() {
@@ -241,6 +247,10 @@ impl ImageCache {
     }
 
     pub fn thumbnail(&mut self, dir: &Path, e: &Entry, size: u32, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
+        // a folder inside an archive has no real path on disk (see `icon`): the theme folder
+        if e.is_dir() && crate::archive_view::is_browsable_path(dir) {
+            return self.theme_icon(&["folder", "inode-directory"], size, cx);
+        }
         let wants_thumb = crate::icons::has_thumbnail(e);
         // a folder's picture is its own now, so it is tracked and evicted like any other
         let per_file = wants_thumb || e.is_dir() || has_unique_icon(&e.ext);
