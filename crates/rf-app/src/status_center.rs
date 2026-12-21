@@ -1499,23 +1499,15 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette) -> AnyElement {
                     .on_click({
                         let ops_e = ops.clone();
                         move |_, _, cx| {
-                            let running = ops_e
-                                .read(cx)
-                                .ops
-                                .iter()
-                                .find(|x| x.id == op_id)
-                                .map(|o| matches!(o.phase, OpPhase::Running))
-                                .unwrap_or(false);
                             ops_e.update(cx, |o, cx| {
                                 if let Some(op) = o.ops.iter_mut().find(|x| x.id == op_id) {
                                     op.expanded = !op.expanded;
                                     cx.notify();
                                 }
                             });
-                            // the curve slides between progress ticks: wake it while it can move
-                            if running {
-                                spawn_scroll(ops_e.clone(), op_id, cx);
-                            }
+                            // the curve slides between progress ticks: the wake-up loop
+                            // (idempotent) covers this card and every other one
+                            ensure_scroll(ops_e.clone(), cx);
                         }
                     }),
             )
@@ -1556,30 +1548,30 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette) -> AnyElement {
 /// While an expanded card's operation runs, wake the graph every 150 ms so the curve slides
 /// smoothly between progress ticks. The loop ends by itself when the card collapses, the panel
 /// closes, the operation ends or the work is paused.
-fn spawn_scroll(entity: Entity<Ops>, id: u64, cx: &mut App) {
+/// The graph's wake-up: one loop for the app's whole life, awake while a card's
+/// details are open over a running operation. The old per-card spawn died on
+/// events it should not have seen (a theme switch, a reopened panel), leaving
+/// the graph moving only with the cursor; a permanent loop cannot die early.
+fn ensure_scroll(entity: Entity<Ops>, cx: &mut App) {
+    static SPAWNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if SPAWNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
     cx.spawn(async move |cx| {
         loop {
-            let need = entity
-                .update(cx, |o, cx| {
-                    let op = o.ops.iter().find(|x| x.id == id);
-                    let need = o.open && op.is_some_and(|x| x.expanded && matches!(x.phase, OpPhase::Running));
-                    // paused: the graph keeps running — a zero-rate sample each tick
+            entity.update(cx, |o, cx| {
+                let live = o.open && o.ops.iter().any(|x| x.expanded && matches!(x.phase, OpPhase::Running));
+                if live {
+                    // paused cards keep the graph running: a zero-rate sample each tick
                     // makes the curve fall to 0 and the window slide on
-                    if need {
-                        if let Some(x) = o.ops.iter_mut().find(|x| x.id == id) {
-                            if x.paused.load(Ordering::Relaxed) {
-                                x.push_work(Instant::now(), x.last_work, x.unit.unwrap_or(WorkUnit::Byte), x.work_total);
-                            }
+                    for x in o.ops.iter_mut() {
+                        if x.expanded && matches!(x.phase, OpPhase::Running) && x.paused.load(Ordering::Relaxed) {
+                            x.push_work(Instant::now(), x.last_work, x.unit.unwrap_or(WorkUnit::Byte), x.work_total);
                         }
                     }
-                    if need {
-                        cx.notify();
-                    }
-                    need
-                });
-            if !need {
-                return;
-            }
+                    cx.notify();
+                }
+            });
             cx.background_executor().timer(Duration::from_millis(150)).await;
         }
     })
