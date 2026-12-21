@@ -1,22 +1,28 @@
-Files can be converted from the right-click menu, two panes or two files can be compared, and there are new Photos and Quick jump views, folder groups, vertical tabs and a Duplicates finder.
+Convert pictures from a terminal, have the convert dialogs remember their settings, and rename new items right away, plus a round of fixes from upstream.
 
-## What's new since 0.15.0
+## What's new since 0.16.0
 
-- **Convert.** Right-click pictures, documents, tables, audio or archives for **Convert**. Pictures go to JPEG, PNG, WebP, AVIF, JPEG XL, TIFF, GIF and more, or into a PDF. Text, Markdown, HTML, DOCX, EPUB and ODT convert to each other and to PDF. PDF pages become pictures. CSV, XLSX, ODS and JSON tables convert to each other. Audio goes to MP3, FLAC or WAV. Archives go to ZIP, 7z or tar.zst. Shift+click a format for its options. The original is never replaced. (Settings → Context menu options → Convert.)
-- **Compare.** Shift+F2 marks what differs between the two panes, optionally including subfolders and file contents, and **Select what's different** selects what to copy across. Space with two files selected shows them side by side, with the changed lines marked; Settings can show the same comparison in the preview pane.
-- **Photos view** (Ctrl+Shift+6) lays pictures and videos out in rows at their own shapes, grouped by month.
-- **Quick jump** (Ctrl+G) opens open, pinned, recent or indexed folders and files as you type.
-- **Disk usage** has a **Duplicates** tab that finds extra copies of files and moves them to the Trash, with Ctrl+Z to undo.
-- **Sorting.** Shift+click a Details column header to sort by up to four columns.
-- **Sidebar folder groups** under names of your own (Settings → Sidebar sections).
-- **Tabs in a column** at the left of the window, which can collapse to icons (Settings → Vertical tabs).
-- **Drag and drop.** A drag that rests on a folder opens it (Settings → Files).
-- **Keyboard.** Optional Total Commander keys (F5–F8, Insert, Space, *), and Tab can move focus between the tabs, the sidebar and the panes.
-- **Status bar** can show the total length of the selected audio and video files.
-- **Sound** when a long copy or move finishes (Settings).
-- **Screen readers** (Orca) can read the file list, tabs, sidebar and toolbar.
+- **`rfiles convert`.** `rfiles convert <files…> --to <format> [--quality 1-100] [--max <px>]` converts pictures from a terminal, the same way as the right-click Convert. New files go beside the originals. Note that `rfiles convert` no longer opens a folder called `convert`; use `rfiles ./convert` for that.
+- **Convert dialogs remember.** Shift+click a picture, audio or table format and the dialog's last row, "Remember these settings", keeps your choices for that format, also for a plain click. ICO offers only icon sizes (256 down to 16 px).
+- **Rename a new item right away.** A new folder, text file or template opens its name for editing (Settings → Files, on by default).
+- **F5 keeps your place.** Reloading a folder keeps the selection and the scroll position.
+- **Preview pane.** Drag the line under the picture to change its height.
+- **Disk usage.** Back and Forward (toolbar, Alt+Left/Right, mouse side buttons) step up and down through its folders before leaving the view.
+- **Dates.** The system locale's date format is offered first among the date presets, marked "(system)".
+- **Tabs.** Close tabs to the right or left are in the command palette, so they can have keyboard shortcuts.
+- **Wayland.** When the compositor won't open a window, rfiles opens it through X11 (Xwayland) instead of quitting.
 
-**Updating:** from 0.8.0 or newer, Settings → About → Install (or the dot on Settings, or the status bar's "rfiles 0.16.0 available"). From 0.7.0 or older, install by hand once as below.
+## Fixes
+
+- Converting: FLAC files with a short last block, landscape Word and OpenDocument pages to PDF, Windows-1254 CSV files, and files with very long names.
+- Cancel stops a 7z at once, even while its last chunks are being compressed.
+- Files from before 1970 show their real date, and an unknown date in a rename pattern stays empty.
+- Tags follow the files inside a folder that is renamed or moved.
+- "60 min ago" now reads "1 h ago", and sizes round cleanly ("100 KB", not "100.0 KB").
+- Sorting by name is faster in large folders.
+- A dropdown closes when the page scrolls under it.
+
+**Updating:** from 0.8.0 or newer, Settings → About → Install (or the dot on Settings, or the status bar's "rfiles 0.17.0 available"). From 0.7.0 or older, install by hand once as below.
 
 ## Install
 

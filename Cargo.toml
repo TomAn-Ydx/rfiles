@@ -1,14 +1,18 @@
 [workspace]
 resolver = "3"
+# fuzz/ is a cargo-fuzz project (nightly + sanitizers), a workspace of its own.
+exclude = ["fuzz"]
 members = ["crates/rf-core", "crates/rf-linux", "crates/rf-app", "crates/rf-archive", "crates/rf-player", "crates/rf-convert", "crates/rf-jxl"]
 
 [workspace.package]
-version = "0.16.0"
+version = "0.17.0"
 edition = "2024"
 license = "MIT"
 publish = false
 
 [workspace.dependencies]
+# property tests (dev-dependency of rf-core only)
+proptest = { version = "1", default-features = false, features = ["std"] }
 alacritty_terminal = "0.26"
 rf-core = { path = "crates/rf-core" }
 rf-linux = { path = "crates/rf-linux" }

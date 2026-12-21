@@ -128,6 +128,70 @@ pub fn parse_date_pattern(pattern: &str) -> Result<String, String> {
     Ok(out)
 }
 
+/// The date pattern (as [`parse_date_pattern`] reads it) for a locale's short date and time formats
+/// (`nl_langinfo`'s D_FMT and T_FMT, in strftime's form), for Settings' "the system's format". The time
+/// drops its seconds and zone, as the file list shows times. `None` for the C locale (no regional format
+/// chosen) and for what a pattern can't say: day names, a 12-hour clock's AM/PM is dropped (patterns are
+/// 24-hour), and letters between the fields (they would read as fields).
+pub fn pattern_from_strftime(date: &str, time: &str) -> Option<String> {
+    // (the C and POSIX locale, also what glibc gives for C.UTF-8)
+    if date == "%m/%d/%y" && time == "%H:%M:%S" {
+        return None;
+    }
+    fn convert(f: &str, out: &mut String) -> Option<()> {
+        let mut chars = f.chars();
+        while let Some(c) = chars.next() {
+            if c != '%' {
+                // a letter between the fields would be read as a field
+                if c.is_alphabetic() {
+                    return None;
+                }
+                out.push(c);
+                continue;
+            }
+            // (glibc's flags: "%-d", "%_H", "%0e", "%Ey" and "%Od" are the same fields here)
+            let mut code = chars.next()?;
+            while matches!(code, '-' | '_' | '0' | '^' | '#' | 'E' | 'O') {
+                code = chars.next()?;
+            }
+            out.push_str(match code {
+                'd' => "dd",
+                'e' => "d",
+                'm' => "mm",
+                'Y' => "yyyy",
+                'y' | 'C' => "yy",
+                'b' | 'h' => "mmm",
+                'B' => "mmmm",
+                'F' => "yyyy-mm-dd",
+                'D' | 'x' => "mm/dd/yy",
+                'H' | 'I' => "hh",
+                'k' | 'l' => "h",
+                'M' => "mm",
+                'T' | 'R' | 'X' => "hh:mm",
+                'r' => "hh:mm",
+                'p' | 'P' | 'Z' | 'z' => "",
+                '%' => "%",
+                't' => " ",
+                'n' => " ",
+                _ => return None,
+            });
+        }
+        Some(())
+    }
+    // the time without its seconds: with the mark before them (":", ".") or the word after them (ja_JP "%S秒")
+    let mut t = time.replace("%T", "%H:%M").replace("%r", "%I:%M %p");
+    for s in [":%S", ".%S", "%S秒", " %S초", "%S초", "%S"] {
+        t = t.replace(s, "");
+    }
+    let (mut d, mut tm) = (String::new(), String::new());
+    convert(date, &mut d)?;
+    convert(&t, &mut tm)?;
+    let pattern = format!("{} {}", d.trim(), tm.split_whitespace().collect::<Vec<_>>().join(" "));
+    let pattern = pattern.trim().to_string();
+    parse_date_pattern(&pattern).ok()?;
+    Some(pattern)
+}
+
 /// What `pattern` gives for `ms` (Settings shows it as a preview); `None` when the pattern
 /// isn't valid.
 pub fn preview_date_pattern(pattern: &str, ms: i64) -> Option<String> {
@@ -173,6 +237,15 @@ fn size_with(bytes: u64, en: bool, decimal: bool) -> String {
         v /= base;
         u += 1;
     }
+    // The decimals follow the value as printed, not the value before rounding: 99.96 KB is
+    // "100 KB", not "100.0 KB", and 9.996 KB is "10.0 KB", not "10.00 KB".
+    let v = if v >= 100.0 {
+        v
+    } else if v >= 10.0 {
+        (v * 10.0).round() / 10.0
+    } else {
+        (v * 100.0).round() / 100.0
+    };
     let s = if v >= 100.0 {
         format!("{v:.0}")
     } else if v >= 10.0 {
@@ -198,7 +271,8 @@ pub fn datetime_full(ms: i64) -> String {
 }
 
 fn datetime_with(ms: i64, chrono: &str, relative: bool, now: i64) -> String {
-    if ms <= 0 {
+    // only 0 is no time: a negative one is a real date before 1970
+    if ms == 0 {
         return String::new();
     }
     let chrono::LocalResult::Single(dt) = Local.timestamp_millis_opt(ms) else { return String::new() };
@@ -207,7 +281,11 @@ fn datetime_with(ms: i64, chrono: &str, relative: bool, now: i64) -> String {
         let recent = match secs {
             s if s < 0 => None,
             s if s < 45 => return tr("just now").to_string(),
-            s if s < 3600 => Some((((s + 30) / 60).max(1), tr("{n} min ago"))),
+            // (rounded to the nearest minute, and 60 of them is the hour it rounds to)
+            s if s < 3600 => match ((s + 30) / 60).max(1) {
+                60 => Some((1, tr("{n} h ago"))),
+                n => Some((n, tr("{n} min ago"))),
+            },
             s if s < 86_400 => Some((s / 3600, tr("{n} h ago"))),
             s if s < 7 * 86_400 => Some((s / 86_400, tr("{n} d ago"))),
             _ => None,
@@ -258,6 +336,12 @@ mod tests {
         assert_eq!(size_with(1536, true, false), "1.50 KB");
         assert_eq!(size_with(10 * 1024 * 1024 + 1, false, false), "10,0 MB");
         assert_eq!(size_with(500 * 1024 * 1024 * 1024, true, false), "500 GB");
+        // a value just under a tier rounds into it, and then reads as that tier does:
+        // 99.96 KB is "100 KB", not "100.0 KB", and 9.996 KB is "10.0 KB", not "10.00 KB"
+        assert_eq!(size_with(102_359, true, false), "100 KB");
+        assert_eq!(size_with(10_236, true, false), "10.0 KB");
+        assert_eq!(size_with(99_960, true, true), "100 KB");
+        assert_eq!(size_with(9_996, true, true), "10.0 KB");
     }
 
     #[test]
@@ -267,6 +351,13 @@ mod tests {
         assert_eq!(datetime_with(now - 10_000, &dotted, true, now), "just now");
         assert_eq!(datetime_with(now - 5 * 60_000, &dotted, true, now), "5 min ago");
         assert_eq!(datetime_with(now - 3 * 3_600_000, &dotted, true, now), "3 h ago");
+        // minutes are rounded to the nearest one, so the last half minute of the hour is an hour, not "60 min ago"
+        assert_eq!(datetime_with(now - 3_569_000, &dotted, true, now), "59 min ago");
+        assert_eq!(datetime_with(now - 3_570_000, &dotted, true, now), "1 h ago");
+        assert_eq!(datetime_with(now - 3_599_000, &dotted, true, now), "1 h ago");
+        // 0 is no time, but a time before 1970 is a real date
+        assert_eq!(datetime_with(0, &dotted, true, now), "");
+        assert!(datetime_with(-143_467_200_000, &parse_date_pattern("yyyy").unwrap(), true, now).starts_with("196"));
         assert_eq!(datetime_with(now - 2 * 86_400_000, &dotted, true, now), "2 d ago");
         assert!(datetime_with(now - 30 * 86_400_000, &dotted, true, now).contains('.'));
         // relative off: the pattern even for a minute ago
@@ -274,6 +365,24 @@ mod tests {
         assert_eq!((dmy.len(), &dmy[2..3], &dmy[5..6], &dmy[13..14]), (16, "/", "/", ":"), "{dmy}");
         assert_eq!(size_with(1500, false, true), "1,50 KB");
         assert_eq!(size_with(1500, false, false), "1,46 KB");
+    }
+
+    #[test]
+    fn a_locales_formats_become_a_pattern() {
+        let p = |d: &str, t: &str| pattern_from_strftime(d, t);
+        // glibc's de_DE, en_GB, en_US, nl_NL, sv_SE
+        assert_eq!(p("%d.%m.%Y", "%H:%M:%S").as_deref(), Some("dd.mm.yyyy hh:mm"));
+        assert_eq!(p("%d/%m/%y", "%T").as_deref(), Some("dd/mm/yy hh:mm"));
+        assert_eq!(p("%m/%d/%Y", "%r").as_deref(), Some("mm/dd/yyyy hh:mm"), "AM/PM can't be said: a 24-hour clock");
+        assert_eq!(p("%d-%m-%y", "%T").as_deref(), Some("dd-mm-yy hh:mm"));
+        assert_eq!(p("%Y-%m-%d", "%H.%M.%S").as_deref(), Some("yyyy-mm-dd hh.mm"));
+        // what the pattern reads back is what the locale writes
+        assert_eq!(parse_date_pattern("dd.mm.yyyy hh:mm").as_deref(), Ok("%d.%m.%Y %H:%M"));
+        // the C locale chose nothing; day names and letters between fields can't be said
+        assert_eq!(p("%m/%d/%y", "%H:%M:%S"), None);
+        assert_eq!(p("%A %d %B %Y", "%T"), None);
+        assert_eq!(p("%Y年%m月%d日", "%H時%M分%S秒"), None);
+        assert_eq!(p("%Q", "%T"), None);
     }
 
     #[test]

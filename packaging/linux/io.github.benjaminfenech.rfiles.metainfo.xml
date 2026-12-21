@@ -32,6 +32,18 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.17.0" date="2026-12-21">
+      <description>
+        <p>
+          Pictures can be converted from a terminal with rfiles convert, and the convert dialogs can
+          remember their settings. New items can open for renaming at once, F5 keeps the selection
+          and scroll position, the preview picture's height can be dragged, Disk usage's Back steps up
+          through its folders, and dates can follow the system locale. rfiles falls back to X11 when
+          Wayland won't open a window. Fixes to converting FLAC, landscape PDFs and ANSI CSV, cancelling
+          7z, dates before 1970, tags of renamed folders, and size and time rounding.
+        </p>
+      </description>
+    </release>
     <release version="0.16.0" date="2026-12-20">
       <description>
         <p>

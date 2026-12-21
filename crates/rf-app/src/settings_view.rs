@@ -902,8 +902,10 @@ fn date_pattern_card(p: &Palette, s: &Settings, window: &mut Window, cx: &mut Ap
 /// Date format card.
 fn date_help_content(p: &Palette) -> AnyElement {
     const PRESETS: [&str; 4] = ["dd/mm/yyyy hh:mm", "dd-mm-yyyy hh:mm", "yyyy-mm-dd hh:mm", "dd.mm.yyyy hh:mm"];
-    let chips = PRESETS.iter().enumerate().map(|(i, pat)| {
-        let pat = *pat;
+    // first, the format of the user's locale (LC_TIME), when it has one a pattern can say and it isn't a preset already
+    let system = rf_linux::locale_time::date_pattern().filter(|s| !PRESETS.contains(s));
+    let presets = system.into_iter().map(|s| (s, true)).chain(PRESETS.iter().map(|p| (*p, false)));
+    let chips = presets.enumerate().map(|(i, (pat, system))| {
         div()
             .id(("date-preset", i))
             .px_2()
@@ -915,7 +917,7 @@ fn date_help_content(p: &Palette) -> AnyElement {
             .font_family(crate::sys::mono_font())
             .cursor_pointer()
             .hover(|d| d.bg(p.hover))
-            .child(pat)
+            .child(if system { SharedString::from(format!("{pat}  ({})", t!("system"))) } else { SharedString::from(pat) })
             .on_click(move |_, window, cx| {
                 if let Some((inp, _)) = ui(cx).date_input.clone() {
                     inp.update(cx, |s, cx| s.set_value(pat.to_string(), window, cx));
@@ -2166,6 +2168,13 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         t!("Open a folder when a drag rests on it"),
         Some(t!("Holding files over a folder (in the list, the sidebar, the tree or the address bar) for a moment opens it, so the drop can go deeper")),
         sw("spring-folders", p, s.spring_folders, |s, v| s.spring_folders = v),
+    ));
+    v.push(card(
+        p,
+        L::TextCursorInput,
+        t!("Rename a new item right away"),
+        Some(t!("After creating a new file or folder, open its name for editing at once with the name selected. Off: the new item is only selected.")),
+        sw("rename-new-item", p, s.rename_new_item, |s, v| s.rename_new_item = v),
     ));
     v.push(card(p, L::ArrowUp, t!("Double-click empty space to go up a folder"), None, sw("dbl-up", p, s.double_click_up, |s, v| s.double_click_up = v)));
     // (Total Commander's ".." row, off by default)

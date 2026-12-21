@@ -68,6 +68,8 @@ pub struct DiskUsageView {
     dupes: Option<Entity<crate::disk_dupes::DupesView>>,
     _dupes_sub: Option<Subscription>,
     cur: u32,
+    /// The folders Back came up from, the last one first to go down into again (Forward).
+    ahead: Vec<u32>,
     metric: Metric,
     /// Children of `cur`, biggest first.
     kids: Vec<u32>,
@@ -91,6 +93,7 @@ impl DiskUsageView {
             dupes: None,
             _dupes_sub: None,
             cur: 0,
+            ahead: Vec::new(),
             metric: Metric::Logical,
             kids: Vec::new(),
             selected: None,
@@ -120,6 +123,7 @@ impl DiskUsageView {
                         v.tree = Some(Arc::new(t));
                         v.scan = None;
                         v.cur = 0;
+                        v.ahead.clear();
                         v.refresh_kids();
                         cx.notify();
                         return true;
@@ -161,6 +165,8 @@ impl DiskUsageView {
     }
 
     fn go(&mut self, id: u32, cx: &mut Context<Self>) {
+        // a folder picked by hand: the way Back came up no longer leads anywhere
+        self.ahead.clear();
         self.cur = id;
         self.selected = None;
         self.refresh_kids();
@@ -173,6 +179,40 @@ impl DiskUsageView {
             self.go(p, cx);
             self.selected = Some(from);
         }
+    }
+
+    /// Whether Back has a folder to go up to: the toolbar's Back button lights up by it.
+    pub(crate) fn can_back(&self) -> bool {
+        self.tree.as_ref().and_then(|t| t.parent(self.cur)).is_some()
+    }
+
+    /// Whether Forward has a folder to go down into again.
+    pub(crate) fn can_forward(&self) -> bool {
+        self.ahead.last().is_some_and(|&next| self.tree.as_ref().and_then(|t| t.parent(next)) == Some(self.cur))
+    }
+
+    /// Back (the toolbar, Alt+Left, the mouse's Back button): up one folder, as the Up button.
+    pub(crate) fn back(&mut self, cx: &mut Context<Self>) {
+        let from = self.cur;
+        let mut ahead = std::mem::take(&mut self.ahead);
+        self.up(cx);
+        if self.cur != from {
+            ahead.push(from);
+        }
+        self.ahead = ahead;
+    }
+
+    /// Forward: down again into the folder Back came up from.
+    pub(crate) fn forward(&mut self, cx: &mut Context<Self>) {
+        let Some(&next) = self.ahead.last() else { return };
+        if self.tree.as_ref().and_then(|t| t.parent(next)) != Some(self.cur) {
+            self.ahead.clear();
+            return;
+        }
+        let mut ahead = std::mem::take(&mut self.ahead);
+        ahead.pop();
+        self.go(next, cx);
+        self.ahead = ahead;
     }
 
     fn set_metric(&mut self, m: Metric, cx: &mut Context<Self>) {

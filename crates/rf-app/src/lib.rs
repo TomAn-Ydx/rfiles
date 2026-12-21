@@ -16,6 +16,7 @@ mod aliases;
 mod background;
 mod renamed;
 mod archive_view;
+mod xwayland;
 mod folder_history;
 mod new_folders;
 mod bulk_rename;
@@ -24,6 +25,8 @@ mod commandbar;
 mod conflict_dialog;
 mod convert_audio;
 mod convert_documents;
+mod convert_cli;
+mod convert_defaults;
 mod convert_table;
 mod ctx_menu;
 mod cut_marks;
@@ -124,6 +127,12 @@ pub fn open_main_window(
     bounds: Option<WindowBounds>,
     cx: &mut App,
 ) {
+    // (a window asked for while the switch to Xwayland runs would open on no display server at all and draw nothing)
+    if xwayland::switching() {
+        return;
+    }
+    // (the first window's message channel can't be had back from a failed window, so only a window without one is retried)
+    let again = ipc.is_none().then(|| (start.clone(), bounds));
     let options = WindowOptions {
         window_bounds: Some(bounds.unwrap_or_else(|| WindowBounds::centered(size(px(1280.), px(800.)), cx))),
         window_min_size: Some(size(px(720.), px(420.))),
@@ -133,6 +142,10 @@ pub fn open_main_window(
     };
     if let Err(e) = gpui_kit::open_window(options, cx, move |window, cx| cx.new(|cx| Workspace::new(start, ipc, window, cx))) {
         log::error!("open window: {e:#}");
+        // Wayland without a Vulkan driver: the same window through Xwayland
+        if let Some((start, bounds)) = again {
+            xwayland::open_on_x11(start, bounds, cx);
+        }
     }
 }
 
@@ -208,6 +221,10 @@ pub fn main() {
     }
     if convert_table::is_arg(args.get(1).map(String::as_str)) {
         std::process::exit(convert_table::run(&args[2..]));
+    }
+    // `convert <files...> --to <format>`: the picture converter from a terminal or a script, no window (see convert_cli)
+    if args.get(1).map(String::as_str) == Some(convert_cli::ARG) {
+        std::process::exit(convert_cli::run(&args[2..]));
     }
     // A terminal from before an X/session restart carries a dead XAUTHORITY: fix it before
     // the GPU/display libraries open X (otherwise "Authorization required" spam and the

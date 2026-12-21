@@ -17,6 +17,58 @@ use crate::theme::{self, Palette};
 const TEXT_LIMIT: usize = 48 * 1024;
 const PREVIEW_PX: u32 = 384;
 
+/// The picture box's height: 232 px until its bottom line is dragged, and kept within these.
+const PICTURE_DEFAULT_H: f32 = 232.;
+const PICTURE_MIN_H: f32 = 120.;
+const PICTURE_MAX_H: f32 = 2400.;
+/// The strip over the picture's bottom edge that starts a resize.
+const PICTURE_SPLITTER: f32 = 6.;
+
+/// The picture's height made safe: `None` (never dragged) or a value that is not a number gives the usual height;
+/// anything else is kept inside [`PICTURE_MIN_H`]..=[`PICTURE_MAX_H`] (a hand-edited file may hold anything).
+fn stored_picture_height(stored: Option<f32>) -> f32 {
+    match stored {
+        Some(h) if h.is_finite() => h.clamp(PICTURE_MIN_H, PICTURE_MAX_H),
+        _ => PICTURE_DEFAULT_H,
+    }
+}
+
+/// How many pixels the thumbnail is asked at for a picture box `h` tall: the usual size, or more for a taller box,
+/// in steps of 256 so that a drag doesn't ask for a new thumbnail at every pixel.
+fn picture_px(h: f32, scale: f32) -> u32 {
+    let want = (h * scale).ceil() as u32;
+    PREVIEW_PX.max(want.div_ceil(256) * 256).min(2048)
+}
+
+/// Drag payload of the line under the picture.
+#[derive(Clone)]
+struct ResizePicture;
+
+struct PictureResizeGhost;
+impl Render for PictureResizeGhost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+/// A thin strip over the picture's bottom edge (with a hairline through its middle) that starts a resize. The press is the
+/// handle's alone, so it doesn't start a selection or scroll the pane.
+fn picture_resize_handle(p: &Palette) -> impl IntoElement {
+    div()
+        .id("preview-picture-resize")
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom(px(-PICTURE_SPLITTER / 2.))
+        .h(px(PICTURE_SPLITTER))
+        .cursor_row_resize()
+        .flex()
+        .items_center()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_drag(ResizePicture, |_, _, _, cx| cx.new(|_| PictureResizeGhost))
+        .child(div().w_full().h(px(1.)).bg(p.divider))
+}
+
 /// Shared folder-size cache (Size column, preview pane, Properties window).
 pub fn size_cache() -> &'static rf_linux::foldersize::FolderSizeCache {
     rf_linux::foldersize::shared_cache()
@@ -48,6 +100,8 @@ pub struct Preview {
     _archive_task: Option<Task<()>>,
     changed_at: std::time::Instant,
     _hold_task: Option<Task<()>>,
+    /// Settings written a moment after the picture's height was dragged.
+    _picture_save: Option<Task<()>>,
     /// Two files selected in the list, or one in each pane of a split tab: the upper (or left pane's) one first.
     pair: Option<(PathBuf, PathBuf)>,
     /// Their diff, shown in place of one file's preview once "Compare" is pressed. It is never made unasked: two files that have
@@ -138,6 +192,7 @@ impl Preview {
             _archive_task: None,
             changed_at: std::time::Instant::now(),
             _hold_task: None,
+            _picture_save: None,
             pair: None,
             diff: None,
         }
@@ -562,6 +617,23 @@ impl Render for Preview {
 }
 
 impl Preview {
+    /// Live resize of the picture; the height is kept in the settings and written 400 ms after the drag settles.
+    fn set_picture_height(&mut self, h: f32, cx: &mut Context<Self>) {
+        let h = stored_picture_height(Some(h.round()));
+        if cx.global::<crate::settings::Settings>().preview_picture_height.is_some_and(|cur| (cur - h).abs() < 0.5) {
+            return;
+        }
+        cx.update_global::<crate::settings::Settings, _>(|s, _| s.preview_picture_height = Some(h));
+        self._picture_save = Some(cx.spawn(async move |_, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(400)).await;
+            let _ = cx.update(|cx| {
+                let snapshot = cx.global::<crate::settings::Settings>().clone();
+                std::thread::spawn(move || snapshot.save());
+            });
+        }));
+        cx.notify();
+    }
+
     /// The pane as it is for one item (what `render` shows under the bar of a pair).
     fn render_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = Palette::for_window(window);
@@ -579,10 +651,13 @@ impl Preview {
         }
         let cat = icons::category(&e);
         let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+        // the picture's height: dragged from the line under it
+        let picture_h = stored_picture_height(cx.global::<crate::settings::Settings>().preview_picture_height);
         let visual_box: AnyElement = {
-            let thumb = self.thumb_or_hold(&dir, &e, PREVIEW_PX, cx);
+            let thumb = self.thumb_or_hold(&dir, &e, picture_px(picture_h, window.scale_factor()), cx);
             let visual: AnyElement = match thumb {
-                Some(im) => img(im).w_full().h(px(220.)).object_fit(ObjectFit::Contain).into_any_element(),
+                // (12 px of room inside its box, as before the box could be dragged taller)
+                Some(im) => img(im).w_full().h(px((picture_h - 12.).max(0.))).object_fit(ObjectFit::Contain).into_any_element(),
                 None => match self.shell_visual(&dir, &e, 192, cx) {
                     Some(im) => img(im).w_full().h(px(96.)).object_fit(ObjectFit::Contain).into_any_element(),
                     None => Icon::new(icons::icon_for(cat))
@@ -593,7 +668,7 @@ impl Preview {
             };
             div()
                 .w_full()
-                .h(px(232.))
+                .h(px(picture_h))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -603,7 +678,17 @@ impl Preview {
                 .into_any_element()
         };
         col = col
-            .child(visual_box)
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .flex_shrink_0()
+                    .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ResizePicture>, _, cx| {
+                        this.set_picture_height(f32::from(e.event.position.y) - f32::from(e.bounds.top()), cx);
+                    }))
+                    .child(visual_box)
+                    .child(picture_resize_handle(&p)),
+            )
             .child(
                 div()
                     .text_sm()
@@ -726,4 +811,24 @@ fn group(n: u64) -> String {
         out.push(c);
     }
     out
+}
+
+#[cfg(test)]
+mod picture_height_tests {
+    use super::{PICTURE_DEFAULT_H, PICTURE_MAX_H, PICTURE_MIN_H, picture_px, stored_picture_height};
+
+    #[test]
+    fn the_picture_height_is_kept_sane_and_its_thumbnail_follows_in_steps() {
+        assert_eq!(stored_picture_height(None), PICTURE_DEFAULT_H);
+        assert_eq!(stored_picture_height(Some(f32::NAN)), PICTURE_DEFAULT_H);
+        assert_eq!(stored_picture_height(Some(10.)), PICTURE_MIN_H);
+        assert_eq!(stored_picture_height(Some(1e9)), PICTURE_MAX_H);
+        assert_eq!(stored_picture_height(Some(380.)), 380.);
+        // the usual size until the box is taller than it
+        assert_eq!(picture_px(232., 1.), 384);
+        assert_eq!(picture_px(232., 2.), 512);
+        assert_eq!(picture_px(500., 1.), 512);
+        assert_eq!(picture_px(501., 1.), 512);
+        assert_eq!(picture_px(2400., 2.), 2048);
+    }
 }
