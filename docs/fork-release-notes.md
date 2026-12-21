@@ -52,6 +52,11 @@ v0.17.0 merges are recorded below. Everything below describes the state of
 
 ## Toolbar, layout and Settings → Toolbars
 
+- **Status Center**: a failed job's error now wraps onto as many lines as it
+  needs instead of being cut off at the panel's edge — the full message, with
+  the file path, is readable. And clicking the button while the panel is open
+  closes it for good: the click-away layer and the button saw the same press,
+  so the panel used to close and pop straight back open.
 - **Settings → Toolbars**: a drag-and-drop editor for the command bar, the
   status bar and a shared button palette. A button lives in exactly one of the
   three and can be dragged between them, keeping its action; separators and a

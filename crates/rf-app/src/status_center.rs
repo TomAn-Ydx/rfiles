@@ -48,8 +48,10 @@ pub struct Ops {
     owner: Option<AnyWindowHandle>,
     /// The flyout is drawn inside the window (it follows `open`, see `sync_popup`).
     in_window: bool,
-    /// When the flyout closed itself (focus left it): a click on the button right after must
-    /// not reopen it.
+    /// When the click-away layer closed the flyout: gpui records a press on every hovered
+    /// hitbox, so the button sees the same click's other half on release — its toggle would
+    /// flip the flyout straight back open. A click on the button within 350 ms of such a close
+    /// is that half, and is swallowed.
     auto_closed: Option<Instant>,
 }
 
@@ -73,7 +75,7 @@ impl Ops {
 
     pub fn toggle(&mut self, owner: AnyWindowHandle, cx: &mut Context<Self>) {
         if !self.open && self.auto_closed.is_some_and(|t| t.elapsed() < Duration::from_millis(350)) {
-            // this click is what closed it (the popup lost focus to the button)
+            // this click is what closed it (the click-away layer took its half on the press)
             self.auto_closed = None;
             return;
         }
@@ -81,6 +83,7 @@ impl Ops {
         self.open = !self.open;
         if self.open {
             self.unseen_failure = false;
+            self.auto_closed = None;
         }
         cx.notify();
     }
@@ -88,6 +91,9 @@ impl Ops {
     pub fn close(&mut self, cx: &mut Context<Self>) {
         if self.open {
             self.open = false;
+            // the button's hitbox recorded this same click's press: its toggle on release must
+            // not flip the flyout back open (see `auto_closed`)
+            self.auto_closed = Some(Instant::now());
             cx.notify();
         }
     }
@@ -1071,7 +1077,9 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette) -> AnyElement {
                         .gap_2()
                         .text_xs()
                         .text_color(p.text_secondary)
-                        .child(div().flex_shrink_0().text_color(color).child(status))
+                        // no flex_shrink_0: a long error (a path plus a message) wraps onto as
+                        // many lines as it needs instead of running past the panel's edge
+                        .child(div().text_color(color).child(status))
                         .children(op.current.clone().filter(|_| running).map(|c| {
                             div().flex_1().min_w_0().overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().child(c)
                         })),
