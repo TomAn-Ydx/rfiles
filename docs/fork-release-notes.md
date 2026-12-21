@@ -12,6 +12,12 @@ v0.17.0 merges are recorded below. Everything below describes the state of
 
 - **Drag-and-drop rules with their own settings page** — what a drag does with
   each modifier: copy, move, link, ask, or off.
+- **Fixed a crash while dragging over the sidebar**: the drag ghost's picture
+  is rebuilt when the action badge toggles, and that can happen mid-paint,
+  where the window answers with the sidebar's own font — the rebuilt picture
+  then had another size and the app tripped its own consistency check. The
+  picture now uses the font snapshotted when the drag starts, so it always
+  composes to the same size.
 - **Action badges on the drag ghost**: a `+` for copy, a link mark for link,
   no badge for move or ask. The badge sits below the pointer; the ghost canvas
   carries 20 px of slack so it is never clipped.

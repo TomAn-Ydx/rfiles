@@ -488,6 +488,12 @@ pub struct Ghost {
     /// The size the file list shows this look's icons at (logical px, see
     /// [`look_icon_cap`]); the grid never draws an icon bigger than that.
     pub icon_cap: f32,
+    /// The window's base font, snapshotted when the drag starts. The picture is rebuilt
+    /// when the action badge toggles — which can happen mid-paint, where `window.text_style()`
+    /// answers with the element being painted's style, not the window's. Rasterizing the name
+    /// with that other font would give the rebuilt picture another size and stale the drag
+    /// icon's offset, so the snapshot — taken outside any paint — is what the picture uses.
+    pub font: Option<Font>,
     pub look: Look,
     /// The ghost's picture, built once at drag start; see [`crate::drag_image`].
     pub image: Option<Arc<RenderImage>>,
@@ -510,6 +516,7 @@ impl Ghost {
             count: 1,
             items: Vec::new(),
             icon_cap: 0.,
+            font: None,
             look,
             image: None,
             size: Size::default(),

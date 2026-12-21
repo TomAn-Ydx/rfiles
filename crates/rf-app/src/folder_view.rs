@@ -4425,6 +4425,9 @@ impl FolderView {
                     .map(|v| v.update(cx, |v, cx2| v.drag_ghost(ei, count, look.clone(), cx2)))
                     .unwrap_or_else(|| Ghost::plain(count, look.clone()))
             };
+            // the window's base font, snapshotted here (outside any paint) so the picture
+            // rebuilt later for the action badge keeps its size — see `Ghost::font`
+            ghost.font = Some(window.text_style().font());
             // compose the ghost's picture once: the drag preview and the native drag icon are
             // the same pixels
             let built = crate::drag_image::build(&ghost, window);
@@ -4481,6 +4484,7 @@ impl FolderView {
             count,
             items: Vec::new(),
             icon_cap: crate::file_drag::look_icon_cap(&look),
+            font: None,
             look,
             // the picture is composed by the caller, which has the window's scale and font
             image: None,
@@ -4531,6 +4535,7 @@ impl FolderView {
             count: items.len(),
             items: snap,
             icon_cap: crate::file_drag::look_icon_cap(&look),
+            font: None,
             look,
             image: None,
             size: Size::default(),

@@ -71,7 +71,10 @@ fn compose(ghost: &Ghost, window: &Window, scale: f32) -> Canvas {
     }
     let p = Palette::for_window(window);
     let rem = f32::from(window.rem_size());
-    let base_font = window.text_style().font();
+    // The drag's own snapshot of the window's base font, not the live text style: the
+    // picture is rebuilt while a badge toggles, which can happen mid-paint, where the text
+    // style stack holds the element being painted's refinements. See `Ghost::font`.
+    let base_font = ghost.font.clone().unwrap_or_else(|| window.text_style().font());
     let ts: &WindowTextSystem = window.text_system();
     let text_color = p.text;
 
