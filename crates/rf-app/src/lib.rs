@@ -447,6 +447,9 @@ pub fn main() {
         // copies and moves keep a crash-safe journal there (see rf_linux::fastcopy)
         if let Some(d) = settings::app_dir() {
             rf_linux::fastcopy::set_journal_dir(d.join("jobs"));
+            // and the Trash view remembers the trash folders made away from a mount's top
+            // (see rf_linux::recycle)
+            rf_linux::recycle::set_state_dir(d);
         }
         // folder sizes survive a restart (shown at once, measured again when asked for)
         if let Some(d) = settings::local_data_dir() {

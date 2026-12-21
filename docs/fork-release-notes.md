@@ -190,6 +190,13 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   modification time — which a network mount will not keep — so a good copy failed verification and
   the move was refused. The time is now a fast answer only when it could be kept; otherwise the
   bytes are read back and decide, and only they can refuse the move.
+- **Deleting from network mounts works**: the Trash spec puts a mount's trash at the top of
+  that mount — and a FUSE mount's synthetic root (kio-fuse, gvfs) takes nothing at all, no
+  folder creatable there — so every "Move to the Trash" on an SMB share failed with "no trash
+  on this drive". The trash now goes to the highest folder under the mount that will hold one
+  (a Synology home, say), and is remembered so the Trash view finds it again and restores
+  from it. Permanent delete (Shift+Delete) worked already and is unchanged; nothing is copied
+  across file systems, as the spec requires.
 - **Extraction no longer refuses network folders**: the free-space check before
   unpacking read the mount's free bytes, and SMB shares mounted through kio-fuse
   or gvfs report no capacity at all (zero blocks, zero free) — every extraction
@@ -232,5 +239,5 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   Back and Forward inside Disk usage, the locale's date format offered first
   as a preset, close tabs to the right/left in the command palette, the
   Xwayland fallback, and converter, 7z, date, tag, sort and dropdown fixes.
-- 265 rf-app + 3 ui_strings, 224 rf-linux and 109 rf-core (+ 4 property)
+- 265 rf-app + 3 ui_strings, 225 rf-linux and 109 rf-core (+ 4 property)
   tests pass.

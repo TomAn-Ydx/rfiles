@@ -4,6 +4,9 @@
 //! * Files on the home file system go to `$XDG_DATA_HOME/Trash` (`~/.local/share/Trash`).
 //! * Files on another file system go to that file system's own trash: `$topdir/.Trash/$uid`
 //!   when an admin set up a shared `.Trash` (sticky, not a link), else `$topdir/.Trash-$uid`.
+//!   A mount's top that takes no trash of its own — a FUSE mount's synthetic root (kio-fuse,
+//!   gvfs) takes nothing at all — gets the trash at the highest folder under it that will
+//!   hold one, remembered so the Trash view finds it again.
 //!   Nothing is ever copied across file systems.
 //! * Each item is `files/NAME` plus `info/NAME.trashinfo` (original path, deletion time).
 //!
@@ -68,6 +71,48 @@ fn ensure(t: &TrashDir) -> std::io::Result<()> {
     ensure_dir(&t.info())
 }
 
+/// Where the trash folders made away from a mount's top are remembered (one folder per
+/// line), so [`all_trash_dirs`] finds them again. Set once at startup; without it they are
+/// simply unknown to the Trash view.
+static STATE_DIR: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// The folder the remembered trash folders are kept in (see [`set_state_dir`]).
+pub fn set_state_dir(dir: PathBuf) {
+    *STATE_DIR.lock().unwrap() = Some(dir);
+}
+
+fn state_file() -> Option<PathBuf> {
+    STATE_DIR.lock().unwrap().as_ref().map(|d| d.join("trash-dirs"))
+}
+
+/// The remembered trash folders, in the order they were made.
+fn remembered() -> Vec<PathBuf> {
+    let Some(f) = state_file() else { return Vec::new() };
+    let Ok(text) = std::fs::read_to_string(f) else { return Vec::new() };
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let p = PathBuf::from(line.trim());
+        if !line.trim().is_empty() && !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// Remembers a trash folder made away from a mount's top (idempotent).
+fn remember(root: &Path) {
+    let Some(f) = state_file() else { return };
+    if remembered().contains(&root.to_path_buf()) {
+        return;
+    }
+    if let Some(d) = f.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(f) {
+        let _ = writeln!(f, "{}", root.display());
+    }
+}
+
 /// Device of `p`, or of its nearest existing ancestor when `p` doesn't exist yet.
 fn nearest_dev(p: &Path) -> std::io::Result<u64> {
     let mut last = None;
@@ -107,9 +152,53 @@ fn trash_for(path: &Path) -> Result<TrashDir> {
             }
         }
     }
-    let t = TrashDir { root: top.join(format!(".Trash-{uid}")), topdir: Some(top) };
-    ensure(&t).with_context(|| format!("no trash on this drive ({})", t.root.display()))?;
-    Ok(t)
+    let t = TrashDir { root: top.join(format!(".Trash-{uid}")), topdir: Some(top.clone()) };
+    match ensure(&t) {
+        Ok(()) => Ok(t),
+        // the mount's top takes no trash of its own — a FUSE mount's synthetic root (kio-fuse,
+        // gvfs) takes nothing at all. The trash goes to the highest folder under the mount
+        // that will hold one, and is remembered so the Trash view finds it again.
+        Err(top_err) => match highest_trash(&real, &top, uid) {
+            Some(t) => {
+                remember(&t.root);
+                Ok(t)
+            }
+            None => Err(anyhow::Error::new(top_err).context(format!("no trash on this drive ({})", t.root.display()))),
+        },
+    }
+}
+
+/// The trash folder a mount's top could not hold: the highest folder under it that will take a
+/// `.Trash-<uid>`. The trash has to live on the item's own file system — a rename across file
+/// systems is refused — and a FUSE mount's synthetic root (kio-fuse, gvfs) takes no folder at
+/// all, so every folder between the item and the top is tried. The ones made below the winner
+/// are emptied again.
+fn highest_trash(item: &Path, top: &Path, uid: u32) -> Option<TrashDir> {
+    let name = format!(".Trash-{uid}");
+    let mut made: Vec<PathBuf> = Vec::new();
+    let mut best: Option<TrashDir> = None;
+    for a in item.ancestors() {
+        if a == top {
+            break;
+        }
+        if !a.is_dir() {
+            continue; // the item itself, when it is a file
+        }
+        let t = TrashDir { root: a.join(&name), topdir: Some(a.to_path_buf()) };
+        if ensure(&t).is_ok() {
+            made.push(t.root.clone());
+            // the walk goes up: the last one to hold a trash is the highest
+            best = Some(t);
+        }
+    }
+    if let Some(w) = best.as_ref() {
+        for root in made.iter().filter(|r| **r != w.root) {
+            let _ = std::fs::remove_dir(root.join("info"));
+            let _ = std::fs::remove_dir(root.join("files"));
+            let _ = std::fs::remove_dir(root);
+        }
+    }
+    best
 }
 
 /// Every trash folder that exists: home, then one per mounted file system.
@@ -131,6 +220,15 @@ fn all_trash_dirs() -> Vec<TrashDir> {
             if root.join("info").is_dir() {
                 out.push(TrashDir { root, topdir: Some(d.root.clone()) });
             }
+        }
+    }
+    // trash folders made away from a mount's top (see trash_for): remembered where the first
+    // trash there was made, used while their mount is live
+    for root in remembered() {
+        let live = crate::drives::mount_of(&root).is_some_and(|(m, ..)| crate::drives::really_mounted(&m, &mounts));
+        if seen.insert(root.clone()) && live && root.join("info").is_dir() {
+            let topdir = root.parent().map(Path::to_path_buf);
+            out.push(TrashDir { root, topdir });
         }
     }
     out
@@ -344,6 +442,39 @@ mod tests {
         let p = Path::new("/home/me/Belgeler/rapor %1 ü.txt");
         assert_eq!(decode(&encode(p)), p);
         assert_eq!(encode(Path::new("/a b")), "/a%20b");
+    }
+
+    /// A mount whose top takes nothing (a FUSE mount's synthetic root — kio-fuse, gvfs): the
+    /// trash goes to the highest folder under it that will hold one, and the folders made
+    /// below that winner are emptied again. The winner is remembered for the Trash view.
+    #[test]
+    fn trash_walks_up_a_mount_topping_out() {
+        let base = std::env::temp_dir().join(format!("rf-trash-walk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let top = base.join("top");
+        let item = top.join("item");
+        let sub = item.join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(sub.join("x.txt"), b"x").unwrap();
+        // the top refuses any new folder; item and sub take one
+        std::fs::set_permissions(&top, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+        let t = highest_trash(&sub.join("x.txt"), &top, uid()).expect("a folder under the top takes one");
+        let want = item.join(format!(".Trash-{}", uid()));
+        assert_eq!(t.root, want, "the highest one wins");
+        assert_eq!(t.topdir, Some(item.clone()));
+        assert!(!sub.join(format!(".Trash-{}", uid())).exists(), "the one made below is emptied again");
+
+        // remembered: the state file lists it once, and the Trash view picks it up again
+        set_state_dir(base.join("state"));
+        remember(&want);
+        remember(&want);
+        assert_eq!(remembered(), vec![want.clone()]);
+        std::fs::create_dir_all(want.join("info")).unwrap();
+        assert!(all_trash_dirs().iter().any(|d| d.root == want));
+
+        std::fs::set_permissions(&top, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// Trashes a real file in the home trash and restores it. Uses the user's own trash (that
