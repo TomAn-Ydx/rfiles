@@ -97,6 +97,10 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   content is taller than the pane — shown while scrolling and fading out like
   the file list's, following the "Show scrollbar" setting. It starts at the
   top for each newly focused item.
+- **Properties window**: the title text (`name — Properties`) is no longer
+  drawn inside the window's title bar (only the small icon stays there); the
+  window title still names the window in the taskbar, and the editable name
+  field inside the window remains, so renaming from Properties still works.
 
 ## Apps, startup and stability
 

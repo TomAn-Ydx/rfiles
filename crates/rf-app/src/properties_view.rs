@@ -1391,7 +1391,9 @@ impl Render for PropsView {
                     .h(theme::TITLEBAR_H)
                     .bg(p.titlebar_bg)
                     .border_color(gpui_kit::transparent_black())
-                    .child(h_flex().gap_2().items_center().text_xs().child(Icon::new(L::Info).size(px(14.))).child(title.clone())),
+                    // the window title (set above) names the window in the taskbar and the
+                    // desktop's window list; it is not repeated here above the name field
+                    .child(h_flex().gap_2().items_center().text_xs().child(Icon::new(L::Info).size(px(14.)))),
             )
             .child(
                 // the file's icon, name and tabs stay put while the page below them scrolls
