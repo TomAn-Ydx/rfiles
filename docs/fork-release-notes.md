@@ -97,9 +97,6 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   content is taller than the pane — shown while scrolling and fading out like
   the file list's, following the "Show scrollbar" setting. It starts at the
   top for each newly focused item.
-- **Properties window**: the file/folder name is no longer repeated under the
-  title bar (the title bar already names the item); the big icon/thumbnail and
-  tabs remain. Renaming stays in the file list (F2).
 
 ## Apps, startup and stability
 
