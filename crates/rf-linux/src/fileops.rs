@@ -231,6 +231,13 @@ pub struct SourceTick {
     pub ok: bool,
 }
 
+/// What [`Tracker::on_work`]'s numbers count: bytes of payload, or whole items (files).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkUnit {
+    Byte,
+    Item,
+}
+
 /// Progress reporting for one operation. `on_progress(total, done, current_item)`;
 /// `total`/`done` are abstract work units (use done/total as a fraction).
 pub struct Tracker {
@@ -253,6 +260,10 @@ pub struct Tracker {
     /// as they go; `None` (the default) leaves them reporting the aggregate only.
     #[allow(clippy::type_complexity)]
     pub on_source: Option<Box<dyn Fn(SourceTick) + Send + Sync>>,
+    /// Work in real units (bytes or items), for the Status Center's speed graph. Monotonic
+    /// counters of the whole operation; `None` (the default) leaves it unreported.
+    #[allow(clippy::type_complexity)]
+    pub on_work: Option<Box<dyn Fn(u64, u64, WorkUnit) + Send + Sync>>,
 }
 
 impl Tracker {
@@ -278,6 +289,14 @@ impl Tracker {
             verify: Default::default(),
             ask: None,
             on_source: None,
+            on_work: None,
+        }
+    }
+
+    /// Reports work in real units, when somebody listens (the speed graph does).
+    pub fn report_work(&self, done: u64, total: u64, unit: WorkUnit) {
+        if let Some(cb) = &self.on_work {
+            cb(done, total, unit);
         }
     }
 
@@ -581,6 +600,7 @@ pub fn delete_tracked(paths: &[PathBuf], permanent: bool, tracker: Arc<Tracker>)
             return Ok(false);
         }
         (tracker.on_progress)(1000, (i * 1000 / paths.len().max(1)) as u32, p.file_name().map(|n| n.to_string_lossy().into_owned()));
+        tracker.report_work(i as u64, paths.len() as u64, WorkUnit::Item);
         match crate::recycle::trash(p) {
             Ok(to) => tracker.results.lock().unwrap().push((p.clone(), to)),
             Err(e) => {

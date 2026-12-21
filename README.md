@@ -74,6 +74,17 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   come yet wait at 0 % as "Copy Pending" / "Move Pending" (a clock, an empty
   track) and start on their own when the engine reaches them. A single file
   keeps its one card, and extraction already had one card per archive.
+- **A speed graph in every card**: the chevron on a card opens its details —
+  the current and the average speed, how much of the work is done, and a
+  smooth curve of the speed: it fills the plot from the left for the first
+  30 seconds, then the window slides and the old speed leaves at the left
+  while the new enters at the right, the current point marked and its speed
+  in a badge above it. Bytes per second where there is payload (copy, move,
+  extraction, archive conversion), files per second where there is not
+  (delete, picture/text/table/audio conversion); the curve freezes where a
+  finished operation ended. Dark and light themes carry their own colors.
+  The list grows the same overlay scrollbar the file lists use while it
+  scrolls.
 - **Settings → Toolbars**: a drag-and-drop editor for the command bar, the
   status bar and a shared button palette. A button lives in exactly one of the
   three and can be dragged between them, keeping its action; separators and a
@@ -254,7 +265,7 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   Back and Forward inside Disk usage, the locale's date format offered first
   as a preset, close tabs to the right/left in the command palette, the
   Xwayland fallback, and converter, 7z, date, tag, sort and dropdown fixes.
-- 265 rf-app + 3 ui_strings, 227 rf-linux and 109 rf-core (+ 4 property)
+- 269 rf-app + 3 ui_strings, 227 rf-linux and 109 rf-core (+ 4 property)
   tests pass.
 
 ## Thanks

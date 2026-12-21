@@ -60,6 +60,7 @@ mod tc_confirm;
 mod sidebar_tree;
 mod spring_load;
 mod shelf_view;
+mod speed_chart;
 mod status_center;
 mod tags;
 mod undo;

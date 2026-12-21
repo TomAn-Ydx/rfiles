@@ -10,11 +10,13 @@ use std::time::{Duration, Instant};
 use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui_kit::assets::IconName as L;
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use rf_linux::fileops::{self, Tracker, Transfer};
+use rf_linux::fileops::{self, Tracker, Transfer, WorkUnit};
 
+use crate::speed_chart::{self, Sample};
 use crate::theme::{self, Palette};
 
 #[derive(Clone, PartialEq)]
@@ -46,6 +48,18 @@ pub struct OpState {
     /// The source's last tick settled every item of it, and whether they all made it.
     ended: bool,
     ended_ok: bool,
+    /// (when, work done) pairs for the speed graph, newest last, bounded by time.
+    samples: std::collections::VecDeque<Sample>,
+    /// What the samples count, once the first one lands.
+    unit: Option<WorkUnit>,
+    /// The work planned for the whole card (0 = not known), in `unit`.
+    work_total: u64,
+    /// The last work value seen, to keep the samples monotonic.
+    last_work: f64,
+    /// The smoothed current speed (see [`speed_chart::ema_step`]).
+    ema: Option<f64>,
+    /// The details (speed graph) are open under this card.
+    expanded: bool,
 }
 
 pub struct Ops {
@@ -63,6 +77,8 @@ pub struct Ops {
     /// flip the flyout straight back open. A click on the button within 350 ms of such a close
     /// is that half, and is swallowed.
     auto_closed: Option<Instant>,
+    /// The list's scroll position, so the overlay scrollbar can follow it.
+    scroll: ScrollHandle,
 }
 
 /// Finished operations kept in the list (Files keeps them until "Clear").
@@ -71,10 +87,59 @@ const HISTORY: usize = 30;
 pub struct OpsGlobal(pub Entity<Ops>);
 impl Global for OpsGlobal {}
 
+impl OpState {
+    /// One work tick (bytes or items) for the speed graph: a sample lands, the smoothed speed
+    /// steps, and anything older than the graph's window leaves the buffer.
+    fn push_work(&mut self, now: Instant, work: f64, unit: WorkUnit, total: u64) {
+        if work < self.last_work {
+            // a counter that went backwards (a new archive's bytes): not a speed sample
+            return;
+        }
+        if self.unit.is_none() {
+            self.unit = Some(unit);
+        } else if self.unit != Some(unit) {
+            return;
+        }
+        if total > 0 {
+            self.work_total = total;
+        }
+        let prev = self.samples.back();
+        let rate = match prev {
+            Some(p) => {
+                let dt = now.saturating_duration_since(p.t).as_secs_f64();
+                if dt <= 0.0 {
+                    f64::NAN
+                } else {
+                    (work - p.work) / dt
+                }
+            }
+            None => 0.0,
+        };
+        if rate.is_finite() {
+            self.ema = Some(speed_chart::ema_step(self.ema, rate));
+        }
+        self.samples.push_back(Sample::new(now, work));
+        self.last_work = work;
+        while self.samples.front().is_some_and(|s| now.saturating_duration_since(s.t).as_secs_f64() > speed_chart::KEEP) {
+            self.samples.pop_front();
+        }
+        while self.samples.len() > speed_chart::MAX_SAMPLES {
+            self.samples.pop_front();
+        }
+    }
+
+    /// A top-level source's byte tick, for the one-card-per-file view.
+    fn push_source(&mut self, now: Instant, tick: &rf_linux::fileops::SourceTick) {
+        self.push_work(now, tick.done as f64, WorkUnit::Byte, tick.total);
+    }
+}
+
 enum Ev {
     Progress(u32, u32, Option<String>),
     /// One top-level source's tick (the per-file cards).
     Source(rf_linux::fileops::SourceTick),
+    /// Work in real units (bytes or items), for the speed graph.
+    Work(u64, u64, WorkUnit),
     /// The copy thread asks about names that already exist and waits for the reply.
     Ask(Vec<rf_linux::fastcopy::Conflict>, crate::conflict_dialog::Reply),
     Done(Result<bool, String>),
@@ -82,7 +147,7 @@ enum Ev {
 
 impl Ops {
     pub fn new(_: &mut Context<Self>) -> Self {
-        Self { ops: Vec::new(), next: 1, open: false, unseen_failure: false, owner: None, in_window: false, auto_closed: None }
+        Self { ops: Vec::new(), next: 1, open: false, unseen_failure: false, owner: None, in_window: false, auto_closed: None, scroll: ScrollHandle::new() }
     }
 
     pub fn toggle(&mut self, owner: AnyWindowHandle, cx: &mut Context<Self>) {
@@ -221,6 +286,12 @@ pub fn start_with(
             moving: false,
             ended: false,
             ended_ok: false,
+            samples: Default::default(),
+            unit: None,
+            work_total: 0,
+            last_work: 0.0,
+            ema: None,
+            expanded: false,
         });
         cx.notify();
         id
@@ -241,6 +312,15 @@ pub fn start_with(
         cancel,
     );
     tracker.paused = paused;
+    // the speed graph listens: per-source byte ticks and the whole's work in real units
+    let stx = tx.clone();
+    tracker.on_source = Some(Box::new(move |tick| {
+        let _ = stx.unbounded_send(Ev::Source(tick));
+    }));
+    let wtx = tx.clone();
+    tracker.on_work = Some(Box::new(move |done, total, unit| {
+        let _ = wtx.unbounded_send(Ev::Work(done, total, unit));
+    }));
     tracker.ask = Some(ask_hook(tx.clone(), asking_cancel));
     let tracker = Arc::new(tracker);
     std::thread::Builder::new()
@@ -279,8 +359,16 @@ pub fn start_with(
                                     op.current = cur;
                                 }
                             }
-                            // (a single card has no per-source ticks to follow)
-                            Ev::Source(_) => {}
+                            // (a single card has no per-source ticks to follow: the byte ticks
+                            // only feed its speed graph)
+                            Ev::Source(tick) => {
+                                let now = Instant::now();
+                                op.push_source(now, &tick);
+                            }
+                            Ev::Work(done, total, unit) => {
+                                let now = Instant::now();
+                                op.push_work(now, done as f64, unit, total);
+                            }
                             Ev::Done(r) => {
                                 finished = true;
                                 ok = matches!(r, Ok(true));
@@ -370,6 +458,12 @@ fn start_group(
                 moving,
                 ended: false,
                 ended_ok: false,
+                samples: Default::default(),
+                unit: None,
+                work_total: 0,
+                last_work: 0.0,
+                ema: None,
+                expanded: false,
             });
         }
         cx.notify();
@@ -423,10 +517,13 @@ fn start_group(
                         Ev::Ask(list, reply) => asks.push((list, reply)),
                         // the aggregate means nothing per card: each follows its own source
                         Ev::Progress(_, _, _) => {}
+                        // (each card follows its own source's ticks; the whole's word adds nothing)
+                        Ev::Work(_, _, _) => {}
                         Ev::Source(tick) => {
                             // (this group's cards only: another transfer of the same folder has
                             // its own channel — but its cards live in the same list)
                             if let Some(op) = ops.ops.iter_mut().filter(|o| ids.contains(&o.id)).find(|o| o.src.as_deref() == Some(tick.src.as_path())) {
+                                op.push_source(Instant::now(), &tick);
                                 if tick.total > 0 {
                                     op.total = 1000;
                                     op.done = (tick.done.min(tick.total) as u128 * 1000 / tick.total as u128) as u32;
@@ -700,6 +797,7 @@ fn archive_progress(t: &Tracker) -> impl FnMut(rf_archive::Progress) + '_ {
     move |p: rf_archive::Progress| {
         let total = p.total_bytes.max(1);
         let done = (p.done_bytes.min(total) * 1000 / total) as u32;
+        t.report_work(p.done_bytes.min(total), total, WorkUnit::Byte);
         (t.on_progress)(1000, done, Some(p.current))
     }
 }
@@ -929,6 +1027,9 @@ pub fn convert_archives(cx: &mut App, sources: Vec<std::path::PathBuf>, format: 
         let cancel = t.cancel.clone();
         let mut failed: Vec<(String, String)> = Vec::new();
         let n = sources.len() as u64;
+        // (bytes of the archives finished, bytes of the one in work: the speed graph's counter
+        // walks the whole run, not one archive)
+        let mut cum = (0u64, 0u64);
         for (i, source) in sources.iter().enumerate() {
             if cancel.load(Ordering::Relaxed) {
                 return Ok(false);
@@ -938,6 +1039,11 @@ pub fn convert_archives(cx: &mut App, sources: Vec<std::path::PathBuf>, format: 
             let mut prog = |p: rf_archive::Progress| {
                 let total = p.total_bytes.max(1);
                 let done = ((i * 1000 + p.done_bytes.min(total) * 1000 / total) / n.max(1)) as u32;
+                if p.total_bytes != cum.1 {
+                    cum.0 += cum.1;
+                    cum.1 = p.total_bytes;
+                }
+                t.report_work(cum.0 + p.done_bytes.min(cum.1), cum.0 + cum.1, WorkUnit::Byte);
                 (t.on_progress)(1000, done, Some(p.current));
             };
             match rf_archive::convert(source, format, 5, &mut prog, &|| cancel.load(Ordering::Relaxed)) {
@@ -976,7 +1082,10 @@ fn failures(outcomes: &[rf_linux::convert::Outcome], to: &str) -> Vec<(String, S
 pub fn convert_pictures(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_convert::PictureFormat, options: rf_convert::PictureOptions) {
     let title = format!("{} {} → {}", t!("Converting:"), crate::convert_documents::named(&sources), format.label());
     start(cx, title, move |t| {
-        let progress = |done: u32, total: u32, name: &str| (t.on_progress)(total, done, Some(name.to_string()));
+        let progress = |done: u32, total: u32, name: &str| {
+            (t.on_progress)(total, done, Some(name.to_string()));
+            t.report_work(done as u64, total as u64, WorkUnit::Item);
+        };
         let outcomes = rf_linux::convert::pictures(&sources, format, &options, &t.cancel, &progress);
         match crate::convert_documents::failed_message(&failures(&outcomes, format.label())) {
             Some(m) => anyhow::bail!("{m}"),
@@ -997,6 +1106,7 @@ pub fn convert_texts(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_
                 return Ok(false);
             }
             (t.on_progress)(n, i as u32, Some(rf_core::history::display_name(source)));
+            t.report_work(i as u64, n as u64, WorkUnit::Item);
             if let Err(e) = rf_convert::convert_text_file(source, format) {
                 log::warn!("convert to {}: {}: {e:#}", format.label(), source.display());
                 failed.push((rf_core::history::display_name(source), format!("{e:#}")));
@@ -1014,7 +1124,12 @@ pub fn convert_texts(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_
 pub fn convert_audio(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_convert::AudioFormat, options: rf_convert::AudioOptions) {
     let title = format!("{} {} → {}", t!("Converting:"), crate::convert_documents::named(&sources), format.label());
     start(cx, title, move |t| {
-        let mut progress = |overall: f32, name: &str| (t.on_progress)(1000, (overall.clamp(0.0, 1.0) * 1000.0) as u32, Some(name.to_string()));
+        let mut progress = |overall: f32, name: &str| {
+            (t.on_progress)(1000, (overall.clamp(0.0, 1.0) * 1000.0) as u32, Some(name.to_string()));
+            // (files done: the helper reports the whole's fraction, one file at a time)
+            let count = (overall.clamp(0.0, 1.0) * sources.len() as f32) as u64;
+            t.report_work(count, sources.len() as u64, WorkUnit::Item);
+        };
         let outcomes = crate::convert_audio::convert_files(&sources, format, &options, &t.cancel, &mut progress);
         match crate::convert_documents::failed_message(&failures(&outcomes, format.label())) {
             Some(m) => anyhow::bail!("{m}"),
@@ -1035,6 +1150,7 @@ pub fn convert_tables(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf
                 return Ok(false);
             }
             (t.on_progress)(n, i as u32, Some(rf_core::history::display_name(source)));
+            t.report_work(i as u64, n as u64, WorkUnit::Item);
             match crate::convert_table::convert_file(source, format, &options, &t.cancel) {
                 Ok(Some(_)) => {}
                 Ok(None) => return Ok(false),
@@ -1190,7 +1306,12 @@ pub fn render_flyout(ops: &Entity<Ops>, p: &Palette, top: Pixels, cx: &App) -> O
             .child(t!("No ongoing file operations"))
             .into_any_element()
     } else {
-        div().id("sc-list").max_h(px(460.)).overflow_y_scroll().child(list).into_any_element()
+        // the overlay bar the file lists use: it shows while the list is scrolled, like Explorer's
+        div()
+            .relative()
+            .child(div().id("sc-list").max_h(px(460.)).overflow_y_scroll().track_scroll(&o.scroll).child(list))
+            .child(Scrollbar::vertical(&o.scroll).id("sc-scrollbar").mode(ScrollbarMode::Scrolling))
+            .into_any_element()
     };
     Some(
         div()
@@ -1288,12 +1409,13 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette) -> AnyElement {
         OpPhase::Cancelled => (t!("Cancelled").to_string(), p.text_secondary, L::CircleSlash),
         OpPhase::Failed(e) => (format!("{} {}", t!("Error:"), crate::i18n::td(e)), p.danger, L::CircleAlert),
     };
+    let can_details = !op.samples.is_empty();
     let icon_color = match &op.phase {
         OpPhase::Running => p.accent,
         OpPhase::Done => gpui_kit::rgb(0x30D158).into(),
         _ => color,
     };
-    h_flex()
+    let row = h_flex()
         .id(("op", op.id as usize))
         .group("op")
         .gap_3()
@@ -1356,6 +1478,44 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette) -> AnyElement {
                     }),
             )
         })
+        .when(can_details, |d| {
+            d.child(
+                div()
+                    .id(("op-details", op.id as usize))
+                    .size(px(24.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(theme::RADIUS_SM)
+                    .text_color(p.text_secondary)
+                    .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Details")).build(w, cx))
+                    .hover(|s| s.bg(p.pressed))
+                    .child(Icon::new(if op.expanded { L::ChevronUp } else { L::ChevronDown }).size(px(12.)))
+                    .on_click({
+                        let ops_e = ops.clone();
+                        move |_, _, cx| {
+                            let running = ops_e
+                                .read(cx)
+                                .ops
+                                .iter()
+                                .find(|x| x.id == op_id)
+                                .map(|o| matches!(o.phase, OpPhase::Running) && !o.paused.load(Ordering::Relaxed))
+                                .unwrap_or(false);
+                            ops_e.update(cx, |o, cx| {
+                                if let Some(op) = o.ops.iter_mut().find(|x| x.id == op_id) {
+                                    op.expanded = !op.expanded;
+                                    cx.notify();
+                                }
+                            });
+                            // the curve slides between progress ticks: wake it while it can move
+                            if running {
+                                spawn_scroll(ops_e.clone(), op_id, cx);
+                            }
+                        }
+                    }),
+            )
+        })
         .child(
             div()
                 .id(("op-x", op.id as usize))
@@ -1381,8 +1541,275 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette) -> AnyElement {
                         })
                     }
                 }),
+        );
+    let mut card = v_flex().child(row);
+    if op.expanded && can_details {
+        card = card.child(render_details(op, p));
+    }
+    card.into_any_element()
+}
+
+/// While an expanded card's operation runs, wake the graph every 150 ms so the curve slides
+/// smoothly between progress ticks. The loop ends by itself when the card collapses, the panel
+/// closes, the operation ends or the work is paused.
+fn spawn_scroll(entity: Entity<Ops>, id: u64, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        loop {
+            let need = entity
+                .update(cx, |o, cx| {
+                    let need = o.open && o.ops.iter().any(|x| x.id == id && x.expanded && matches!(x.phase, OpPhase::Running) && !x.paused.load(Ordering::Relaxed));
+                    if need {
+                        cx.notify();
+                    }
+                    need
+                });
+            if !need {
+                return;
+            }
+            cx.background_executor().timer(Duration::from_millis(150)).await;
+        }
+    })
+    .detach();
+}
+
+/// The card's open details: the current and the average speed, how much of the work is done,
+/// and the speed curve. The curve fills the plot from the left while the operation is younger
+/// than the window; past it the window slides — old speed leaves at the left, new enters at the
+/// right. Colors follow the theme, dark and light alike.
+fn render_details(op: &OpState, p: &Palette) -> AnyElement {
+    let unit = op.unit.unwrap_or(WorkUnit::Byte);
+    let running = matches!(op.phase, OpPhase::Running | OpPhase::Pending);
+    // a finished operation's curve freezes where its last sample landed
+    let now = if running { Instant::now() } else { op.samples.back().map(|s| s.t).unwrap_or(op.started) };
+    let cur = if op.paused.load(Ordering::Relaxed) && matches!(op.phase, OpPhase::Running) { 0.0 } else { op.ema.unwrap_or(0.0) };
+    let samples: Vec<Sample> = op.samples.iter().copied().collect();
+    let avg = speed_chart::average_rate(&samples);
+    let (x0, x1, pts) = speed_chart::graph_points(&samples, now, cur);
+    let curve = speed_chart::catmull_rom(&pts, 8);
+    let peak = curve.iter().fold(0.0f64, |m, (_, v)| m.max(*v));
+    let (step, top) = speed_chart::axis(peak);
+
+    let speed_text = |v: f64| match unit {
+        WorkUnit::Byte => format!("{}{}", rf_core::format::size(v.max(0.0) as u64), "/s"),
+        WorkUnit::Item => format!("{:.1} {}", v.max(0.0), t!("files/s")),
+    };
+    let done_text = if op.work_total > 0 {
+        match unit {
+            WorkUnit::Byte => format!("{} {} {}", rf_core::format::size(op.last_work.max(0.0) as u64), t!("of"), rf_core::format::size(op.work_total)),
+            WorkUnit::Item => format!("{} {} {}", op.last_work as u64, t!("of"), op.work_total),
+        }
+    } else {
+        String::new()
+    };
+    let telemetry = h_flex()
+        .gap_3()
+        .text_xs()
+        .text_color(p.text_secondary)
+        .child(div().child(format!("{} {}", t!("Current"), speed_text(cur))))
+        .child(div().child(format!("{} {}", t!("Average"), speed_text(avg))))
+        .when(!done_text.is_empty(), |d| d.child(div().child(done_text)));
+
+    // the plot: gridlines, fill, curve and guide on a canvas; labels, badge are real text
+    let (line_c, fill_c, muted_c) = if p.dark {
+        (0x38D9FFu32, 0x6366F1u32, 0x94A3B8u32)
+    } else {
+        (0x005FB8u32, 0x6366F1u32, 0x64748Bu32)
+    };
+    let col = |c: u32, a: f32| {
+        let mut h: Hsla = gpui_kit::rgb(c).into();
+        h.a = a;
+        h
+    };
+    let divider = p.divider;
+    let y_label = |v: f64| match unit {
+        WorkUnit::Byte => format!("{}{}", rf_core::format::size(v as u64), "/s"),
+        WorkUnit::Item => format!("{} {}", v as u64, t!("files/s")),
+    };
+    let axis_unit = match unit {
+        WorkUnit::Byte => {
+            if step >= 1e9 {
+                "GB/s"
+            } else if step >= 1e6 {
+                "MB/s"
+            } else if step >= 1e3 {
+                "KB/s"
+            } else {
+                "B/s"
+            }
+        }
+        WorkUnit::Item => t!("files/s"),
+    };
+    let mut y_labels: Vec<String> = Vec::new();
+    let mut v = top;
+    while v > -1e-9 {
+        y_labels.push(if v <= 1e-9 { axis_unit.to_string() } else { y_label(v) });
+        v -= step;
+    }
+    // the time ticks: every 5 s in the window, every 10 s once the window is wide
+    let xs = if x1 - x0 > 60.0 { 10.0 } else { 5.0 };
+    let mut x_labels: Vec<(f32, String)> = Vec::new();
+    let mut v = (x0 / xs).ceil() * xs;
+    while v <= x1 + 1e-9 {
+        let f = ((v - x0) / (x1 - x0).max(1e-9)) as f32;
+        x_labels.push((f.clamp(0.0, 1.0), format!("{}{}", v as i64, t!("s"))));
+        v += xs;
+    }
+    let (lx, ly) = curve.last().copied().unwrap_or((0.0, 0.0));
+    let fx = (((lx - x0) / (x1 - x0).max(1e-9)) as f32).clamp(0.02, 0.98);
+    let fy = (1.0 - (ly / top).clamp(0.0, 1.0)) as f32;
+
+    let plot = div()
+        .relative()
+        .flex_1()
+        .h(px(96.))
+        .child(
+            canvas(
+                move |b, _, _| b,
+                move |b, _bounds, window, _| {
+                    let w = f64::from(b.size.width);
+                    let h = f64::from(b.size.height);
+                    if w <= 1.0 || h <= 1.0 || top <= 0.0 {
+                        return;
+                    }
+                    let x_at = |v: f64| ((v - x0) / (x1 - x0).max(1e-9)) * w;
+                    let y_at = |v: f64| h - (v / top).clamp(0.0, 1.0) * h;
+                    // gridlines at every step
+                    let mut gv = step;
+                    while gv < top {
+                        let y = y_at(gv).round();
+                        window.paint_quad(fill(Bounds::from_corners(point(px(0.0), px(y as f32)), point(px(w as f32), px((y + 1.0) as f32))), divider));
+                        gv += step;
+                    }
+                    // the fill: horizontal bands, the color drifting from the line's to the
+                    // end's, fading out downwards (the reference's banded gradient)
+                    let bands = 40;
+                    for i in 0..bands {
+                        let f0 = i as f64 / bands as f64;
+                        let y_top = top * (1.0 - f0);
+                        let y_bot = top * (1.0 - (i + 1) as f64 / bands as f64);
+                        let alpha = (0.36 * (1.0 - f0).powf(1.35)) as f32;
+                        let mut band: Vec<Point<Pixels>> = Vec::new();
+                        for &(x, y) in &curve {
+                            let xt = x_at(x);
+                            if !(0.0..=w).contains(&xt) {
+                                continue;
+                            }
+                            let yt = y.min(y_top);
+                            if yt > y_bot {
+                                band.push(point(px(xt as f32), px(y_at(yt) as f32)));
+                            }
+                        }
+                        if band.len() < 2 {
+                            continue;
+                        }
+                        let mut poly = band.clone();
+                        poly.push(point(band.last().unwrap().x, px(y_at(y_bot) as f32)));
+                        poly.push(point(band.first().unwrap().x, px(y_at(y_bot) as f32)));
+                        let mut pb = PathBuilder::fill();
+                        pb.add_polygon(&poly, true);
+                        if let Ok(path) = pb.build() {
+                            window.paint_path(path, col(blend(line_c, fill_c, f0), alpha));
+                        }
+                    }
+                    // the curve, with a glow under it
+                    for (width, alpha) in [(5.0f32, 0.1f32), (3.0, 0.22), (1.6, 1.0)] {
+                        let mut pb = PathBuilder::stroke(px(width));
+                        for (i, &(x, y)) in curve.iter().enumerate() {
+                            let pt = point(px(x_at(x) as f32), px(y_at(y) as f32));
+                            if i == 0 {
+                                pb.move_to(pt);
+                            } else {
+                                pb.line_to(pt);
+                            }
+                        }
+                        if let Ok(path) = pb.build() {
+                            window.paint_path(path, col(line_c, alpha));
+                        }
+                    }
+                    // the dashed guide under the current point, and the point itself
+                    let cx = x_at(lx);
+                    let mut pb = PathBuilder::stroke(px(1.5)).dash_array(&[px(4.), px(4.)]);
+                    pb.move_to(point(px(cx as f32), px(h as f32)));
+                    pb.line_to(point(px(cx as f32), px(y_at(ly) as f32)));
+                    if let Ok(path) = pb.build() {
+                        window.paint_path(path, col(muted_c, 0.7));
+                    }
+                    let mut ring: Vec<Point<Pixels>> = Vec::new();
+                    for k in 0..20 {
+                        let a = k as f64 / 20.0 * 2.0 * std::f64::consts::PI;
+                        ring.push(point(px(cx as f32 + (a.cos() * 4.0) as f32), px(y_at(ly) as f32 + (a.sin() * 4.0) as f32)));
+                    }
+                    let mut pb = PathBuilder::fill();
+                    pb.add_polygon(&ring, true);
+                    if let Ok(path) = pb.build() {
+                        window.paint_path(path, col(line_c, 1.0));
+                    }
+                },
+            )
+            .absolute()
+            .inset_0(),
         )
-        .into_any_element()
+        // the badge over the current point: the speed right now, in the reference's box
+        .child(
+            div()
+                .absolute()
+                .left(relative(fx))
+                .top(relative(fy))
+                .ml(px(-36.))
+                .mt(px(-26.))
+                .w(px(72.))
+                .flex()
+                .justify_center()
+                .rounded(theme::RADIUS_SM)
+                .border_1()
+                .border_color(if p.dark { gpui_kit::rgb(0x475569).into() } else { p.border })
+                .bg(if p.dark { gpui_kit::rgb(0x1E293B) } else { gpui_kit::rgb(0xFFFFFF) })
+                .child(div().text_xs().text_color(p.text).child(speed_text(cur))),
+        );
+    let chart = h_flex()
+        .gap_2()
+        .child(
+            div()
+                .w(px(64.))
+                .h(px(96.))
+                .flex()
+                .flex_col()
+                .items_end()
+                .justify_between()
+                .text_xs()
+                .text_color(p.text_secondary)
+                .children(y_labels.into_iter().map(|l| div().child(l))),
+        )
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_0()
+                .child(plot)
+                .child(
+                    div()
+                        .relative()
+                        .h(px(14.))
+                        .text_xs()
+                        .text_color(p.text_secondary)
+                        .children(
+                            x_labels
+                                .into_iter()
+                                .map(|(f, l)| div().absolute().left(relative(f)).ml(px(-(l.len() as f32 * 3.0))).child(l)),
+                        ),
+                ),
+        );
+    v_flex().gap_1().px_3().pb_2().child(telemetry).child(chart).into_any_element()
+}
+
+/// The band fill drifts from the line's color to the end's across the plot's height.
+fn blend(a: u32, b: u32, f: f64) -> u32 {
+    let ch = |sh: u32| {
+        let av = ((a >> sh) & 0xFF) as f64;
+        let bv = ((b >> sh) & 0xFF) as f64;
+        (av * (1.0 - f) + bv * f) as u32
+    };
+    (ch(16) << 16) | (ch(8) << 8) | ch(0)
 }
 
 /// "~45 sn", "~3 dk", "~1 sa 5 dk" (rounded; it is an estimate).

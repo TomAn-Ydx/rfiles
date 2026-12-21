@@ -130,6 +130,7 @@ fn delete_inner(paths: &[PathBuf], tracker: Arc<Tracker>, threads: usize, shell_
     let report = |name: Option<String>| {
         let d = done.load(Ordering::Relaxed).min(total);
         (tracker.on_progress)(1000, (d * 1000 / total) as u32, name);
+        tracker.report_work(d as u64, total as u64, crate::fileops::WorkUnit::Item);
     };
     std::thread::scope(|s| {
         for _ in 0..threads.clamp(1, files.len().max(1)) {

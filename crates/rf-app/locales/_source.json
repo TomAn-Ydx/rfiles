@@ -6997,5 +6997,25 @@
   "id": "551efbf7",
   "en": "Copy Pending",
   "new": true
+ },
+ {
+  "id": "0e32e17a",
+  "en": "files/s",
+  "new": true
+ },
+ {
+  "id": "69343c68",
+  "en": "of",
+  "new": true
+ },
+ {
+  "id": "b3d0c37a",
+  "en": "Current",
+  "new": true
+ },
+ {
+  "id": "48078dc8",
+  "en": "Average",
+  "new": true
  }
 ]
