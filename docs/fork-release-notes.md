@@ -147,6 +147,12 @@ v0.17.0 merges are recorded below. Everything below describes the state of
 
 ## Apps, startup and stability
 
+- **Copies to network and FUSE mounts no longer die on the fast path**: copying a file whose
+  `copy_file_range` the kernel path can't do (an SMB mount through kio-fuse answers *Inappropriate
+  ioctl for device*, for one) now falls back to plain reads and writes instead of failing — the
+  fallback used to cover only four specific error codes. And a mount that won't `fdatasync` no
+  longer sinks a big copy: the checkpoint is skipped (a resume starts from the last one that did
+  sync) while the bytes keep flowing.
 - **Extraction no longer refuses network folders**: the free-space check before
   unpacking read the mount's free bytes, and SMB shares mounted through kio-fuse
   or gvfs report no capacity at all (zero blocks, zero free) — every extraction

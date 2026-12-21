@@ -462,8 +462,9 @@ fn cancelled_err() -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::Interrupted, "cancelled")
 }
 
-/// A big journaled copy's progress record: every `CHECKPOINT_EVERY` the copy is synced and
-/// its length recorded, so a resumed job carries on from there (rf-win: `COPY_FILE_RESTARTABLE`).
+/// A big journaled copy's progress record: every `CHECKPOINT_EVERY` the copy is synced — when
+/// the mount allows it — and its length recorded, so a resumed job carries on from there
+/// (rf-win: `COPY_FILE_RESTARTABLE`).
 struct Checkpoint<'a> {
     jr: &'a Jr,
     /// The job's index in the journal.
@@ -493,8 +494,11 @@ fn copy_bytes(from: &File, to: &mut File, name: &Path, run: &Run, at: u64, mut c
             };
             if r < 0 {
                 let e = std::io::Error::last_os_error();
-                // not supported here (old kernel, across file systems, FUSE…): plain reads
-                if sent == 0 && matches!(e.raw_os_error(), Some(libc::EXDEV | libc::EINVAL | libc::ENOSYS | libc::EOPNOTSUPP)) {
+                // the kernel path doesn't work for this pair of file systems — old kernel, across
+                // file systems, FUSE and the like (ENOTTY and friends included): plain reads and
+                // writes go through whatever the file systems do support. Before the first byte
+                // nothing was copied, so switching is free; once some are in, the error stands.
+                if sent == 0 {
                     kernel = false;
                     continue;
                 }
@@ -518,9 +522,13 @@ fn copy_bytes(from: &File, to: &mut File, name: &Path, run: &Run, at: u64, mut c
         if let Some(c) = ck.as_mut()
             && c.last.elapsed() >= CHECKPOINT_EVERY
         {
-            // the bytes first, then the record that vouches for them
-            to.sync_data()?;
-            c.jr.checkpoint(c.index, at + sent, &c.stamp);
+            // the bytes first, then the record that vouches for them. A mount that won't
+            // fdatasync (FUSE, network) must not sink the copy: skip this checkpoint — the bytes
+            // are written, only the durability record isn't — and carry on. A resume starts from
+            // the last checkpoint that did sync.
+            if to.sync_data().is_ok() {
+                c.jr.checkpoint(c.index, at + sent, &c.stamp);
+            }
             c.last = Instant::now();
         }
     }
