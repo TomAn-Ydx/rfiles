@@ -4945,6 +4945,9 @@ fn resize_handle<T: Clone + 'static>(id: &'static str, payload: T, left: bool) -
         // the sidebar's right edge: stay inside it, the content card is painted on top
         .when(!left, |d| d.right_0())
         .cursor_col_resize()
+        // the press belongs to the handle alone: it must not also reach the list beneath its
+        // overhang and select a row or start a marquee
+        .occlude()
         .on_drag(payload, |_, _, _, cx| cx.new(|_| ResizeGhost))
 }
 
@@ -5406,6 +5409,8 @@ impl Render for Workspace {
                     .absolute()
                     .when(side_by_side, |d| d.top_0().bottom_0().left(px(-3.)).w(px(7.)).cursor_col_resize())
                     .when(!side_by_side, |d| d.left_0().right_0().top(px(-3.)).h(px(7.)).cursor_row_resize())
+                    // the press belongs to the divider alone, not the panes beneath its overhang
+                    .occlude()
                     .on_drag(ResizeSplit, |_, _, _, cx| cx.new(|_| ResizeGhost))
                     .on_click(cx.listener(|this, ev: &ClickEvent, _, cx| {
                         if ev.click_count() == 2 {
@@ -5487,6 +5492,8 @@ impl Render for Workspace {
                                 .w_full()
                                 .h(px(6.))
                                 .cursor_row_resize()
+                                // the press belongs to the edge alone, not the list beneath it
+                                .occlude()
                                 .on_drag(ResizeTerminal, |_, _, _, cx| cx.new(|_| ResizeGhost)),
                         )
                         .into_any_element(),

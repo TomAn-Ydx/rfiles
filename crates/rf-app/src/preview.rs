@@ -65,6 +65,8 @@ fn picture_resize_handle(p: &Palette) -> impl IntoElement {
         .cursor_row_resize()
         .flex()
         .items_center()
+        // the press belongs to the handle alone: it must not reach what is beneath its overhang
+        .occlude()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_drag(ResizePicture, |_, _, _, cx| cx.new(|_| PictureResizeGhost))
         .child(div().w_full().h(px(1.)).bg(p.divider))

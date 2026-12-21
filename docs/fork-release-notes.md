@@ -97,6 +97,11 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   content is taller than the pane — shown while scrolling and fading out like
   the file list's, following the "Show scrollbar" setting. It starts at the
   top for each newly focused item.
+- **Pane-edge dragging no longer touches the file list**: while the preview
+  sidebar, the terminal pane, the sidebar, a split or a column edge is being
+  dragged, the file list ignores mouse events — no row gets selected, no
+  marquee runs and no hover lands under the pointer. The handles also swallow
+  their own press, so grabbing one no longer selects the row beneath it.
 - **Properties window**: the title bar no longer repeats the title text
   (`name — Properties`); the window title still names the window in the
   taskbar. The item's icon and the editable name field now sit directly in

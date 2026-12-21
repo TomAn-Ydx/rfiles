@@ -4234,6 +4234,14 @@ impl FolderView {
     /// The entry under the mouse, for the status bar while nothing is selected: set when the
     /// pointer enters a row or tile, cleared when it leaves. Redraws only on change.
     fn set_hover(&mut self, ei: u32, on: bool, cx: &mut Context<Self>) {
+        // a pane edge is being dragged: the list shows no hover of its own
+        if resizing_pane(cx) {
+            if self.hover_ix.is_some() {
+                self.hover_ix = None;
+                cx.notify();
+            }
+            return;
+        }
         if on {
             if self.hover_ix != Some(ei) {
                 self.hover_ix = Some(ei);
@@ -5727,7 +5735,7 @@ impl FolderView {
                 // Settings → "Select files and folders on hover"
                 .when(hover_select, |row| {
                     row.on_hover(cx.listener(move |this, on: &bool, _, cx| {
-                        if *on && this.drag_origin.is_none() && this.marquee.is_none() && this.renaming.is_none() {
+                        if *on && !resizing_pane(cx) && this.drag_origin.is_none() && this.marquee.is_none() && this.renaming.is_none() {
                             this.select_only(vi);
                             cx.notify();
                         }
@@ -5953,6 +5961,10 @@ impl FolderView {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                            // a pane edge is being dragged: the list takes no part in it
+                            if resizing_pane(cx) {
+                                return;
+                            }
                             window.focus(&this.focus, cx);
                             // in the Columns view, closing a menu leaves the columns alone
                             if this.press_closes_menu && this.view_mode == ViewMode::Columns {
@@ -5991,6 +6003,10 @@ impl FolderView {
                         }),
                     )
                     .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                        // a pane edge is being dragged: the list takes no part in it
+                        if resizing_pane(cx) {
+                            return;
+                        }
                         if this.marquee.is_some() {
                             if ev.pressed_button == Some(MouseButton::Left) {
                                 this.update_marquee(ev.position, cx);
@@ -6570,6 +6586,8 @@ fn miller_edge(dir: PathBuf, view: Entity<FolderView>) -> impl IntoElement {
         .h_full()
         .w(px(6.))
         .cursor_col_resize()
+        // the press belongs to the edge alone, not the column beneath its overhang
+        .occlude()
         .on_mouse_down(MouseButton::Left, move |ev, window, cx| {
             cx.stop_propagation();
             view.update(cx, |v, cx| v.miller_edge_down(dir.clone(), ev, window, cx));
@@ -7385,6 +7403,15 @@ fn drag_edge_speed(y: f32, height: f32) -> f32 {
     } else {
         0.
     }
+}
+
+/// Whether a pane edge is being dragged right now (the preview / terminal / sidebar / split /
+/// column resizers). Their handles carry a resize cursor; while one of those drags runs the file
+/// list ignores mouse events, so the drag can't hover-select, marquee-select or otherwise mix with
+/// file selection.
+fn resizing_pane(cx: &App) -> bool {
+    cx.has_active_drag()
+        && matches!(cx.active_drag_cursor_style(), Some(CursorStyle::ResizeColumn | CursorStyle::ResizeRow))
 }
 
 #[cfg(test)]
