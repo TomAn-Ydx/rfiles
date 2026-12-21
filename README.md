@@ -324,9 +324,6 @@ Bug reports and pull requests are welcome.
 
 ## Release notes
 
-What this fork adds over upstream. The living copy lives in
-[docs/fork-release-notes.md](docs/fork-release-notes.md); this section mirrors it.
-
 Updates on top of upstream **v0.14.3** (merge base `18b54b3`, 2026-12-07),
 branch `tomans-updates`. Compiled 2026-12-21.
 
