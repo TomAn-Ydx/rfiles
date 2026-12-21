@@ -3,9 +3,10 @@
 Updates on top of upstream **v0.14.3** (merge base `18b54b3`, 2026-12-07),
 branch `tomans-updates`. Compiled 2026-12-21.
 
-Upstream has since shipped **v0.14.4**, **v0.15.0** and **v0.16.0**; all
-three are merged into this branch — the v0.15.0 and v0.16.0 merges are
-recorded below. Everything below describes the state of `tomans-updates`.
+Upstream has since shipped **v0.14.4**, **v0.15.0**, **v0.16.0** and
+**v0.17.0**; all four are merged into this branch — the v0.15.0, v0.16.0 and
+v0.17.0 merges are recorded below. Everything below describes the state of
+`tomans-updates`.
 
 ## Drag and drop
 
@@ -113,4 +114,14 @@ recorded below. Everything below describes the state of `tomans-updates`.
   with numbered marks — spring-load, which opens a folder when a drag hovers
   it, and per-column widths in the Columns view: drag a column's right edge,
   double-click to fit, the width defaulting to the Size slider's.
-- 250 rf-app + 3 ui_strings, 222 rf-linux and 105 rf-core tests pass.
+- Upstream **v0.17.0 is merged into this branch** (merge commit
+  `359cac4`): `rfiles convert <files…> --to <format>` from a terminal,
+  convert dialogs that remember their settings ("Remember these settings"),
+  the ICO dialog offering only icon sizes, a switch to open the rename box of
+  a new item (on by default), F5 keeping selection and scroll place, a
+  draggable preview-picture height (wrapping the fork's shell-icon fallback),
+  Back and Forward inside Disk usage, the locale's date format offered first
+  as a preset, close tabs to the right/left in the command palette, the
+  Xwayland fallback, and converter, 7z, date, tag, sort and dropdown fixes.
+- 259 rf-app + 3 ui_strings, 224 rf-linux and 109 rf-core (+ 4 property)
+  tests pass.
