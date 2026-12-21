@@ -128,6 +128,70 @@ pub fn parse_date_pattern(pattern: &str) -> Result<String, String> {
     Ok(out)
 }
 
+/// The date pattern (as [`parse_date_pattern`] reads it) for a locale's short date and time formats
+/// (`nl_langinfo`'s D_FMT and T_FMT, in strftime's form), for Settings' "the system's format". The time
+/// drops its seconds and zone, as the file list shows times. `None` for the C locale (no regional format
+/// chosen) and for what a pattern can't say: day names, a 12-hour clock's AM/PM is dropped (patterns are
+/// 24-hour), and letters between the fields (they would read as fields).
+pub fn pattern_from_strftime(date: &str, time: &str) -> Option<String> {
+    // (the C and POSIX locale, also what glibc gives for C.UTF-8)
+    if date == "%m/%d/%y" && time == "%H:%M:%S" {
+        return None;
+    }
+    fn convert(f: &str, out: &mut String) -> Option<()> {
+        let mut chars = f.chars();
+        while let Some(c) = chars.next() {
+            if c != '%' {
+                // a letter between the fields would be read as a field
+                if c.is_alphabetic() {
+                    return None;
+                }
+                out.push(c);
+                continue;
+            }
+            // (glibc's flags: "%-d", "%_H", "%0e", "%Ey" and "%Od" are the same fields here)
+            let mut code = chars.next()?;
+            while matches!(code, '-' | '_' | '0' | '^' | '#' | 'E' | 'O') {
+                code = chars.next()?;
+            }
+            out.push_str(match code {
+                'd' => "dd",
+                'e' => "d",
+                'm' => "mm",
+                'Y' => "yyyy",
+                'y' | 'C' => "yy",
+                'b' | 'h' => "mmm",
+                'B' => "mmmm",
+                'F' => "yyyy-mm-dd",
+                'D' | 'x' => "mm/dd/yy",
+                'H' | 'I' => "hh",
+                'k' | 'l' => "h",
+                'M' => "mm",
+                'T' | 'R' | 'X' => "hh:mm",
+                'r' => "hh:mm",
+                'p' | 'P' | 'Z' | 'z' => "",
+                '%' => "%",
+                't' => " ",
+                'n' => " ",
+                _ => return None,
+            });
+        }
+        Some(())
+    }
+    // the time without its seconds: with the mark before them (":", ".") or the word after them (ja_JP "%S秒")
+    let mut t = time.replace("%T", "%H:%M").replace("%r", "%I:%M %p");
+    for s in [":%S", ".%S", "%S秒", " %S초", "%S초", "%S"] {
+        t = t.replace(s, "");
+    }
+    let (mut d, mut tm) = (String::new(), String::new());
+    convert(date, &mut d)?;
+    convert(&t, &mut tm)?;
+    let pattern = format!("{} {}", d.trim(), tm.split_whitespace().collect::<Vec<_>>().join(" "));
+    let pattern = pattern.trim().to_string();
+    parse_date_pattern(&pattern).ok()?;
+    Some(pattern)
+}
+
 /// What `pattern` gives for `ms` (Settings shows it as a preview); `None` when the pattern
 /// isn't valid.
 pub fn preview_date_pattern(pattern: &str, ms: i64) -> Option<String> {
@@ -301,6 +365,24 @@ mod tests {
         assert_eq!((dmy.len(), &dmy[2..3], &dmy[5..6], &dmy[13..14]), (16, "/", "/", ":"), "{dmy}");
         assert_eq!(size_with(1500, false, true), "1,50 KB");
         assert_eq!(size_with(1500, false, false), "1,46 KB");
+    }
+
+    #[test]
+    fn a_locales_formats_become_a_pattern() {
+        let p = |d: &str, t: &str| pattern_from_strftime(d, t);
+        // glibc's de_DE, en_GB, en_US, nl_NL, sv_SE
+        assert_eq!(p("%d.%m.%Y", "%H:%M:%S").as_deref(), Some("dd.mm.yyyy hh:mm"));
+        assert_eq!(p("%d/%m/%y", "%T").as_deref(), Some("dd/mm/yy hh:mm"));
+        assert_eq!(p("%m/%d/%Y", "%r").as_deref(), Some("mm/dd/yyyy hh:mm"), "AM/PM can't be said: a 24-hour clock");
+        assert_eq!(p("%d-%m-%y", "%T").as_deref(), Some("dd-mm-yy hh:mm"));
+        assert_eq!(p("%Y-%m-%d", "%H.%M.%S").as_deref(), Some("yyyy-mm-dd hh.mm"));
+        // what the pattern reads back is what the locale writes
+        assert_eq!(parse_date_pattern("dd.mm.yyyy hh:mm").as_deref(), Ok("%d.%m.%Y %H:%M"));
+        // the C locale chose nothing; day names and letters between fields can't be said
+        assert_eq!(p("%m/%d/%y", "%H:%M:%S"), None);
+        assert_eq!(p("%A %d %B %Y", "%T"), None);
+        assert_eq!(p("%Y年%m月%d日", "%H時%M分%S秒"), None);
+        assert_eq!(p("%Q", "%T"), None);
     }
 
     #[test]

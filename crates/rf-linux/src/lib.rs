@@ -49,6 +49,7 @@ pub mod known;
 pub mod keys;
 pub mod look;
 pub mod listing;
+pub mod locale_time;
 pub mod localized;
 pub mod network;
 pub mod sound;
