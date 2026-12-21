@@ -214,6 +214,23 @@ pub fn create_links(targets: &[PathBuf], dir: &Path, suffix: &str) -> (Vec<(Path
 // as rf-win.
 // ---------------------------------------------------------------------------------------------
 
+/// One top-level source's slice of a transfer's progress. The Status Center shows one card per
+/// source when several are transferred at once; each card follows its own source's ticks.
+#[derive(Debug)]
+pub struct SourceTick {
+    /// The top-level source this tick is about.
+    pub src: PathBuf,
+    /// Bytes done and the planned total for this source (total 0 = not known up front).
+    pub done: u64,
+    pub total: u64,
+    /// The item of this source being copied right now (a file name), when known.
+    pub current: Option<String>,
+    /// This source's last tick: every item of it is settled.
+    pub ended: bool,
+    /// With `ended`: every item of this source made it.
+    pub ok: bool,
+}
+
 /// Progress reporting for one operation. `on_progress(total, done, current_item)`;
 /// `total`/`done` are abstract work units (use done/total as a fraction).
 pub struct Tracker {
@@ -232,6 +249,10 @@ pub struct Tracker {
     /// destination; `None` cancels the operation. Without it, both are kept.
     #[allow(clippy::type_complexity)]
     pub ask: Option<Box<dyn Fn(&[crate::fastcopy::Conflict]) -> Option<Vec<crate::fastcopy::Resolve>> + Send + Sync>>,
+    /// Per-source progress, for the Status Center's one-card-per-file view. The engines call it
+    /// as they go; `None` (the default) leaves them reporting the aggregate only.
+    #[allow(clippy::type_complexity)]
+    pub on_source: Option<Box<dyn Fn(SourceTick) + Send + Sync>>,
 }
 
 impl Tracker {
@@ -256,6 +277,7 @@ impl Tracker {
             limit: Default::default(),
             verify: Default::default(),
             ask: None,
+            on_source: None,
         }
     }
 
@@ -272,13 +294,29 @@ struct Progress<'a> {
     tracker: &'a Tracker,
     total: u64,
     done: u64,
+    /// The top-level source being copied now, with its bytes and planned total: the shell
+    /// engine's share of the per-source ticks.
+    src: Option<PathBuf>,
+    src_done: u64,
+    src_total: u64,
 }
 
 impl Progress<'_> {
     fn add(&mut self, bytes: u64, name: &Path) {
         self.done += bytes;
+        self.src_done += bytes;
         let permille = (self.done.min(self.total) as u128 * 1000 / self.total.max(1) as u128) as u32;
         (self.tracker.on_progress)(1000, permille, name.file_name().map(|n| n.to_string_lossy().into_owned()));
+        if let (Some(src), Some(cb)) = (&self.src, &self.tracker.on_source) {
+            cb(SourceTick {
+                src: src.clone(),
+                done: self.src_done,
+                total: self.src_total,
+                current: name.file_name().map(|n| n.to_string_lossy().into_owned()),
+                ended: false,
+                ok: false,
+            });
+        }
     }
 }
 
@@ -474,13 +512,21 @@ pub fn transfer_tracked(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tr
             }
         }
     }
-    let mut p = Progress { total: plan.iter().enumerate().filter(|(i, _)| !skip[*i]).map(|(_, (s, _))| weight(s)).sum::<u64>().max(1), done: 0, tracker: &tracker };
+    let weights: Vec<u64> = plan.iter().map(|(s, _)| weight(s)).collect();
+    let mut p = Progress { total: weights.iter().enumerate().filter(|(i, _)| !skip[*i]).map(|(_, w)| *w).sum::<u64>().max(1), done: 0, tracker: &tracker, src: None, src_done: 0, src_total: 0 };
     for (i, (src, dst)) in plan.iter().enumerate() {
         if skip[i] {
             continue;
         }
         if tracker.cancelled() {
             return Ok(false);
+        }
+        // this source's card starts following it
+        p.src = Some(src.clone());
+        p.src_done = 0;
+        p.src_total = weights[i];
+        if let Some(cb) = &tracker.on_source {
+            cb(SourceTick { src: src.clone(), done: 0, total: weights[i], current: src.file_name().map(|n| n.to_string_lossy().into_owned()), ended: false, ok: false });
         }
         if replace[i] {
             remove_item(dst)?;
@@ -490,6 +536,9 @@ pub fn transfer_tracked(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tr
                 Ok(()) => {
                     p.add(weight(dst), src);
                     tracker.results.lock().unwrap().push((src.clone(), dst.clone()));
+                    if let Some(cb) = &tracker.on_source {
+                        cb(SourceTick { src: src.clone(), done: p.src_done, total: p.src_total, current: None, ended: true, ok: true });
+                    }
                     continue;
                 }
                 // another file system: copy, then remove the source
@@ -512,6 +561,9 @@ pub fn transfer_tracked(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tr
             remove_item(src).map_err(|e| anyhow::Error::from(e).context(format!("copied, but the original stays: {}", src.display())))?;
         }
         tracker.results.lock().unwrap().push((src.clone(), dst.clone()));
+        if let Some(cb) = &tracker.on_source {
+            cb(SourceTick { src: src.clone(), done: p.src_done, total: p.src_total, current: None, ended: true, ok: true });
+        }
     }
     (tracker.on_progress)(1000, 1000, None);
     Ok(true)

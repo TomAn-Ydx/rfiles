@@ -68,6 +68,12 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   the file path, is readable. And clicking the button while the panel is open
   closes it for good: the click-away layer and the button saw the same press,
   so the panel used to close and pop straight back open.
+- **One card per file when copying or moving several**: each item gets its own
+  card with its own progress, its current file's name, and its own pause and
+  cancel buttons; cards complete as their files do. Items whose turn has not
+  come yet wait at 0 % as "Copy Pending" / "Move Pending" (a clock, an empty
+  track) and start on their own when the engine reaches them. A single file
+  keeps its one card, and extraction already had one card per archive.
 - **Settings → Toolbars**: a drag-and-drop editor for the command bar, the
   status bar and a shared button palette. A button lives in exactly one of the
   three and can be dragged between them, keeping its action; separators and a
@@ -248,5 +254,5 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   Back and Forward inside Disk usage, the locale's date format offered first
   as a preset, close tabs to the right/left in the command palette, the
   Xwayland fallback, and converter, 7z, date, tag, sort and dropdown fixes.
-- 265 rf-app + 3 ui_strings, 226 rf-linux and 109 rf-core (+ 4 property)
+- 265 rf-app + 3 ui_strings, 227 rf-linux and 109 rf-core (+ 4 property)
   tests pass.

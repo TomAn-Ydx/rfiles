@@ -19,6 +19,8 @@ use crate::theme::{self, Palette};
 
 #[derive(Clone, PartialEq)]
 pub enum OpPhase {
+    /// A multi-file transfer's card waiting for its source's turn (0 %).
+    Pending,
     Running,
     Done,
     Cancelled,
@@ -36,6 +38,14 @@ pub struct OpState {
     /// Our copy engine waits while set (the shell engine ignores it).
     paused: Arc<AtomicBool>,
     started: Instant,
+    /// The top-level source this card follows, when a transfer shows one card per source;
+    /// `None`: the whole operation is this one card.
+    src: Option<std::path::PathBuf>,
+    /// A move's card (the "Move Pending" wording).
+    moving: bool,
+    /// The source's last tick settled every item of it, and whether they all made it.
+    ended: bool,
+    ended_ok: bool,
 }
 
 pub struct Ops {
@@ -63,6 +73,8 @@ impl Global for OpsGlobal {}
 
 enum Ev {
     Progress(u32, u32, Option<String>),
+    /// One top-level source's tick (the per-file cards).
+    Source(rf_linux::fileops::SourceTick),
     /// The copy thread asks about names that already exist and waits for the reply.
     Ask(Vec<rf_linux::fastcopy::Conflict>, crate::conflict_dialog::Reply),
     Done(Result<bool, String>),
@@ -99,7 +111,7 @@ impl Ops {
     }
 
     fn clear_finished(&mut self, cx: &mut Context<Self>) {
-        self.ops.retain(|o| o.phase == OpPhase::Running);
+        self.ops.retain(|o| matches!(o.phase, OpPhase::Running | OpPhase::Pending));
         self.unseen_failure = false;
         cx.notify();
     }
@@ -110,12 +122,12 @@ impl Ops {
     }
 
     pub fn running(&self) -> usize {
-        self.ops.iter().filter(|o| o.phase == OpPhase::Running).count()
+        self.ops.iter().filter(|o| matches!(o.phase, OpPhase::Running | OpPhase::Pending)).count()
     }
 
     /// True when every running operation is paused: the button's loader stands still then.
     fn all_paused(&self) -> bool {
-        let run: Vec<&OpState> = self.ops.iter().filter(|o| o.phase == OpPhase::Running).collect();
+        let run: Vec<&OpState> = self.ops.iter().filter(|o| matches!(o.phase, OpPhase::Running | OpPhase::Pending)).collect();
         !run.is_empty() && run.iter().all(|o| o.paused.load(Ordering::Relaxed))
     }
 
@@ -123,7 +135,7 @@ impl Ops {
     /// paused, red while a failure is unseen.
     fn taskbar(&self) -> rf_linux::taskbar_progress::State {
         use rf_linux::taskbar_progress::State;
-        let run: Vec<&OpState> = self.ops.iter().filter(|o| o.phase == OpPhase::Running).collect();
+        let run: Vec<&OpState> = self.ops.iter().filter(|o| matches!(o.phase, OpPhase::Running | OpPhase::Pending)).collect();
         let Some(v) = self.overall() else { return State::None };
         if run.iter().all(|o| o.total == 0) {
             State::Busy
@@ -137,12 +149,16 @@ impl Ops {
     }
 
     fn overall(&self) -> Option<f32> {
-        let run: Vec<&OpState> = self.ops.iter().filter(|o| o.phase == OpPhase::Running).collect();
+        let run: Vec<&OpState> = self.ops.iter().filter(|o| matches!(o.phase, OpPhase::Running | OpPhase::Pending)).collect();
         if run.is_empty() {
             return None;
         }
-        let f: f32 = run.iter().map(|o| if o.total > 0 { o.done as f32 / o.total as f32 } else { 0.0 }).sum();
-        Some(f / run.len() as f32)
+        // pending cards and ones whose total is not known yet have no share to average in
+        let known: Vec<f32> = run.iter().filter(|o| o.total > 0).map(|o| o.done as f32 / o.total as f32).collect();
+        if known.is_empty() {
+            return Some(0.0);
+        }
+        Some(known.iter().sum::<f32>() / known.len() as f32)
     }
 }
 
@@ -157,6 +173,23 @@ pub fn start(
 
 /// Called on the UI thread when the operation ends; `true` = it succeeded.
 pub type OnDone = Box<dyn FnOnce(bool, &mut App)>;
+
+/// The conflict questions' channel: the worker blocks on it, the UI shows the dialog and sends
+/// the answers back. No reply (the dialog went away) or a cancel meanwhile = cancel.
+#[allow(clippy::type_complexity)]
+fn ask_hook(tx: mpsc::UnboundedSender<Ev>, asking_cancel: Arc<AtomicBool>) -> Box<dyn Fn(&[rf_linux::fastcopy::Conflict]) -> Option<Vec<rf_linux::fastcopy::Resolve>> + Send + Sync> {
+    Box::new(move |list| {
+        let (rtx, rrx) = std::sync::mpsc::channel();
+        tx.unbounded_send(Ev::Ask(list.to_vec(), rtx)).ok()?;
+        loop {
+            match rrx.recv_timeout(Duration::from_millis(200)) {
+                Ok(answer) => return answer,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) if !asking_cancel.load(Ordering::Relaxed) => {}
+                Err(_) => return None,
+            }
+        }
+    })
+}
 
 /// Like [`start`], with a callback when the work is over (e.g. refresh a view after `git pull`).
 pub fn start_with(
@@ -184,6 +217,10 @@ pub fn start_with(
             cancel: cancel.clone(),
             paused: paused.clone(),
             started: Instant::now(),
+            src: None,
+            moving: false,
+            ended: false,
+            ended_ok: false,
         });
         cx.notify();
         id
@@ -204,19 +241,7 @@ pub fn start_with(
         cancel,
     );
     tracker.paused = paused;
-    let atx = tx.clone();
-    tracker.ask = Some(Box::new(move |list| {
-        let (rtx, rrx) = std::sync::mpsc::channel();
-        atx.unbounded_send(Ev::Ask(list.to_vec(), rtx)).ok()?;
-        // no reply (the dialog went away) or the operation cancelled meanwhile = cancel
-        loop {
-            match rrx.recv_timeout(Duration::from_millis(200)) {
-                Ok(answer) => return answer,
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) if !asking_cancel.load(Ordering::Relaxed) => {}
-                Err(_) => return None,
-            }
-        }
-    }));
+    tracker.ask = Some(ask_hook(tx.clone(), asking_cancel));
     let tracker = Arc::new(tracker);
     std::thread::Builder::new()
         .name("rf-op".into())
@@ -254,6 +279,8 @@ pub fn start_with(
                                     op.current = cur;
                                 }
                             }
+                            // (a single card has no per-source ticks to follow)
+                            Ev::Source(_) => {}
                             Ev::Done(r) => {
                                 finished = true;
                                 ok = matches!(r, Ok(true));
@@ -273,7 +300,7 @@ pub fn start_with(
                     }
                     // keep a bounded history of finished operations (oldest finished go first)
                     while ops.ops.len() > HISTORY {
-                        let Some(ix) = ops.ops.iter().position(|o| o.phase != OpPhase::Running) else { break };
+                        let Some(ix) = ops.ops.iter().position(|o| !matches!(o.phase, OpPhase::Running | OpPhase::Pending)) else { break };
                         ops.ops.remove(ix);
                     }
                 }
@@ -298,6 +325,199 @@ pub fn start_with(
             });
         }
         let _ = cx.update(|cx| crate::background::op_finished(&entity, id, cx));
+        if let Some(done) = on_done {
+            let _ = cx.update(|cx| done(ok, cx));
+        }
+    })
+    .detach();
+}
+
+/// Starts a transfer that shows one Status Center card per top-level source: every card starts
+/// Pending ("Copy Pending" / "Move Pending", 0 %) and follows its own source's ticks until the
+/// operation ends. `cards` are (title, source) pairs; `notify` is the whole's word for the
+/// "finished" notification.
+fn start_group(
+    cx: &mut App,
+    notify: String,
+    cards: Vec<(String, std::path::PathBuf)>,
+    moving: bool,
+    work: impl FnOnce(Arc<Tracker>) -> anyhow::Result<bool> + Send + 'static,
+    on_done: Option<OnDone>,
+) {
+    let Some(entity) = cx.try_global::<OpsGlobal>().map(|g| g.0.clone()) else { return };
+    let cancel = Arc::new(AtomicBool::new(false));
+    let paused = Arc::new(AtomicBool::new(false));
+    // questions about the operation go to the window it was started from
+    let origin = cx.active_window();
+    let (tx, mut rx) = mpsc::unbounded::<Ev>();
+    let ids: Vec<u64> = entity.update(cx, |ops, cx| {
+        let mut ids = Vec::new();
+        for (title, src) in cards {
+            let id = ops.next;
+            ops.next += 1;
+            ids.push(id);
+            ops.ops.push(OpState {
+                id,
+                title,
+                total: 0,
+                done: 0,
+                current: None,
+                phase: OpPhase::Pending,
+                cancel: cancel.clone(),
+                paused: paused.clone(),
+                started: Instant::now(),
+                src: Some(src),
+                moving,
+                ended: false,
+                ended_ok: false,
+            });
+        }
+        cx.notify();
+        ids
+    });
+
+    let ptx = tx.clone();
+    let stx = tx.clone();
+    let asking_cancel = cancel.clone();
+    let last = std::sync::Mutex::new(Instant::now() - Duration::from_secs(1));
+    let mut tracker = Tracker::new(
+        Box::new(move |t, d, cur| {
+            // the cards follow their sources' own ticks; the aggregate only throttles here
+            let mut l = last.lock().unwrap();
+            if cur.is_some() || l.elapsed() >= Duration::from_millis(50) || d >= t {
+                *l = Instant::now();
+                let _ = ptx.unbounded_send(Ev::Progress(t, d, cur));
+            }
+        }),
+        cancel,
+    );
+    tracker.paused = paused;
+    tracker.on_source = Some(Box::new(move |tick| {
+        let _ = stx.unbounded_send(Ev::Source(tick));
+    }));
+    tracker.ask = Some(ask_hook(tx.clone(), asking_cancel));
+    let tracker = Arc::new(tracker);
+    std::thread::Builder::new()
+        .name("rf-op".into())
+        .spawn(move || {
+            rf_linux::shell::ensure_com();
+            let r = work(tracker).map_err(|e| format!("{e:#}"));
+            let _ = tx.unbounded_send(Ev::Done(r));
+        })
+        .ok();
+
+    cx.spawn(async move |cx| {
+        let mut ended = false;
+        let mut ok = false;
+        let mut final_phase = OpPhase::Cancelled;
+        while let Some(first) = rx.next().await {
+            let mut evs = vec![first];
+            while let Ok(e) = rx.try_recv() {
+                evs.push(e);
+            }
+            let mut finished = false;
+            let mut asks = Vec::new();
+            let _ = entity.update(cx, |ops, cx| {
+                for e in evs {
+                    match e {
+                        Ev::Ask(list, reply) => asks.push((list, reply)),
+                        // the aggregate means nothing per card: each follows its own source
+                        Ev::Progress(_, _, _) => {}
+                        Ev::Source(tick) => {
+                            // (this group's cards only: another transfer of the same folder has
+                            // its own channel — but its cards live in the same list)
+                            if let Some(op) = ops.ops.iter_mut().filter(|o| ids.contains(&o.id)).find(|o| o.src.as_deref() == Some(tick.src.as_path())) {
+                                if tick.total > 0 {
+                                    op.total = 1000;
+                                    op.done = (tick.done.min(tick.total) as u128 * 1000 / tick.total as u128) as u32;
+                                }
+                                if tick.current.is_some() || op.done > 0 {
+                                    op.phase = OpPhase::Running;
+                                }
+                                if let Some(c) = tick.current {
+                                    op.current = Some(c);
+                                }
+                                if tick.ended {
+                                    op.ended = true;
+                                    op.ended_ok = tick.ok;
+                                    op.done = op.total;
+                                }
+                            }
+                        }
+                        Ev::Done(r) => {
+                            finished = true;
+                            ok = matches!(r, Ok(true));
+                            for op in ops.ops.iter_mut().filter(|o| ids.contains(&o.id)) {
+                                op.phase = match &r {
+                                    Ok(true) => OpPhase::Done,
+                                    Ok(false) => {
+                                        if op.ended {
+                                            OpPhase::Done
+                                        } else {
+                                            OpPhase::Cancelled
+                                        }
+                                    }
+                                    Err(e) => {
+                                        if op.ended && op.ended_ok {
+                                            OpPhase::Done
+                                        } else {
+                                            OpPhase::Failed(e.clone())
+                                        }
+                                    }
+                                };
+                                if matches!(op.phase, OpPhase::Done) {
+                                    op.done = op.total;
+                                    op.current = None;
+                                }
+                            }
+                            // the notification's word for the whole: the result itself
+                            final_phase = match &r {
+                                Ok(true) => OpPhase::Done,
+                                Ok(false) => {
+                                    if ops.ops.iter().filter(|o| ids.contains(&o.id)).all(|o| o.ended) {
+                                        OpPhase::Done
+                                    } else {
+                                        OpPhase::Cancelled
+                                    }
+                                }
+                                Err(e) => OpPhase::Failed(e.clone()),
+                            };
+                            if matches!(r, Err(_)) && !ops.open {
+                                ops.unseen_failure = true;
+                            }
+                            // keep a bounded history of finished cards (oldest finished go first)
+                            while ops.ops.len() > HISTORY {
+                                let Some(ix) = ops.ops.iter().position(|o| !matches!(o.phase, OpPhase::Running | OpPhase::Pending)) else { break };
+                                ops.ops.remove(ix);
+                            }
+                        }
+                    }
+                }
+                cx.notify();
+            });
+            for (list, reply) in asks {
+                let _ = cx.update(|cx| crate::conflict_dialog::show(list, reply, origin, cx));
+            }
+            if finished {
+                ended = true;
+                break;
+            }
+        }
+        if !ended {
+            // worker died without reporting (panic / spawn failure): don't spin forever
+            let _ = entity.update(cx, |ops, cx| {
+                for op in ops.ops.iter_mut().filter(|o| ids.contains(&o.id)) {
+                    if matches!(op.phase, OpPhase::Running | OpPhase::Pending) {
+                        op.phase = OpPhase::Failed(t!("The operation ended unexpectedly").into());
+                    }
+                }
+                ops.unseen_failure |= !ops.open;
+                cx.notify();
+            });
+            final_phase = OpPhase::Failed(t!("The operation ended unexpectedly").into());
+        }
+        let took = entity.update(cx, |ops, _| ops.ops.iter().filter(|o| ids.contains(&o.id)).map(|o| o.started.elapsed()).max().unwrap_or_default());
+        let _ = cx.update(|cx| crate::background::notify_finish(notify, final_phase, took, cx));
         if let Some(done) = on_done {
             let _ = cx.update(|cx| done(ok, cx));
         }
@@ -360,7 +580,8 @@ fn transfer_inner(
             f(std::mem::take(&mut *arrived.lock().unwrap()), cx);
         }
     }));
-    start_with(cx, title, move |t| {
+    let cards: Vec<(String, std::path::PathBuf)> = if sources.len() > 1 { sources.iter().map(|s| (short(s), s.clone())).collect() } else { Vec::new() };
+    let work = move |t: Arc<Tracker>| {
         t.set_verify(verify);
         t.limit.store(limit, Ordering::Relaxed);
         // the scan before the first byte walks the whole batch: say so, instead of leaving a
@@ -389,7 +610,14 @@ fn transfer_inner(
             crate::undo::push(crate::undo::UndoOp::Transferred { kind, pairs });
         }
         r
-    }, on_done);
+    };
+    if cards.is_empty() {
+        start_with(cx, title, work, on_done);
+    } else {
+        // one card per file: each follows its own progress, and the ones that have not started
+        // yet wait as "Copy Pending" / "Move Pending" at 0 %
+        start_group(cx, title.clone(), cards, kind == Transfer::Move, work, on_done);
+    }
 }
 
 /// A copy or move cut off by a crash or a shutdown: asked about once the main window is up
@@ -945,7 +1173,7 @@ pub fn render_flyout(ops: &Entity<Ops>, p: &Palette, top: Pixels, cx: &App) -> O
     if !o.open || !o.in_window {
         return None;
     }
-    let any_finished = o.ops.iter().any(|x| x.phase != OpPhase::Running);
+    let any_finished = o.ops.iter().any(|x| !matches!(x.phase, OpPhase::Running | OpPhase::Pending));
     let mut list = v_flex().gap_1();
     // newest first
     for op in o.ops.iter().rev() {
@@ -1030,9 +1258,16 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette) -> AnyElement {
     let cancel = op.cancel.clone();
     let pause = op.paused.clone();
     let is_paused = op.paused.load(Ordering::Relaxed);
-    let running = op.phase == OpPhase::Running;
+    let pending = op.phase == OpPhase::Pending;
+    // pending cards are part of the operation too: they show the bar and the pause button
+    let active = matches!(op.phase, OpPhase::Running | OpPhase::Pending);
     let (ops_e, op_id) = (ops.clone(), op.id);
     let (status, color, icon) = match &op.phase {
+        OpPhase::Pending => (
+            (if op.moving { t!("Move Pending") } else { t!("Copy Pending") }).to_string(),
+            p.text_secondary,
+            L::Clock,
+        ),
         OpPhase::Running if is_paused => (t!("Paused").to_string(), p.text_secondary, L::Pause),
         OpPhase::Running => {
             let elapsed = op.started.elapsed().as_secs_f32();
@@ -1074,15 +1309,15 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette) -> AnyElement {
                 .min_w_0()
                 .gap_1()
                 .child(div().text_sm().overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().child(op.title.clone()))
-                .when(running, |d| {
+                .when(active, |d| {
                     d.child(
                         div()
                             .h(px(3.))
                             .w_full()
                             .rounded_full()
                             .bg(p.pressed)
-                            // unknown total (git, network): a short accent segment
-                            .child(div().h_full().rounded_full().bg(p.accent).w(relative(if op.total == 0 { 0.15 } else { frac.max(0.02) }))),
+                            // pending: an empty track; unknown total (git, network): a short accent segment
+                            .child(div().h_full().rounded_full().bg(p.accent).w(relative(if pending { 0.0 } else if op.total == 0 { 0.15 } else { frac.max(0.02) }))),
                     )
                 })
                 .child(
@@ -1093,12 +1328,12 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette) -> AnyElement {
                         // no flex_shrink_0: a long error (a path plus a message) wraps onto as
                         // many lines as it needs instead of running past the panel's edge
                         .child(div().text_color(color).child(status))
-                        .children(op.current.clone().filter(|_| running).map(|c| {
+                        .children(op.current.clone().filter(|_| active).map(|c| {
                             div().flex_1().min_w_0().overflow_hidden().text_overflow(crate::theme::ellipsis()).whitespace_nowrap().child(c)
                         })),
                 ),
         )
-        .when(running, |d| {
+        .when(active, |d| {
             d.child(
                 div()
                     .id(("op-pause", op.id as usize))
@@ -1132,12 +1367,12 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette) -> AnyElement {
                 .rounded(theme::RADIUS_SM)
                 .text_color(p.text_secondary)
                 .tooltip(move |w, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(if running { t!("Cancel") } else { t!("Close") }).build(w, cx)
+                    gpui_kit::component::tooltip::Tooltip::new(if active { t!("Cancel") } else { t!("Close") }).build(w, cx)
                 })
                 .hover(|s| s.bg(p.pressed))
                 .child(Icon::new(L::X).size(px(12.)))
                 .on_click(move |_, _, cx| {
-                    if running {
+                    if active {
                         cancel.store(true, Ordering::Relaxed);
                     } else {
                         ops_e.update(cx, |o, cx| {

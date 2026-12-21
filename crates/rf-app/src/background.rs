@@ -114,6 +114,13 @@ fn on_tray(e: rf_linux::tray::TrayEvent, cx: &mut App) {
 
 /// An operation ended: notify when it was long and rfiles is not in front, and give a sound when it was long, if so set.
 pub fn op_finished(ops: &Entity<Ops>, id: u64, cx: &mut App) {
+    let Some((title, phase, took)) = ops.read(cx).summary(id) else { return };
+    notify_finish(title, phase, took, cx);
+}
+
+/// The "finished" notification / sound for an operation that just ended — a multi-file
+/// transfer's whole counts as one (its cards each end, the transfer ends once).
+pub fn notify_finish(title: String, phase: OpPhase, took: Duration, cx: &mut App) {
     let (notify, sound) = {
         let s = cx.global::<crate::settings::Settings>();
         (s.notify_long_ops, s.sound_long_ops)
@@ -121,7 +128,6 @@ pub fn op_finished(ops: &Entity<Ops>, id: u64, cx: &mut App) {
     if !notify && !sound {
         return;
     }
-    let Some((title, phase, took)) = ops.read(cx).summary(id) else { return };
     if took < NOTIFY_AFTER {
         return;
     }
@@ -132,7 +138,7 @@ pub fn op_finished(ops: &Entity<Ops>, id: u64, cx: &mut App) {
         match phase {
             OpPhase::Done => rf_linux::sound::notify(),
             OpPhase::Failed(_) => rf_linux::sound::error(),
-            OpPhase::Cancelled | OpPhase::Running => {}
+            OpPhase::Pending | OpPhase::Cancelled | OpPhase::Running => {}
         }
     }
     if !toast {
@@ -141,7 +147,7 @@ pub fn op_finished(ops: &Entity<Ops>, id: u64, cx: &mut App) {
     let (head, body) = match phase {
         OpPhase::Done => (t!("Operation finished"), title),
         OpPhase::Failed(e) => (t!("Operation failed"), format!("{title}\n{e}")),
-        OpPhase::Cancelled | OpPhase::Running => return,
+        OpPhase::Pending | OpPhase::Cancelled | OpPhase::Running => return,
     };
     rf_linux::tray::notify(head, &body);
 }

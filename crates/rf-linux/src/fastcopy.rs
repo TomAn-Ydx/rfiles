@@ -31,18 +31,18 @@
 //!
 //! Blocking: call from a worker thread.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::{Mutex, OnceLock};
-use std::sync::atomic::{AtomicI32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::time::{Duration, Instant, SystemTime};
 
-use crate::fileops::{Tracker, Transfer};
+use crate::fileops::{SourceTick, Tracker, Transfer};
 
 /// Bytes per `copy_file_range` call: progress, pause and cancel are checked between them.
 const CHUNK: usize = if cfg!(test) { 256 << 10 } else { 8 << 20 };
@@ -124,6 +124,9 @@ struct Job {
     replace: bool,
     /// A big copy cut off earlier: carry it on from this many bytes (its last checkpoint).
     resume: u64,
+    /// The top-level source this job belongs to (the item the user dragged): the Status
+    /// Center's per-file cards follow each source's jobs. Empty until [`plan`] stamps it.
+    src_top: PathBuf,
 }
 
 /// What a transfer will do, worked out before anything is written.
@@ -215,7 +218,7 @@ impl Plan {
         match there {
             None if rename => {
                 self.taken.insert(key(dst));
-                self.jobs.push(Job { src: src.into(), dst: dst.into(), size: RENAME_WEIGHT, op: Op::Rename, replace: false, resume: 0 });
+                self.jobs.push(Job { src: src.into(), dst: dst.into(), size: RENAME_WEIGHT, op: Op::Rename, replace: false, resume: 0, src_top: PathBuf::new() });
                 self.undo.push((src.into(), dst.into()));
             }
             None if meta.is_dir() => {
@@ -224,7 +227,7 @@ impl Plan {
             }
             None => {
                 self.taken.insert(key(dst));
-                self.jobs.push(Job { src: src.into(), dst: dst.into(), size: meta.len(), op: Op::Copy, replace: false, resume: 0 });
+                self.jobs.push(Job { src: src.into(), dst: dst.into(), size: meta.len(), op: Op::Copy, replace: false, resume: 0, src_top: PathBuf::new() });
                 self.undo.push((src.into(), dst.into()));
             }
             // folder onto folder: merge, item by item
@@ -255,7 +258,7 @@ impl Plan {
                     check_tree(src)?;
                 }
                 let size = if rename { RENAME_WEIGHT } else { meta.len() };
-                self.conflicts.push((c, Job { src: src.into(), dst: dst.into(), size, op: if rename { Op::Rename } else { Op::Copy }, replace: false, resume: 0 }));
+                self.conflicts.push((c, Job { src: src.into(), dst: dst.into(), size, op: if rename { Op::Rename } else { Op::Copy }, replace: false, resume: 0, src_top: PathBuf::new() }));
             }
         }
         Ok(())
@@ -280,7 +283,7 @@ impl Plan {
                     self.new_dirs.push((a.clone(), b.clone()));
                     stack.push((a, b));
                 } else {
-                    self.jobs.push(Job { src: a, dst: b, size: m.len(), op: Op::Copy, replace: false, resume: 0 });
+                    self.jobs.push(Job { src: a, dst: b, size: m.len(), op: Op::Copy, replace: false, resume: 0, src_top: PathBuf::new() });
                 }
             }
         }
@@ -313,8 +316,16 @@ impl Plan {
                         self.taken.insert(key(&dst));
                         self.undo.push((job.src.clone(), dst.clone()));
                         self.jobs.push(Job { dst, ..job });
-                    } else if self.new_tree(&c.src, &dst).is_ok() {
-                        self.undo.push((c.src.clone(), dst));
+                    } else {
+                        // (the tree's jobs belong to the conflict's source, like the rest)
+                        let jb = self.jobs.len();
+                        let made = self.new_tree(&c.src, &dst).is_ok();
+                        for j in &mut self.jobs[jb..] {
+                            j.src_top = job.src_top.clone();
+                        }
+                        if made {
+                            self.undo.push((c.src.clone(), dst));
+                        }
                     }
                 }
             }
@@ -357,7 +368,17 @@ fn check_tree(dir: &Path) -> Result<(), HasLink> {
 fn plan(sources: &[PathBuf], dest_dir: &Path, rename: bool) -> Plan {
     let mut p = Plan::default();
     for s in sources {
+        let jb = p.jobs.len();
+        let cb = p.conflicts.len();
         p.top(s, dest_dir, rename);
+        // every job and conflict this source brought belongs to it: the per-file cards follow
+        // their source's jobs
+        for j in &mut p.jobs[jb..] {
+            j.src_top = s.clone();
+        }
+        for (_, j) in &mut p.conflicts[cb..] {
+            j.src_top = s.clone();
+        }
     }
     p
 }
@@ -406,9 +427,41 @@ struct Run<'a> {
     /// Speed limit clock: (since, bytes counted since then).
     clock: Mutex<(Instant, u64)>,
     last_report: Mutex<Instant>,
+    /// The top-level sources of the jobs, in first-seen order, with their planned totals:
+    /// the Status Center's per-file cards follow each one.
+    srcs: Vec<(PathBuf, u64)>,
+    src_map: HashMap<PathBuf, usize>,
+    per_src: Vec<AtomicU64>,
+    /// Each source's jobs not settled yet.
+    src_left: Vec<AtomicUsize>,
+    /// A source with a job that failed (the shell may still carry it on).
+    src_bad: Vec<AtomicBool>,
+    /// A source with a job in flight: its card ticks while this stands.
+    src_active: Vec<AtomicBool>,
+    /// The item each source is copying now.
+    src_cur: Vec<Mutex<Option<String>>>,
 }
 
 impl Run<'_> {
+    /// The index of `top` among the sources (a job's source is always there).
+    fn ix(&self, top: &Path) -> usize {
+        self.src_map.get(top).copied().unwrap_or(0)
+    }
+
+    /// One source's tick to the app (nothing happens without a listener).
+    fn tick(&self, ix: usize, ended: bool, ok: bool) {
+        let Some(cb) = &self.tracker.on_source else { return };
+        let (src, total) = &self.srcs[ix];
+        cb(SourceTick {
+            src: src.clone(),
+            done: self.per_src[ix].load(Ordering::Relaxed).min(*total),
+            total: *total,
+            current: (!ended).then(|| self.src_cur[ix].lock().unwrap().clone()).flatten(),
+            ended,
+            ok,
+        });
+    }
+
     fn cancelled(&self) -> bool {
         if self.tracker.cancel.load(Ordering::Relaxed) {
             self.cancel.store(1, Ordering::Relaxed);
@@ -429,8 +482,9 @@ impl Run<'_> {
         c.0 += from.elapsed();
     }
 
-    fn add(&self, bytes: u64, name: Option<&Path>) {
+    fn add(&self, top: &Path, bytes: u64, name: Option<&Path>) {
         self.done.fetch_add(bytes, Ordering::Relaxed);
+        self.per_src[self.ix(top)].fetch_add(bytes, Ordering::Relaxed);
         let limit = self.tracker.limit.load(Ordering::Relaxed);
         if limit > 0 {
             let wait = {
@@ -455,6 +509,12 @@ impl Run<'_> {
         let d = self.done.load(Ordering::Relaxed).min(self.total);
         let permille = (d as u128 * 1000 / self.total.max(1) as u128) as u32;
         (self.tracker.on_progress)(1000, permille, name.and_then(|n| n.file_name()).map(|n| n.to_string_lossy().into_owned()));
+        // the cards in flight follow their own sources (settled ones got their last tick)
+        for ix in 0..self.srcs.len() {
+            if self.src_active[ix].load(Ordering::Relaxed) {
+                self.tick(ix, false, false);
+            }
+        }
     }
 }
 
@@ -477,8 +537,9 @@ struct Checkpoint<'a> {
 /// Copies the bytes of `from` into `to` from their current positions, `CHUNK` at a time with
 /// `copy_file_range` (falling back to read/write where the kernel or file system can't),
 /// counting progress and honoring pause, speed limit and cancel between chunks. `at`: where
-/// the copy starts (a resumed one). Returns the bytes copied.
-fn copy_bytes(from: &File, to: &mut File, name: &Path, run: &Run, at: u64, mut ck: Option<Checkpoint>) -> std::io::Result<u64> {
+/// the copy starts (a resumed one). `top`: the job's top-level source (its card's key).
+/// Returns the bytes copied.
+fn copy_bytes(from: &File, to: &mut File, top: &Path, name: &Path, run: &Run, at: u64, mut ck: Option<Checkpoint>) -> std::io::Result<u64> {
     let mut sent = 0u64;
     let mut kernel = true;
     let mut buf = Vec::new();
@@ -518,7 +579,7 @@ fn copy_bytes(from: &File, to: &mut File, name: &Path, run: &Run, at: u64, mut c
             return Ok(sent);
         }
         sent += n as u64;
-        run.add(n as u64, Some(name));
+        run.add(top, n as u64, Some(name));
         if let Some(c) = ck.as_mut()
             && c.last.elapsed() >= CHECKPOINT_EVERY
         {
@@ -542,8 +603,9 @@ fn stamp(m: &std::fs::Metadata) -> String {
 /// Copies one file: a new file (never over an existing one), its bytes, then the source's
 /// permissions and times. A failed or cancelled copy leaves nothing behind. `at` > 0 carries
 /// on a partial copy at `dst` from there (whatever lies beyond is cut off first). `index`:
-/// the job's index in the journal (big files record checkpoints there).
-fn copy_file(src: &Path, dst: &Path, size: u64, run: &Run, at: u64, index: Option<usize>) -> std::io::Result<()> {
+/// the job's index in the journal (big files record checkpoints there). `top`: the job's
+/// top-level source (its card's key).
+fn copy_file(src: &Path, top: &Path, dst: &Path, size: u64, run: &Run, at: u64, index: Option<usize>) -> std::io::Result<()> {
     let from = File::open(src)?;
     let meta = from.metadata()?;
     let mut to = if at > 0 {
@@ -553,6 +615,7 @@ fn copy_file(src: &Path, dst: &Path, size: u64, run: &Run, at: u64, index: Optio
         (&f).seek(SeekFrom::Start(at))?;
         // counted without the speed limit: those bytes were copied before
         run.done.fetch_add(at, Ordering::Relaxed);
+        run.per_src[run.ix(top)].fetch_add(at, Ordering::Relaxed);
         f
     } else {
         // writable by us while it is written; the source's mode comes at the end
@@ -562,9 +625,9 @@ fn copy_file(src: &Path, dst: &Path, size: u64, run: &Run, at: u64, index: Optio
         (Some(jr), Some(index)) if size >= RESTARTABLE_MIN => Some(Checkpoint { jr, index, stamp: stamp(&meta), last: Instant::now() }),
         _ => None,
     };
-    let r = copy_bytes(&from, &mut to, src, run, at, ck).and_then(|sent| {
+    let r = copy_bytes(&from, &mut to, top, src, run, at, ck).and_then(|sent| {
         // whatever wasn't counted (an empty file copies no chunk)
-        run.add(size.max(1).saturating_sub(at + sent), None);
+        run.add(top, size.max(1).saturating_sub(at + sent), None);
         // the source's times and mode: best effort. Some mounts (SMB over FUSE, and the like)
         // answer chmod and utimensat with an error even though the bytes went through — a
         // finished copy must not be lost over metadata it cannot set (the folder paths below
@@ -598,7 +661,7 @@ fn part_name(dst: &Path, tag: &str) -> PathBuf {
 /// (the partial file is removed first).
 fn copy_or_resume(j: &Job, to: &Path, run: &Run, index: Option<usize>) -> std::io::Result<()> {
     if j.resume > 0 {
-        match copy_file(&j.src, to, j.size, run, j.resume, index) {
+        match copy_file(&j.src, &j.src_top, to, j.size, run, j.resume, index) {
             Ok(()) => {
                 log::info!("fastcopy: carried on {} from {} MB", j.dst.display(), j.resume >> 20);
                 return Ok(());
@@ -610,7 +673,7 @@ fn copy_or_resume(j: &Job, to: &Path, run: &Run, index: Option<usize>) -> std::i
             }
         }
     }
-    copy_file(&j.src, to, j.size, run, 0, index)
+    copy_file(&j.src, &j.src_top, to, j.size, run, 0, index)
 }
 
 /// One job (`index`: its index in the journal); `Err` = leave it to the fallback engine.
@@ -618,7 +681,7 @@ fn run_job(j: &Job, run: &Run, index: Option<usize>) -> std::io::Result<()> {
     match j.op {
         Op::Rename => {
             let r = move_into_place(&j.src, &j.dst, j.replace);
-            run.add(j.size, Some(&j.src));
+            run.add(&j.src_top, j.size, Some(&j.src));
             r
         }
         Op::Copy if j.replace => {
@@ -665,6 +728,14 @@ fn execute(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tracker: &Track
             None => return (Outcome { cancelled: true, ..Default::default() }, None),
         }
     }
+    // the cards learn their sources' sizes before the first byte goes (a source left to the
+    // shell has no jobs of its own: its total stays unknown)
+    if let Some(cb) = &tracker.on_source {
+        for s in sources {
+            let total = p.jobs.iter().filter(|j| &j.src_top == s).map(|j| j.size.max(1)).sum::<u64>();
+            cb(SourceTick { src: s.clone(), done: 0, total, current: None, ended: false, ok: false });
+        }
+    }
     p.jobs = order(std::mem::take(&mut p.jobs));
     let jr = journal_start(kind, rename, tracker.verify_mode(), sources, dest_dir, &p);
     let n = p.jobs.len();
@@ -685,6 +756,21 @@ fn run_jobs(mut p: Plan, tracker: &Tracker, threads: usize, journal: Option<(&Jr
         }
     }
     let jobs = std::mem::take(&mut p.jobs);
+    // the top-level sources of the jobs, in first-seen order, with their planned totals and
+    // job counts: each card follows its own source
+    let mut srcs: Vec<(PathBuf, u64)> = Vec::new();
+    let mut src_left: Vec<usize> = Vec::new();
+    let mut src_map: HashMap<PathBuf, usize> = HashMap::new();
+    for j in &jobs {
+        let ix = *src_map.entry(j.src_top.clone()).or_insert_with(|| {
+            srcs.push((j.src_top.clone(), 0));
+            src_left.push(0);
+            srcs.len() - 1
+        });
+        srcs[ix].1 += j.size.max(1);
+        src_left[ix] += 1;
+    }
+    let n_src = srcs.len();
     let tag = journal.as_ref().and_then(|(jr, _)| jr.path.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| std::process::id().to_string());
     let run = Run {
         tracker,
@@ -695,6 +781,13 @@ fn run_jobs(mut p: Plan, tracker: &Tracker, threads: usize, journal: Option<(&Jr
         cancel: AtomicI32::new(0),
         clock: Mutex::new((Instant::now(), 0)),
         last_report: Mutex::new(Instant::now() - Duration::from_secs(1)),
+        srcs,
+        src_map,
+        per_src: (0..n_src).map(|_| AtomicU64::new(0)).collect(),
+        src_left: src_left.into_iter().map(AtomicUsize::new).collect(),
+        src_bad: (0..n_src).map(|_| AtomicBool::new(false)).collect(),
+        src_active: (0..n_src).map(|_| AtomicBool::new(false)).collect(),
+        src_cur: (0..n_src).map(|_| Mutex::new(None)).collect(),
     };
     let next = AtomicUsize::new(0);
     let failed = Mutex::new(Vec::new());
@@ -709,12 +802,15 @@ fn run_jobs(mut p: Plan, tracker: &Tracker, threads: usize, journal: Option<(&Jr
                     }
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some(j) = jobs.get(i) else { return };
-                    let index = journal.as_ref().map(|(_, ix)| ix[i]);
-                    match run_job(j, &run, index) {
+                    let six = run.ix(&j.src_top);
+                    *run.src_cur[six].lock().unwrap() = j.src.file_name().map(|n| n.to_string_lossy().into_owned());
+                    run.src_active[six].store(true, Ordering::Relaxed);
+                    let jindex = journal.as_ref().map(|(_, jix)| jix[i]);
+                    match run_job(j, &run, jindex) {
                         Ok(()) => {
                             done.lock().unwrap().push(i);
-                            if let (Some((jr, _)), Some(index)) = (&journal, index) {
-                                jr.done(index);
+                            if let (Some((jr, _)), Some(jindex)) = (&journal, jindex) {
+                                jr.done(jindex);
                             }
                         }
                         Err(e) => {
@@ -722,7 +818,13 @@ fn run_jobs(mut p: Plan, tracker: &Tracker, threads: usize, journal: Option<(&Jr
                                 log::info!("fastcopy: {} → fallback ({e})", j.src.display());
                                 failed.lock().unwrap().push(i);
                             }
+                            run.src_bad[six].store(true, Ordering::Relaxed);
                         }
+                    }
+                    // the source's last job settled: its card gets its last tick
+                    if run.src_left[six].fetch_sub(1, Ordering::AcqRel) == 1 {
+                        run.src_active[six].store(false, Ordering::Relaxed);
+                        run.tick(six, true, !run.src_bad[six].load(Ordering::Relaxed));
                     }
                 }
             });
@@ -1312,6 +1414,7 @@ pub fn resume(journal: &Path, tracker: Arc<Tracker>) -> anyhow::Result<bool> {
                 src: pp(&r[4]),
                 dst: pp(&r[5]),
                 resume: 0,
+                src_top: PathBuf::new(),
             }),
             ("F", 2) => {
                 if let Ok(i) = r[1].parse() {
@@ -1325,6 +1428,10 @@ pub fn resume(journal: &Path, tracker: Arc<Tracker>) -> anyhow::Result<bool> {
             }
             _ => {}
         }
+    }
+    // every job belongs to the top-level source it came from (its card's key)
+    for j in &mut jobs {
+        j.src_top = l.info.sources.iter().find(|s| j.src.starts_with(s)).cloned().unwrap_or_default();
     }
     let mut already = Vec::new();
     let mut index = Vec::new();
@@ -1405,7 +1512,25 @@ mod tests {
 
     fn test_run<'a>(t: &'a Tracker, jr: &'a Jr) -> Run<'a> {
         let tag = jr.path.file_stem().unwrap().to_string_lossy().into_owned();
-        Run { tracker: t, tag, journal: Some(jr), total: 1, done: AtomicU64::new(0), cancel: AtomicI32::new(0), clock: Mutex::new((Instant::now(), 0)), last_report: Mutex::new(Instant::now()) }
+        // one dummy source: these tests copy files straight (no run_jobs), and every byte
+        // counts towards it
+        Run {
+            tracker: t,
+            tag,
+            journal: Some(jr),
+            total: 1,
+            done: AtomicU64::new(0),
+            cancel: AtomicI32::new(0),
+            clock: Mutex::new((Instant::now(), 0)),
+            last_report: Mutex::new(Instant::now()),
+            srcs: vec![(PathBuf::new(), u64::MAX)],
+            src_map: HashMap::new(),
+            per_src: vec![AtomicU64::new(0)],
+            src_left: vec![AtomicUsize::new(0)],
+            src_bad: vec![AtomicBool::new(false)],
+            src_active: vec![AtomicBool::new(false)],
+            src_cur: vec![Mutex::new(None)],
+        }
     }
 
     fn rfparts(dir: &Path) -> usize {
@@ -1618,6 +1743,43 @@ mod tests {
         transfer(Transfer::Copy, &one(), &dst, Arc::new(answering(Resolve::As("../out.txt".into())))).unwrap();
         assert!(!b.join("out.txt").exists());
         assert_eq!(std::fs::read(dst.join("a (2).txt")).unwrap(), b"new");
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
+    /// Several sources: each gets its own progress — the plan's total before the first byte,
+    /// ticks while it copies, and a last one when it is settled (the Status Center's cards).
+    #[test]
+    fn each_source_gets_its_own_progress() {
+        let b = base("per-source");
+        let (src, dst) = (b.join("src"), b.join("dst"));
+        std::fs::create_dir_all(src.join("dir")).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        std::fs::write(src.join("a.txt"), vec![b'a'; 1 << 20]).unwrap();
+        std::fs::write(src.join("dir/b.txt"), vec![b'b'; 500 << 10]).unwrap();
+        std::fs::write(src.join("dir/c.txt"), vec![b'c'; 100 << 10]).unwrap();
+        let sources = vec![src.join("a.txt"), src.join("dir")];
+        let ticks = Arc::new(Mutex::new(Vec::<SourceTick>::new()));
+        let tk = ticks.clone();
+        let mut t = tracker();
+        t.on_source = Some(Box::new(move |tick| tk.lock().unwrap().push(tick)));
+        transfer(Transfer::Copy, &sources, &dst, Arc::new(t)).unwrap();
+
+        let ticks = ticks.lock().unwrap();
+        // a file on its own: its own bytes only
+        let a: Vec<&SourceTick> = ticks.iter().filter(|t| t.src == sources[0]).collect();
+        assert!(!a.is_empty(), "the file got no ticks");
+        assert_eq!(a[0].done, 0, "the plan's total comes before the first byte");
+        assert_eq!(a[0].total, 1 << 20);
+        assert!(a.last().unwrap().ended && a.last().unwrap().ok);
+        assert_eq!(a.last().unwrap().done, 1 << 20, "only its own bytes count towards it");
+        // a folder: the whole tree's bytes are its source's total
+        let d: Vec<&SourceTick> = ticks.iter().filter(|t| t.src == sources[1]).collect();
+        assert!(!d.is_empty(), "the folder got no ticks");
+        assert_eq!(d[0].total, 600 << 10);
+        assert!(d.last().unwrap().ended && d.last().unwrap().ok);
+        assert_eq!(d.last().unwrap().done, 600 << 10);
+        // while it runs, a card sees its source's bytes climbing
+        assert!(ticks.iter().any(|t| !t.ended && t.done > 0));
         let _ = std::fs::remove_dir_all(&b);
     }
 
@@ -1884,7 +2046,7 @@ mod tests {
 
     #[test]
     fn order_spreads_small_files_over_folders() {
-        let j = |d: &str, f: &str, size: u64| Job { src: PathBuf::from(format!("s/{d}/{f}")), dst: PathBuf::from(format!("d/{d}/{f}")), size, op: Op::Copy, replace: false, resume: 0 };
+        let j = |d: &str, f: &str, size: u64| Job { src: PathBuf::from(format!("s/{d}/{f}")), dst: PathBuf::from(format!("d/{d}/{f}")), size, op: Op::Copy, replace: false, resume: 0, src_top: PathBuf::new() };
         let jobs = vec![j("a", "1", 10), j("a", "2", 10), j("a", "3", 10), j("b", "1", 10), j("b", "2", 10), j("c", "big", 100 << 20)];
         let order: Vec<String> = order(jobs).iter().map(|j| j.dst.to_string_lossy().replace('\\', "/")).collect();
         assert_eq!(order, ["d/c/big", "d/a/1", "d/b/1", "d/a/2", "d/b/2", "d/a/3"]);

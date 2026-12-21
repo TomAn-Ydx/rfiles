@@ -6987,5 +6987,15 @@
   "id": "188ae257",
   "en": "Preview sidebar",
   "new": true
+ },
+ {
+  "id": "d6eb9027",
+  "en": "Move Pending",
+  "new": true
+ },
+ {
+  "id": "551efbf7",
+  "en": "Copy Pending",
+  "new": true
  }
 ]
