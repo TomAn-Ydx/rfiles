@@ -130,6 +130,64 @@ pub fn axis(max: f64) -> (f64, f64) {
     (step, top.max(step))
 }
 
+/// The plot as an SVG document (viewBox 300×96, stretched to the element): gridlines, the
+/// banded-gradient fill under the curve, the glowing curve, the dashed guide and the current
+/// point. SVG keeps it crisp at any scale and theme, without touching the paint layer.
+pub fn svg(curve: &[(f64, f64)], x0: f64, x1: f64, top: f64, lx: f64, ly: f64, step: f64, line: u32, fill_end: u32, muted: u32) -> String {
+    const W: f64 = 300.0;
+    const H: f64 = 96.0;
+    let x_at = |v: f64| (v - x0) / (x1 - x0).max(1e-9) * W;
+    let y_at = |v: f64| H - (v / top.max(1e-9)).clamp(0.0, 1.0) * H;
+    let hex = |c: u32| format!("#{:06X}", c);
+    let mut s = String::with_capacity(2048);
+    s.push_str(&format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {W} {H}\" preserveAspectRatio=\"none\">",
+    ));
+    // gridlines at every step
+    let mut gv = step;
+    while gv < top {
+        let y = y_at(gv).round();
+        s.push_str(&format!("<line x1=\"0\" y1=\"{y}\" x2=\"{W}\" y2=\"{y}\" stroke=\"{}\" stroke-opacity=\"0.35\" stroke-width=\"1\" vector-effect=\"non-scaling-stroke\" />", hex(muted)));
+        gv += step;
+    }
+    if curve.len() >= 2 {
+        let pts: Vec<String> = curve.iter().map(|&(x, y)| format!("{:.1},{:.1}", x_at(x), y_at(y))).collect();
+        let line_pts = pts.join(" ");
+        // the fill: the curve closed down to the floor, a gradient fading from the line's color
+        let first_x = x_at(curve[0].0);
+        let last_x = x_at(curve[curve.len() - 1].0);
+        s.push_str(&format!(
+            "<defs><linearGradient id=\"fg\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">\
+             <stop offset=\"0\" stop-color=\"{}\" stop-opacity=\"0.38\" />\
+             <stop offset=\"1\" stop-color=\"{}\" stop-opacity=\"0.05\" /></linearGradient></defs>",
+            hex(line),
+            hex(fill_end)
+        ));
+        s.push_str(&format!("<path d=\"M {line_pts} L {last_x:.1},{H} L {first_x:.1},{H} Z\" fill=\"url(#fg)\" stroke=\"none\" />"));
+        // the curve, with a glow under it
+        for (width, opacity) in [(5.0f64, 0.10f64), (3.0, 0.22), (1.6, 1.0)] {
+            s.push_str(&format!(
+                "<polyline points=\"{line_pts}\" fill=\"none\" stroke=\"{}\" stroke-opacity=\"{opacity}\" stroke-width=\"{width}\" stroke-linejoin=\"round\" stroke-linecap=\"round\" vector-effect=\"non-scaling-stroke\" />",
+                hex(line)
+            ));
+        }
+        // the dashed guide under the current point, and the point itself
+        let cx = x_at(lx).round();
+        s.push_str(&format!(
+            "<line x1=\"{cx}\" y1=\"{H}\" x2=\"{cx}\" y2=\"{:.1}\" stroke=\"{}\" stroke-opacity=\"0.7\" stroke-width=\"1.5\" stroke-dasharray=\"4 4\" vector-effect=\"non-scaling-stroke\" />",
+            y_at(ly),
+            hex(muted)
+        ));
+        s.push_str(&format!(
+            "<circle cx=\"{cx}\" cy=\"{:.1}\" r=\"4\" fill=\"{}\" />",
+            y_at(ly),
+            hex(line)
+        ));
+    }
+    s.push_str("</svg>");
+    s
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,6 +244,19 @@ mod tests {
         let (x0, x1, pts) = graph_points(&s, at(base, 40.0), 0.0);
         assert!((x0 - 10.0).abs() < 1e-9 && (x1 - 40.0).abs() < 1e-9);
         assert!(pts.iter().all(|(t, _)| *t >= 10.0 - 1e-9));
+    }
+
+    #[test]
+    fn the_svg_stays_finite_and_complete() {
+        let pts = vec![(0.0, 100.0), (5.0, 200.0), (10.0, 150.0), (15.0, 300.0)];
+        let curve = catmull_rom(&pts, 4);
+        let s = svg(&curve, 0.0, 30.0, 400.0, 15.0, 300.0, 100.0, 0x38D9FF, 0x6366F1, 0x94A3B8);
+        assert!(s.starts_with("<svg") && s.ends_with("</svg>"));
+        assert!(!s.contains("NaN"), "no NaN in {s}");
+        assert!(s.contains("polyline") && s.contains("circle") && s.contains("stroke-dasharray") && s.contains("linearGradient"));
+        // no curve yet: the grid alone
+        let empty = svg(&[], 0.0, 30.0, 400.0, 0.0, 0.0, 100.0, 0x38D9FF, 0x6366F1, 0x94A3B8);
+        assert!(!empty.contains("polyline"));
     }
 
     #[test]

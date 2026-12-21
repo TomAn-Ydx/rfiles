@@ -82,7 +82,8 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   in a badge above it. Bytes per second where there is payload (copy, move,
   extraction, archive conversion), files per second where there is not
   (delete, picture/text/table/audio conversion); the curve freezes where a
-  finished operation ended. Dark and light themes carry their own colors.
+  finished operation ended. The vertical axis grows with the speed and its
+  labels are whole numbers. Dark and light themes carry their own colors.
   The list grows the same overlay scrollbar the file lists use while it
   scrolls.
 - **Settings → Toolbars**: a drag-and-drop editor for the command bar, the
@@ -265,7 +266,7 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   Back and Forward inside Disk usage, the locale's date format offered first
   as a preset, close tabs to the right/left in the command palette, the
   Xwayland fallback, and converter, 7z, date, tag, sort and dropdown fixes.
-- 269 rf-app + 3 ui_strings, 227 rf-linux and 109 rf-core (+ 4 property)
+- 271 rf-app + 3 ui_strings, 227 rf-linux and 109 rf-core (+ 4 property)
   tests pass.
 
 ## Thanks

@@ -1626,30 +1626,23 @@ fn render_details(op: &OpState, p: &Palette) -> AnyElement {
     } else {
         (0x005FB8u32, 0x6366F1u32, 0x64748Bu32)
     };
-    let col = |c: u32, a: f32| {
-        let mut h: Hsla = gpui_kit::rgb(c).into();
-        h.a = a;
-        h
-    };
-    let divider = p.divider;
-    let y_label = |v: f64| match unit {
-        WorkUnit::Byte => format!("{}{}", rf_core::format::size(v as u64), "/s"),
-        WorkUnit::Item => format!("{} {}", v as u64, t!("files/s")),
-    };
-    let axis_unit = match unit {
+
+    // the axis speaks in whole numbers of one unit ("15 MB/s", never "14.3 MB/s")
+    let (y_scale, axis_unit) = match unit {
         WorkUnit::Byte => {
             if step >= 1e9 {
-                "GB/s"
+                (1e9, "GB/s")
             } else if step >= 1e6 {
-                "MB/s"
+                (1e6, "MB/s")
             } else if step >= 1e3 {
-                "KB/s"
+                (1e3, "KB/s")
             } else {
-                "B/s"
+                (1.0, "B/s")
             }
         }
-        WorkUnit::Item => t!("files/s"),
+        WorkUnit::Item => (1.0, t!("files/s")),
     };
+    let y_label = |v: f64| format!("{} {}", (v / y_scale).round() as u64, axis_unit);
     let mut y_labels: Vec<String> = Vec::new();
     let mut v = top;
     while v > -1e-9 {
@@ -1674,91 +1667,9 @@ fn render_details(op: &OpState, p: &Palette) -> AnyElement {
         .flex_1()
         .h(px(96.))
         .child(
-            canvas(
-                move |b, _, _| b,
-                move |b, _bounds, window, _| {
-                    let w = f64::from(b.size.width);
-                    let h = f64::from(b.size.height);
-                    if w <= 1.0 || h <= 1.0 || top <= 0.0 {
-                        return;
-                    }
-                    let x_at = |v: f64| ((v - x0) / (x1 - x0).max(1e-9)) * w;
-                    let y_at = |v: f64| h - (v / top).clamp(0.0, 1.0) * h;
-                    // gridlines at every step
-                    let mut gv = step;
-                    while gv < top {
-                        let y = y_at(gv).round();
-                        window.paint_quad(fill(Bounds::from_corners(point(px(0.0), px(y as f32)), point(px(w as f32), px((y + 1.0) as f32))), divider));
-                        gv += step;
-                    }
-                    // the fill: horizontal bands, the color drifting from the line's to the
-                    // end's, fading out downwards (the reference's banded gradient)
-                    let bands = 40;
-                    for i in 0..bands {
-                        let f0 = i as f64 / bands as f64;
-                        let y_top = top * (1.0 - f0);
-                        let y_bot = top * (1.0 - (i + 1) as f64 / bands as f64);
-                        let alpha = (0.36 * (1.0 - f0).powf(1.35)) as f32;
-                        let mut band: Vec<Point<Pixels>> = Vec::new();
-                        for &(x, y) in &curve {
-                            let xt = x_at(x);
-                            if !(0.0..=w).contains(&xt) {
-                                continue;
-                            }
-                            let yt = y.min(y_top);
-                            if yt > y_bot {
-                                band.push(point(px(xt as f32), px(y_at(yt) as f32)));
-                            }
-                        }
-                        if band.len() < 2 {
-                            continue;
-                        }
-                        let mut poly = band.clone();
-                        poly.push(point(band.last().unwrap().x, px(y_at(y_bot) as f32)));
-                        poly.push(point(band.first().unwrap().x, px(y_at(y_bot) as f32)));
-                        let mut pb = PathBuilder::fill();
-                        pb.add_polygon(&poly, true);
-                        if let Ok(path) = pb.build() {
-                            window.paint_path(path, col(blend(line_c, fill_c, f0), alpha));
-                        }
-                    }
-                    // the curve, with a glow under it
-                    for (width, alpha) in [(5.0f32, 0.1f32), (3.0, 0.22), (1.6, 1.0)] {
-                        let mut pb = PathBuilder::stroke(px(width));
-                        for (i, &(x, y)) in curve.iter().enumerate() {
-                            let pt = point(px(x_at(x) as f32), px(y_at(y) as f32));
-                            if i == 0 {
-                                pb.move_to(pt);
-                            } else {
-                                pb.line_to(pt);
-                            }
-                        }
-                        if let Ok(path) = pb.build() {
-                            window.paint_path(path, col(line_c, alpha));
-                        }
-                    }
-                    // the dashed guide under the current point, and the point itself
-                    let cx = x_at(lx);
-                    let mut pb = PathBuilder::stroke(px(1.5)).dash_array(&[px(4.), px(4.)]);
-                    pb.move_to(point(px(cx as f32), px(h as f32)));
-                    pb.line_to(point(px(cx as f32), px(y_at(ly) as f32)));
-                    if let Ok(path) = pb.build() {
-                        window.paint_path(path, col(muted_c, 0.7));
-                    }
-                    let mut ring: Vec<Point<Pixels>> = Vec::new();
-                    for k in 0..20 {
-                        let a = k as f64 / 20.0 * 2.0 * std::f64::consts::PI;
-                        ring.push(point(px(cx as f32 + (a.cos() * 4.0) as f32), px(y_at(ly) as f32 + (a.sin() * 4.0) as f32)));
-                    }
-                    let mut pb = PathBuilder::fill();
-                    pb.add_polygon(&ring, true);
-                    if let Ok(path) = pb.build() {
-                        window.paint_path(path, col(line_c, 1.0));
-                    }
-                },
-            )
-            .absolute()
-            .inset_0(),
+            // the plot as SVG: crisp at any scale, its colors from the theme, and no paint-layer
+            // surprises (the canvas route drew nothing in practice)
+            svg().data(speed_chart::svg(&curve, x0, x1, top, lx, ly, step, line_c, fill_c, muted_c).as_bytes()).w_full().h_full(),
         )
         // the badge over the current point: the speed right now, in the reference's box
         .child(
@@ -1804,24 +1715,26 @@ fn render_details(op: &OpState, p: &Palette) -> AnyElement {
                         .text_xs()
                         .text_color(p.text_secondary)
                         .children(
-                            x_labels
-                                .into_iter()
-                                .map(|(f, l)| div().absolute().left(relative(f)).ml(px(-(l.len() as f32 * 3.0))).child(l)),
+                            // a fixed width, centred on the tick: an absolute label may only use
+                            // the space right of its `left`, so "30s" used to wrap to "3/0/s".
+                            // The edge ticks anchor to their side instead, staying inside the row.
+                            x_labels.into_iter().map(|(f, l)| {
+                                let d = div().absolute().w(px(40.)).flex().justify_center().child(l);
+                                if f <= 0.05 {
+                                    d.left(px(0.))
+                                } else if f >= 0.95 {
+                                    d.right(px(0.))
+                                } else {
+                                    d.left(relative(f)).ml(px(-20.))
+                                }
+                            }),
                         ),
                 ),
         );
     v_flex().gap_1().px_3().pb_2().child(telemetry).child(chart).into_any_element()
 }
 
-/// The band fill drifts from the line's color to the end's across the plot's height.
-fn blend(a: u32, b: u32, f: f64) -> u32 {
-    let ch = |sh: u32| {
-        let av = ((a >> sh) & 0xFF) as f64;
-        let bv = ((b >> sh) & 0xFF) as f64;
-        (av * (1.0 - f) + bv * f) as u32
-    };
-    (ch(16) << 16) | (ch(8) << 8) | ch(0)
-}
+
 
 /// "~45 sn", "~3 dk", "~1 sa 5 dk" (rounded; it is an estimate).
 fn fmt_duration(secs: f32) -> String {
