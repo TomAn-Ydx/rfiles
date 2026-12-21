@@ -120,6 +120,10 @@ impl OpState {
         }
         self.samples.push_back(Sample::new(now, work));
         self.last_work = work;
+        // TEMP (speed-graph debug): the samples and the smoothed speed, every 25th push
+        if self.samples.len() % 25 == 1 {
+            crate::dbg_log(&format!("push work={work} total={total} ema={:?}", self.ema));
+        }
         while self.samples.front().is_some_and(|s| now.saturating_duration_since(s.t).as_secs_f64() > speed_chart::KEEP) {
             self.samples.pop_front();
         }
@@ -1588,6 +1592,13 @@ fn render_details(op: &OpState, p: &Palette) -> AnyElement {
     let curve = speed_chart::catmull_rom(&pts, 8);
     let peak = curve.iter().fold(0.0f64, |m, (_, v)| m.max(*v));
     let (step, top) = speed_chart::axis(peak);
+    // TEMP (speed-graph debug): what the plot is asked to draw, at most twice a second
+    static LAST_LOG: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0) as u64;
+    if ms - LAST_LOG.load(std::sync::atomic::Ordering::Relaxed) > 500 {
+        LAST_LOG.store(ms, std::sync::atomic::Ordering::Relaxed);
+        crate::dbg_log(&format!("draw samples={} pts={} curve={} peak={peak} top={top} cur={cur}", samples.len(), pts.len(), curve.len()));
+    }
 
     let speed_text = |v: f64| match unit {
         WorkUnit::Byte => format!("{}{}", rf_core::format::size(v.max(0.0) as u64), "/s"),
@@ -1834,7 +1845,59 @@ fn fmt_duration_with(secs: f32, (sec, min, hour): (&str, &str, &str)) -> String 
 
 #[cfg(test)]
 mod tests {
-    use super::fmt_duration_with;
+    use super::{OpPhase, OpState, fmt_duration_with};
+    use crate::speed_chart;
+    use rf_linux::fileops::WorkUnit;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+    use std::time::{Duration, Instant};
+
+    fn dummy_op() -> OpState {
+        OpState {
+            id: 1,
+            title: String::new(),
+            total: 0,
+            done: 0,
+            current: None,
+            phase: OpPhase::Running,
+            cancel: Arc::new(AtomicBool::new(false)),
+            paused: Arc::new(AtomicBool::new(false)),
+            started: Instant::now(),
+            src: None,
+            moving: false,
+            ended: false,
+            ended_ok: false,
+            samples: Default::default(),
+            unit: None,
+            work_total: 0,
+            last_work: 0.0,
+            ema: None,
+            expanded: false,
+        }
+    }
+
+    #[test]
+    fn the_samples_track_a_changing_speed() {
+        let base = Instant::now();
+        let mut op = dummy_op();
+        op.push_work(base, 0.0, WorkUnit::Byte, 10_000);
+        // 10 KB/s for the first tenth of a second, then 20 KB/s
+        op.push_work(base + Duration::from_millis(100), 1_000.0, WorkUnit::Byte, 10_000);
+        op.push_work(base + Duration::from_millis(200), 3_000.0, WorkUnit::Byte, 10_000);
+        assert_eq!(op.unit, Some(WorkUnit::Byte));
+        assert_eq!(op.work_total, 10_000);
+        let ema = op.ema.unwrap();
+        assert!(ema > 10_000.0 && ema < 20_000.0, "the smoothed speed sits between the two: {ema}");
+        // and the curve it draws is not flat: the two rates land at different heights
+        let samples: Vec<speed_chart::Sample> = op.samples.iter().copied().collect();
+        let (_, _, pts) = speed_chart::graph_points(&samples, base + Duration::from_millis(200), ema);
+        let curve = speed_chart::catmull_rom(&pts, 4);
+        let heights: Vec<f64> = curve.iter().map(|&(_, v)| v).collect();
+        assert!(heights.windows(2).any(|w| (w[0] - w[1]).abs() > 1.0), "the curve moves: {heights:?}");
+        // a counter that goes backwards (the next archive's bytes) is not a sample
+        op.push_work(base + Duration::from_millis(300), 50.0, WorkUnit::Byte, 10_000);
+        assert_eq!(op.samples.len(), 3);
+    }
 
     #[test]
     fn durations() {
