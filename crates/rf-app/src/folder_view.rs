@@ -6107,6 +6107,20 @@ impl FolderView {
                         }
                         crate::file_drag::refresh(window, cx);
                     }))
+                    // The ghost's badge follows the folder under the pointer, and a drop on the
+                    // list's own background lands in the folder being shown (the `on_drop` below)
+                    // — so the list claims the hover while the pointer is over it, and a folder
+                    // row's drag_over (painted after this one) claims it back for the row. At
+                    // paint time, not in the `on_drag_move` above: every list in the window hears
+                    // that one, and a sibling's "not over me" would wipe the list under the
+                    // pointer — a drag_over only runs where its own hitbox is hovered.
+                    .when_some(self.current_dir(), |d, dir| {
+                        d.drag_over::<ExternalPaths>(move |s, _, window, cx| {
+                            crate::file_drag::hover(Some(dir.clone()));
+                            crate::file_drag::refresh(window, cx);
+                            s
+                        })
+                    })
                     .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                         this.drag_edge = None;
                         if let Some(dir) = this.current_dir() {

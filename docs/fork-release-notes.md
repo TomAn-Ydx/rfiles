@@ -21,6 +21,11 @@ v0.17.0 merges are recorded below. Everything below describes the state of
 - **Action badges on the drag ghost**: a `+` for copy, a link mark for link,
   no badge for move or ask. The badge sits below the pointer; the ghost canvas
   carries 20 px of slack so it is never clipped.
+- **The badge answers the folder under the pointer, too**: dropping a file on
+  a folder pane's background drops it into the folder being shown — and now
+  the ghost's `+`/link badge follows that rule as well, not just the modifier
+  keys. Held over another drive's folder (the list itself or one of its
+  rows), the badge says copy when the drive rule says copy, with no key held.
 - **The ghost shows the dragged item's own icon and name**, in the folder
   view's look — held steady (it no longer slides left when its icon swaps).
 - **A selection's ghost is an icon grid**: dragging more than one file drops
