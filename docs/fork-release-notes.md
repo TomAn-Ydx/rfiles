@@ -94,6 +94,13 @@ v0.17.0 merges are recorded below. Everything below describes the state of
 
 ## Settings
 
+- **Settings opens as a tab of its own**: the side panel's gear, Ctrl+, and
+  the "update available" button open a Settings tab in the window you are
+  using instead of replacing the current view — your file tabs, split panes
+  included, stay exactly where they are, and the Settings tab comes back on
+  its own. Opening Settings again (or from the tray) brings the open Settings
+  tab to the front instead of stacking another; with no window open (the tray,
+  background mode) it still opens a window.
 - **Toolbars** page (above).
 - **General → Date format**: the pattern help is a standard collapsible card
   with the preset chips inside it; Settings search finds it while the card is

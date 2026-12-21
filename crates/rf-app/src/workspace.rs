@@ -454,6 +454,25 @@ fn look_pair(selection: &[(PathBuf, bool)], inside_archive: impl Fn(&Path) -> bo
     }
 }
 
+/// Settings as a tab in the newest live window (the tray, DirectLook's menu); false when no
+/// window is open and the caller should open one.
+pub fn open_settings_in_window(cx: &mut App) -> bool {
+    let list = cx.try_global::<OpenWorkspaces>().map(|g| g.0.clone()).unwrap_or_default();
+    for (handle, ws) in list.into_iter().rev() {
+        let Some(ws) = ws.upgrade() else { continue };
+        let ok = handle
+            .update(cx, |_, window, cx| {
+                ws.update(cx, |w, cx| w.open_settings_tab(window, cx));
+                window.activate_window();
+            })
+            .is_ok();
+        if ok {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn route_ipc(msg: String, cx: &mut App) {
     match crate::look::ipc::ToApp::decode(&msg) {
         Some(crate::look::ipc::ToApp::LookClosed) => {
@@ -463,7 +482,10 @@ pub fn route_ipc(msg: String, cx: &mut App) {
         }
         Some(crate::look::ipc::ToApp::OpenSettings) => {
             crate::settings_view::open_page(crate::settings_view::Page::Look, cx);
-            crate::open_main_window(Some(Location::Settings), None, None, cx);
+            // a tab in the window being used; a new window only when none is open
+            if !open_settings_in_window(cx) {
+                crate::open_main_window(Some(Location::Settings), None, None, cx);
+            }
             return;
         }
         None => {}
@@ -1736,6 +1758,19 @@ impl Workspace {
             crate::settings_view::opened(cx);
         }
         self.focus_active(window, cx);
+    }
+
+    /// Settings opens as a tab of its own (the side panel's gear, Ctrl+,, the tray): the file
+    /// tabs — split ones included — stay as they are. A Settings tab already open comes to the
+    /// front instead of stacking another one behind it.
+    fn open_settings_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(ix) = self.tabs.iter().position(|t| matches!(t.left.read(cx).location(), Location::Settings)) {
+            self.activate(ix, window, cx);
+        } else {
+            self.open_tab_beside(Location::Settings, None, true, false, window, cx);
+        }
+        // typing right after opening Settings goes to its search box (as `navigate` does)
+        crate::settings_view::opened(cx);
     }
 
     fn toggle_shelf(&mut self, cx: &mut Context<Self>) {
@@ -4013,6 +4048,11 @@ impl Workspace {
             })
 
             .on_click(cx.listener(move |this, _, window, cx| {
+                // Settings is a tab of its own: the file tabs — split ones included — stay put
+                if target == Location::Settings {
+                    this.open_settings_tab(window, cx);
+                    return;
+                }
                 this.navigate(target.clone(), window, cx);
                 // Columns: a folder opened from the sidebar has its first row selected, so the
                 // arrow keys start from it
@@ -4673,7 +4713,7 @@ impl Workspace {
                             .child(label)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 crate::settings_view::open_page(crate::settings_view::Page::About, cx);
-                                this.navigate(Location::Settings, window, cx);
+                                this.open_settings_tab(window, cx);
                             }))
                     }))
                     .children(status_buttons)
@@ -5784,7 +5824,7 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &ToggleCommandPalette, window, cx| this.toggle_palette(window, cx)))
             .on_action(cx.listener(|this, _: &QuickJump, window, cx| this.toggle_quick_jump(window, cx)))
-            .on_action(cx.listener(|this, _: &GoSettings, window, cx| this.navigate(Location::Settings, window, cx)))
+            .on_action(cx.listener(|this, _: &GoSettings, window, cx| this.open_settings_tab(window, cx)))
             .on_action(cx.listener(|this, _: &GoRecycleBin, window, cx| this.navigate(Location::RecycleBin, window, cx)))
             // Settings → "tc_keys": F5, F6, F7 and Insert of Total Commander (`ops::tc_keys` sends them only while the list has the
             // keyboard)

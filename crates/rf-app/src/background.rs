@@ -93,7 +93,12 @@ fn on_tray(e: rf_linux::tray::TrayEvent, cx: &mut App) {
             }
         }
         TrayEvent::NewWindow => crate::open_main_window(Some(rf_core::Location::Home), None, None, cx),
-        TrayEvent::Settings => crate::open_main_window(Some(rf_core::Location::Settings), None, None, cx),
+        TrayEvent::Settings => {
+            // a Settings tab in the window being used; a new window only when none is open
+            if !crate::workspace::open_settings_in_window(cx) {
+                crate::open_main_window(Some(rf_core::Location::Settings), None, None, cx);
+            }
+        }
         TrayEvent::Quit => {
             QUITTING.store(true, Ordering::Relaxed);
             let windows = cx.windows();
