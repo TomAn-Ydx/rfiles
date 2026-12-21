@@ -162,6 +162,11 @@ fn highlighted(text: &str, words: &[Vec<char>], p: &Palette, color: Hsla) -> Div
     for (run, hit) in runs(text, words) {
         d = d.child(
             div()
+                // A flex item refuses to shrink below its content's min-content size, and
+                // gpui's text reports a whole line as its min-content: without this the long
+                // runs between the hits would overflow the row instead of wrapping inside
+                // their own width (min-w-0 lets them shrink, and the text wraps then).
+                .min_w_0()
                 .text_color(if hit { p.accent } else { color })
                 .when(hit, |x| x.font_weight(FontWeight::SEMIBOLD))
                 .child(run),

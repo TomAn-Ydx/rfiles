@@ -122,6 +122,12 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   their phosphor (green or amber) on a dark tinted screen, like a monochrome
   CRT; the cursor, selection and dim text follow each screen's colours.
 - **Ellipsis position** (middle/end) for long names.
+- **Settings search no longer overflows long descriptions**: the text between
+  the highlighted words is one flex item each, and a flex item refuses to
+  shrink below its content's unbreakable width — gpui measures a whole line of
+  text as that width, so a long description ran past the row's edge (over the
+  page label) instead of wrapping. The runs can shrink now and wrap inside
+  their own width, like the description on the setting's own page.
 - **Scrollbars**: the sidebar and the Overview page get scrollbars when their
   contents outgrow the window; Settings pages scroll horizontally below 500 px
   content width with the vertical scrollbar always reachable, DPI-aware.
