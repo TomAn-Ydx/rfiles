@@ -565,9 +565,15 @@ fn copy_file(src: &Path, dst: &Path, size: u64, run: &Run, at: u64, index: Optio
     let r = copy_bytes(&from, &mut to, src, run, at, ck).and_then(|sent| {
         // whatever wasn't counted (an empty file copies no chunk)
         run.add(size.max(1).saturating_sub(at + sent), None);
-        let times = std::fs::FileTimes::new().set_modified(meta.modified()?).set_accessed(meta.accessed()?);
-        to.set_times(times)?;
-        to.set_permissions(std::fs::Permissions::from_mode(meta.permissions().mode() & 0o7777))
+        // the source's times and mode: best effort. Some mounts (SMB over FUSE, and the like)
+        // answer chmod and utimensat with an error even though the bytes went through — a
+        // finished copy must not be lost over metadata it cannot set (the folder paths below
+        // and the fallback engine treat them the same way).
+        if let (Ok(mt), Ok(at_)) = (meta.modified(), meta.accessed()) {
+            let _ = to.set_times(std::fs::FileTimes::new().set_modified(mt).set_accessed(at_));
+        }
+        let _ = to.set_permissions(std::fs::Permissions::from_mode(meta.permissions().mode() & 0o7777));
+        Ok(())
     });
     if r.is_err() {
         drop(to);
@@ -895,9 +901,15 @@ fn check(pairs: &[(PathBuf, PathBuf)], mode: Verify, tracker: &Tracker) -> Vec<P
                     }
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some((a, b)) = pairs.get(i) else { return };
-                    let same = match mode {
-                        Verify::Quick => same_meta(a, b),
-                        _ => same_meta(a, b) && same_bytes(a, b).unwrap_or(false),
+                    let same = if !same_size(a, b) {
+                        false
+                    } else if mode == Verify::Quick && same_time(a, b) {
+                        true
+                    } else {
+                        // the bytes decide: a copy whose time could not be kept (a mount that
+                        // refuses utimensat — SMB over FUSE included — or a file changed
+                        // meanwhile) must not be failed over metadata it cannot hold
+                        same_bytes(a, b).unwrap_or(false)
                     };
                     if !same {
                         log::warn!("fastcopy: {} does not match {}", b.display(), a.display());
@@ -911,6 +923,25 @@ fn check(pairs: &[(PathBuf, PathBuf)], mode: Verify, tracker: &Tracker) -> Vec<P
         }
     });
     bad.into_inner().unwrap()
+}
+
+/// Same size.
+fn same_size(a: &Path, b: &Path) -> bool {
+    match (std::fs::metadata(a), std::fs::metadata(b)) {
+        (Ok(ma), Ok(mb)) => ma.len() == mb.len(),
+        _ => false,
+    }
+}
+
+/// Same modification time, within 2 s of slack (FAT/exFAT sticks).
+fn same_time(a: &Path, b: &Path) -> bool {
+    match (std::fs::metadata(a), std::fs::metadata(b)) {
+        (Ok(ma), Ok(mb)) => match (ma.modified(), mb.modified()) {
+            (Ok(x), Ok(y)) => x.duration_since(y).or_else(|_| y.duration_since(x)).is_ok_and(|d| d <= Duration::from_secs(2)),
+            _ => false,
+        },
+        _ => false,
+    }
 }
 
 /// Same size and modification time (CopyFile2 keeps it; 2 s of slack for FAT/exFAT sticks).

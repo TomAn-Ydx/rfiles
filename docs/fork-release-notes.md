@@ -181,6 +181,15 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   fallback used to cover only four specific error codes. And a mount that won't `fdatasync` no
   longer sinks a big copy: the checkpoint is skipped (a resume starts from the last one that did
   sync) while the bytes keep flowing.
+- **Copies and moves to network mounts no longer vanish at the finish line**: the bytes arrived,
+  but the fast engine counted a refused `chmod`/`utimensat` (kio-fuse answers *Inappropriate ioctl
+  for device*) as a failed copy and deleted the file it had just copied — and the fallback engine
+  died the same way, because `std::fs::copy` insists on setting the destination's mode. Both now
+  keep the file and treat the times and mode as best effort, like their folder paths always did.
+  Moves also verify the copy before removing the source, and the quick check compared the
+  modification time — which a network mount will not keep — so a good copy failed verification and
+  the move was refused. The time is now a fast answer only when it could be kept; otherwise the
+  bytes are read back and decide, and only they can refuse the move.
 - **Extraction no longer refuses network folders**: the free-space check before
   unpacking read the mount's free bytes, and SMB shares mounted through kio-fuse
   or gvfs report no capacity at all (zero blocks, zero free) — every extraction
@@ -223,5 +232,5 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   Back and Forward inside Disk usage, the locale's date format offered first
   as a preset, close tabs to the right/left in the command palette, the
   Xwayland fallback, and converter, 7z, date, tag, sort and dropdown fixes.
-- 259 rf-app + 3 ui_strings, 224 rf-linux and 109 rf-core (+ 4 property)
+- 265 rf-app + 3 ui_strings, 224 rf-linux and 109 rf-core (+ 4 property)
   tests pass.

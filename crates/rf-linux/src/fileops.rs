@@ -307,6 +307,63 @@ fn free_name(dst: &Path, is_dir: bool) -> PathBuf {
     (1..).map(|n| dir.join(format!("{stem} ({n}){ext}"))).find(|p| std::fs::symlink_metadata(p).is_err()).expect("a free name")
 }
 
+/// Copies a file's bytes into a new file at `dst`, with progress. The kernel path
+/// (`copy_file_range`) where it works; plain reads and writes where the mount refuses it (FUSE,
+/// network) — it only answers that before the first byte, so switching is free there. The mode
+/// and the times are left to the caller: `std::fs::copy` insists on the destination's mode, and
+/// some mounts (SMB over FUSE included) answer that chmod with an error even though the write
+/// went through — a finished copy must not be lost over it.
+fn copy_bytes(src: &Path, dst: &Path, p: &mut Progress) -> std::io::Result<u64> {
+    use std::io::{Read, Write};
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::io::AsRawFd;
+    let mut from = std::fs::File::open(src)?;
+    let size = from.metadata()?.len();
+    let mut to = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(dst)?;
+    let mut sent = 0u64;
+    let mut kernel = true;
+    let mut buf = vec![0u8; 1 << 20];
+    while sent < size {
+        if p.tracker.cancelled() {
+            drop(to);
+            let _ = std::fs::remove_file(dst);
+            return Err(std::io::Error::from(std::io::ErrorKind::Interrupted));
+        }
+        let n = if kernel {
+            // SAFETY: valid fds; null offsets use and advance the files' own positions
+            let r = unsafe { libc::copy_file_range(from.as_raw_fd(), std::ptr::null_mut(), to.as_raw_fd(), std::ptr::null_mut(), 8 << 20, 0) };
+            if r < 0 {
+                let e = std::io::Error::last_os_error();
+                // the kernel path doesn't work for this pair of file systems — old kernel,
+                // across file systems, FUSE and the like (ENOTTY and friends included): plain
+                // reads and writes go through whatever the file systems do support. Before the
+                // first byte nothing was copied, so switching is free; once some are in, the
+                // error stands (the caller removes the partial file).
+                if sent == 0 {
+                    kernel = false;
+                    continue;
+                }
+                return Err(e);
+            }
+            if r == 0 {
+                break; // the end of the file, not an error
+            }
+            r as usize
+        } else {
+            let want = buf.len().min((size - sent) as usize);
+            let k = from.read(&mut buf[..want])?;
+            if k == 0 {
+                break;
+            }
+            to.write_all(&buf[..k])?;
+            k
+        };
+        sent += n as u64;
+        p.add(n as u64, src);
+    }
+    Ok(sent)
+}
+
 /// Copies `src` to the new path `dst`: files with their permissions and times, folders
 /// recursively, symlinks as symlinks. `Ok(false)` when cancelled (the partial item is removed).
 fn copy_item(src: &Path, dst: &Path, p: &mut Progress) -> std::io::Result<bool> {
@@ -335,15 +392,20 @@ fn copy_item(src: &Path, dst: &Path, p: &mut Progress) -> std::io::Result<bool> 
         if std::fs::symlink_metadata(dst).is_ok() {
             return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists));
         }
-        // std::fs::copy keeps the permissions and uses copy_file_range where it can
-        if let Err(e) = std::fs::copy(src, dst) {
-            let _ = std::fs::remove_file(dst);
-            return Err(e);
+        // std::fs::copy would insist on the destination's mode — a chmod some mounts (SMB over
+        // FUSE included) answer with an error even though the write went through. copy_bytes
+        // keeps the bytes; the mode and the times below are best effort (the caller removes a
+        // partial file on any error).
+        match copy_bytes(src, dst, p) {
+            // whatever wasn't counted (an empty file copies no chunk)
+            Ok(sent) => p.add(m.len().max(1).saturating_sub(sent), src),
+            Err(_e) if p.tracker.cancelled() => return Ok(false),
+            Err(e) => return Err(e),
         }
+        let _ = std::fs::set_permissions(dst, m.permissions());
         if let (Ok(mt), Ok(at), Ok(f)) = (m.modified(), m.accessed(), std::fs::OpenOptions::new().write(true).open(dst)) {
             let _ = f.set_times(std::fs::FileTimes::new().set_modified(mt).set_accessed(at));
         }
-        p.add(m.len().max(1), src);
     }
     Ok(true)
 }
