@@ -1504,7 +1504,7 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette) -> AnyElement {
                                 .ops
                                 .iter()
                                 .find(|x| x.id == op_id)
-                                .map(|o| matches!(o.phase, OpPhase::Running) && !o.paused.load(Ordering::Relaxed))
+                                .map(|o| matches!(o.phase, OpPhase::Running))
                                 .unwrap_or(false);
                             ops_e.update(cx, |o, cx| {
                                 if let Some(op) = o.ops.iter_mut().find(|x| x.id == op_id) {
@@ -1561,7 +1561,17 @@ fn spawn_scroll(entity: Entity<Ops>, id: u64, cx: &mut App) {
         loop {
             let need = entity
                 .update(cx, |o, cx| {
-                    let need = o.open && o.ops.iter().any(|x| x.id == id && x.expanded && matches!(x.phase, OpPhase::Running) && !x.paused.load(Ordering::Relaxed));
+                    let op = o.ops.iter().find(|x| x.id == id);
+                    let need = o.open && op.is_some_and(|x| x.expanded && matches!(x.phase, OpPhase::Running));
+                    // paused: the graph keeps running — a zero-rate sample each tick
+                    // makes the curve fall to 0 and the window slide on
+                    if need {
+                        if let Some(x) = o.ops.iter_mut().find(|x| x.id == id) {
+                            if x.paused.load(Ordering::Relaxed) {
+                                x.push_work(Instant::now(), x.last_work, x.unit.unwrap_or(WorkUnit::Byte), x.work_total);
+                            }
+                        }
+                    }
                     if need {
                         cx.notify();
                     }

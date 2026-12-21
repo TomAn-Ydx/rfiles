@@ -83,7 +83,8 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   in a badge above it. Bytes per second where there is payload (copy, move,
   extraction, archive conversion), files per second where there is not
   (delete, picture/text/table/audio conversion); the curve freezes where a
-  finished operation ended. The vertical axis grows with the speed and its
+  finished operation ended; a paused one keeps running, falling to zero.
+  The vertical axis grows with the speed and its
   labels are whole numbers. Dark and light themes carry their own colors.
   The list grows the same overlay scrollbar the file lists use while it
   scrolls.
