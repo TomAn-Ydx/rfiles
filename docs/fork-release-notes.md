@@ -107,6 +107,9 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   equal-width tabs across the full window width — the selected one is tinted
   with the accent and has a blue line along its top, the others are plain
   with thin vertical dividers between them (works in light and dark themes).
+- **Properties header**: the item's icon is larger (44 px) and sits in its own
+  roomy box with a wider gap before the name field, inside a taller header row
+  (64 px); the name field is slightly taller with more padding.
 
 ## Apps, startup and stability
 
