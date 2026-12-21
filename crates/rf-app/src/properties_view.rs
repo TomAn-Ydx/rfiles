@@ -242,7 +242,6 @@ pub struct PropsView {
     folder: Option<Option<rf_linux::foldersize::FolderSize>>,
     totals: Option<Totals>,
     media: Vec<(&'static str, String)>,
-    name: Option<Entity<InputState>>,
     perm: PermEdit,
     /// The groups this user may give items to.
     groups: Vec<(u32, String)>,
@@ -297,15 +296,6 @@ fn breakable(s: &str) -> String {
 impl PropsView {
     fn new(paths: Vec<PathBuf>, images: Entity<ImageCache>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe(&images, |_, _, cx| cx.notify()).detach();
-        let single = paths.len() == 1 && !is_root(&paths[0]);
-        let name = single.then(|| {
-            let n = file_name(&paths[0]);
-            cx.new(|cx| {
-                let mut s = InputState::new(window, cx);
-                s.set_value(n, window, cx);
-                s
-            })
-        });
         let mut v = Self {
             paths,
             images,
@@ -314,7 +304,6 @@ impl PropsView {
             folder: None,
             totals: None,
             media: Vec::new(),
-            name,
             perm: PermEdit::default(),
             groups: Vec::new(),
             recurse: false,
@@ -479,18 +468,8 @@ impl PropsView {
         }
     }
 
-    fn renamed_to(&self, cx: &App) -> Option<String> {
-        match (&self.name, self.single()) {
-            (Some(n), Some(p)) => {
-                let v = n.read(cx).value().trim().to_string();
-                (v != file_name(p)).then_some(v)
-            }
-            _ => None,
-        }
-    }
-
     fn dirty(&self, cx: &App) -> bool {
-        self.renamed_to(cx).is_some() || self.perm.changed() || self.share.change(cx).is_some()
+        self.perm.changed() || self.share.change(cx).is_some()
     }
 
     /// Reads whether the folder is shared (the Sharing page opened).
@@ -538,14 +517,6 @@ impl PropsView {
             }
             return;
         }
-        let new_name = self.renamed_to(cx);
-        if let Some(n) = &new_name {
-            if let Err(e) = rf_core::rename::validate(n) {
-                self.error = Some(crate::i18n::td(&e.to_string()).into());
-                cx.notify();
-                return;
-            }
-        }
         let share_edit = self.share.change(cx);
         if let Some(Some((n, _, _))) = &share_edit
             && !usershare::name_ok(n)
@@ -558,16 +529,8 @@ impl PropsView {
             ShareLoad::Ready(cur) => cur.clone(),
             _ => None,
         };
-        // what to do to the share: (the share there is now, the one wanted). A shared folder
-        // that is renamed gets its share moved along.
-        let share_act = match share_edit {
-            Some(want) => Some((share_now, want)),
-            None if new_name.is_some() && share_now.is_some() => {
-                let s = share_now.clone().unwrap();
-                Some((share_now, Some((s.name, s.writable, s.guest))))
-            }
-            None => None,
-        };
+        // what to do to the share: (the share there is now, the one wanted)
+        let share_act = share_edit.map(|want| (share_now, want));
         let change = self.perm.change();
         let recurse = self.recurse;
         let paths = self.paths.clone();
@@ -575,7 +538,6 @@ impl PropsView {
         self.busy = true;
         self.error = None;
         let task = cx.background_spawn(async move {
-            let mut paths = paths;
             let named = |p: &Path, e: &dyn std::fmt::Display| format!("{}: {e}", file_name(p));
             for p in &paths {
                 if !change.is_empty() {
@@ -585,17 +547,6 @@ impl PropsView {
                         perms::apply(p, &change).map_err(|e| named(p, &e))?;
                     }
                 }
-            }
-            let mut renamed = None;
-            if let Some(n) = new_name {
-                let from = paths[0].clone();
-                let to = from.with_file_name(&n);
-                if to.exists() && !n.eq_ignore_ascii_case(&file_name(&from)) {
-                    return Err(t!("An item with this name already exists").to_string());
-                }
-                std::fs::rename(&from, &to).map_err(|e| e.to_string())?;
-                renamed = Some((from, to.clone()));
-                paths[0] = to;
             }
             let mut shared = None;
             if let Some((now, want)) = share_act {
@@ -610,21 +561,17 @@ impl PropsView {
                 }
                 shared = Some(new);
             }
-            Ok::<_, String>((paths, renamed, shared))
+            Ok::<_, String>(shared)
         });
         cx.spawn_in(window, async move |this, cx| {
             let r = task.await;
             let _ = this.update_in(cx, |v, window, cx| {
                 v.busy = false;
                 match r {
-                    Ok((paths, renamed, shared)) => {
+                    Ok(shared) => {
                         if let Some(s) = shared {
                             v.share.load = ShareLoad::Ready(s);
                         }
-                        if let Some((from, to)) = renamed {
-                            crate::undo::push(crate::undo::UndoOp::Renamed { from, to });
-                        }
-                        v.paths = paths;
                         let groups = v.groups.clone();
                         v.perm.commit(&groups);
                         v.recurse = false;
@@ -1288,7 +1235,7 @@ impl Render for PropsView {
         };
         window.set_window_title(&title);
 
-        // header: big icon / thumbnail + name
+        // header: big icon / thumbnail (the title bar already names the item)
         let icon: AnyElement = match (self.entry(), &self.drive) {
             (_, Some(_)) => Icon::new(L::HardDrive).size(px(40.)).text_color(p.text_secondary).into_any_element(),
             (Some(e), None) => {
@@ -1303,12 +1250,6 @@ impl Render for PropsView {
             }
             (None, None) => Icon::new(if self.paths.len() > 1 { L::Files } else { L::File }).size(px(40.)).text_color(p.text_secondary).into_any_element(),
         };
-        let name: AnyElement = match (&self.name, &self.drive) {
-            (_, Some(d)) => div().flex_1().text_base().font_weight(FontWeight::SEMIBOLD).child(d.display_name()).into_any_element(),
-            (Some(n), None) => text_field(&p, n),
-            (None, None) => div().flex_1().text_base().font_weight(FontWeight::SEMIBOLD).child(crate::i18n::items(self.paths.len())).into_any_element(),
-        };
-
         // tabs (they wrap onto a second row when many, as Windows' do)
         let pages = self.pages();
         if !pages.iter().any(|(pg, _)| *pg == self.page) {
@@ -1394,13 +1335,14 @@ impl Render for PropsView {
                     .child(h_flex().gap_2().items_center().text_xs().child(Icon::new(L::Info).size(px(14.))).child(title.clone())),
             )
             .child(
-                // the file's icon, name and tabs stay put while the page below them scrolls
+                // the file's icon and the tabs stay put while the page below them scrolls; the
+                // title bar already names the item, so its name is not repeated here
                 v_flex()
                     .flex_shrink_0()
                     .px_5()
                     .pt_2()
                     .gap_2()
-                    .child(h_flex().gap_3().items_center().child(div().size(px(48.)).flex().items_center().justify_center().child(icon)).child(name))
+                    .child(h_flex().gap_3().items_center().child(div().size(px(48.)).flex().items_center().justify_center().child(icon)))
                     .when(show_tabs, |d| d.child(tabs)),
             )
             .child(
