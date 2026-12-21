@@ -2796,6 +2796,22 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The widest the preview may be before the file list would lose its minimum room — the same
+    /// budget the adaptive layout spends (`LIST_MIN` for the list, plus the sidebar and the tab
+    /// column when they are shown). Dragging the preview stops here instead of growing until the
+    /// layout hides it.
+    fn preview_room(&self, cx: &App) -> f32 {
+        let side_w = if self.sidebar_rail { RAIL_W } else { self.sidebar_w };
+        let vtab_w = if self.vertical_tabs_shown(cx) {
+            let s = cx.global::<crate::settings::Settings>();
+            vertical_tabs_width(s.vertical_tabs_width, s.vertical_tabs_collapsed)
+        } else {
+            0.
+        };
+        let show_sidebar = self.sidebar_open && self.compact.is_none() && self.viewport_w >= side_w + vtab_w + LIST_MIN;
+        self.viewport_w - LIST_MIN - vtab_w - if show_sidebar { side_w } else { 0. }
+    }
+
     /// Live pane resize; the width is kept in settings (written with the next session save).
     fn set_pane_width(&mut self, sidebar: bool, w: f32, cx: &mut Context<Self>) {
         if sidebar {
@@ -2810,7 +2826,14 @@ impl Workspace {
                 return;
             }
         }
-        let w = if sidebar { w.clamp(SIDEBAR_MIN, SIDEBAR_MAX) } else { w.clamp(PREVIEW_MIN, PREVIEW_MAX) };
+        let w = if sidebar {
+            w.clamp(SIDEBAR_MIN, SIDEBAR_MAX)
+        } else {
+            // stop at the width where the file list would lose its room, rather than growing
+            // until the layout hides the preview altogether
+            let max = PREVIEW_MAX.min(self.preview_room(cx)).max(PREVIEW_MIN);
+            w.clamp(PREVIEW_MIN, max)
+        };
         let cur = if sidebar { &mut self.sidebar_w } else { &mut self.preview_w };
         if (*cur - w).abs() < 0.5 {
             return;
@@ -4666,6 +4689,9 @@ const RAIL_SNAP: f32 = 120.;
 const SIDEBAR_MAX: f32 = 420.;
 const PREVIEW_MIN: f32 = 220.;
 const PREVIEW_MAX: f32 = 720.;
+/// The narrowest the file list may get before the layout gives the list its room first by
+/// hiding the preview, then the sidebar (the adaptive budget; see `preview_room`).
+const LIST_MIN: f32 = 380.;
 
 /// The terminal pane's smallest height.
 const TERM_MIN: f32 = 90.;
@@ -5221,7 +5247,6 @@ impl Render for Workspace {
         let show_commandbar = matches!(self.active_tab().read(cx).location(), Location::Path(_) | Location::Search { .. } | Location::Tag(_));
         // Adaptive layout (as Files does): a narrow window gives the list its room first by
         // hiding the preview, then the sidebar. The settings themselves are not changed.
-        const LIST_MIN: f32 = 380.;
         let side_w = if self.sidebar_rail { RAIL_W } else { self.sidebar_w };
         let show_sidebar = self.sidebar_open && self.compact.is_none() && self.viewport_w >= side_w + vtab_w + LIST_MIN;
         let room_for_preview = self.viewport_w >= self.preview_w + LIST_MIN + vtab_w + if show_sidebar { side_w } else { 0. };

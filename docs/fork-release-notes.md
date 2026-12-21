@@ -102,6 +102,10 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   dragged, the file list ignores mouse events — no row gets selected, no
   marquee runs and no hover lands under the pointer. The handles also swallow
   their own press, so grabbing one no longer selects the row beneath it.
+- **The preview sidebar stops growing instead of vanishing**: dragging its edge
+  used to make it disappear once it grew past the width where the file list
+  would lose its minimum room; it now stops right there (the list keeps its
+  room, the preview keeps its place).
 - **Properties window**: the title bar no longer repeats the title text
   (`name — Properties`); the window title still names the window in the
   taskbar. The item's icon and the editable name field now sit directly in
