@@ -6100,26 +6100,28 @@ impl FolderView {
                             0.
                         };
                         this.drag_near_edge(speed, window, cx);
-                        // the cursor's answer follows the folder under the pointer: a folder row
-                        // sets it while the list is painted, so only leave the list without one
-                        if !over {
-                            crate::file_drag::hover(None);
-                        }
+                        // The hover is claimed at paint time — by this list's drag_over (its
+                        // folder) and by folder rows' drag_over (their own) — never here: every
+                        // list in the window hears this move, and a sibling's clearing would
+                        // fight the list under the pointer frame by frame, flickering the
+                        // badge between the two answers. Leaving the list leaves the last
+                        // claim standing until the next one lands.
                         crate::file_drag::refresh(window, cx);
                     }))
                     // The ghost's badge follows the folder under the pointer, and a drop on the
                     // list's own background lands in the folder being shown (the `on_drop` below)
-                    // — so the list claims the hover while the pointer is over it, and a folder
-                    // row's drag_over (painted after this one) claims it back for the row. At
-                    // paint time, not in the `on_drag_move` above: every list in the window hears
-                    // that one, and a sibling's "not over me" would wipe the list under the
-                    // pointer — a drag_over only runs where its own hitbox is hovered.
-                    .when_some(self.current_dir(), |d, dir| {
-                        d.drag_over::<ExternalPaths>(move |s, _, window, cx| {
-                            crate::file_drag::hover(Some(dir.clone()));
+                    // — so the list claims the hover while the pointer is over it: its folder, or
+                    // none where there is none (Home, Trash — their background takes no drop),
+                    // and a folder row's drag_over (painted after this one) claims it back for the
+                    // row. At paint time, because a drag_over only runs where its own hitbox is
+                    // hovered: a sibling pane's list never touches the claim.
+                    .drag_over::<ExternalPaths>({
+                        let bg = self.current_dir();
+                        move |s, _, window, cx| {
+                            crate::file_drag::hover(bg.clone());
                             crate::file_drag::refresh(window, cx);
                             s
-                        })
+                        }
                     })
                     .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                         this.drag_edge = None;
