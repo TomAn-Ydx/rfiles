@@ -33,7 +33,7 @@ mod sel_duration;
 pub(crate) use sel_duration::SelectionDuration;
 use crate::column_header::{self, Cell as HCell, ColumnGhost, ColumnHeader, Event as HeaderEvent, Spec as HSpec};
 use crate::icons::{self, Category};
-use crate::file_drag::{Badge, Ghost, Look};
+use crate::file_drag::{Badge, Ghost, GhostItem, Look};
 use crate::image_cache::ImageCache;
 use crate::places::{self, Places};
 use crate::theme::{self, Palette};
@@ -4414,11 +4414,17 @@ impl FolderView {
                 .filter(|sel| sel.contains(&anchor))
                 .unwrap_or_else(|| vec![anchor.clone()]);
             let count = items.len();
-            // the ghost carries the item's own picture and name, snapshotted from this view
-            let mut ghost = me
-                .upgrade()
-                .map(|v| v.update(cx, |v, cx2| v.drag_ghost(ei, count, look.clone(), cx2)))
-                .unwrap_or_else(|| Ghost::plain(count, look.clone()));
+            // the ghost carries the item's own picture and name, snapshotted from this view;
+            // a selection's ghost is a grid of the items' icons instead (no name)
+            let mut ghost = if count > 1 {
+                me.upgrade()
+                    .map(|v| v.update(cx, |v, cx2| v.drag_ghost_multi(&items, look.clone(), cx2)))
+                    .unwrap_or_else(|| Ghost::plain(count, look.clone()))
+            } else {
+                me.upgrade()
+                    .map(|v| v.update(cx, |v, cx2| v.drag_ghost(ei, count, look.clone(), cx2)))
+                    .unwrap_or_else(|| Ghost::plain(count, look.clone()))
+            };
             // compose the ghost's picture once: the drag preview and the native drag icon are
             // the same pixels
             let built = crate::drag_image::build(&ghost, window);
@@ -4473,8 +4479,59 @@ impl FolderView {
             badge: Badge::None,
             dim,
             count,
+            items: Vec::new(),
+            icon_cap: crate::file_drag::look_icon_cap(&look),
             look,
             // the picture is composed by the caller, which has the window's scale and font
+            image: None,
+            size: Size::default(),
+        }
+    }
+
+    /// The ghost of a multi-item drag: an N×N square grid of the items' own icons, no name —
+    /// a selection's name is meaningless and one picture would dwarf the rest. Each icon is
+    /// the item's picture when the view has one (thumbnails included, as in the cells), else
+    /// its category's icon; the grid never draws an icon bigger than the list's own.
+    fn drag_ghost_multi(&self, items: &[PathBuf], look: Look, cx: &mut App) -> Ghost {
+        let thumbs_on = cx.global::<crate::settings::Settings>().show_thumbnails;
+        let wanted: std::collections::HashSet<&PathBuf> = items.iter().collect();
+        let mut snap: Vec<GhostItem> = Vec::with_capacity(items.len());
+        for &ei in self.visible.iter() {
+            let Some(p) = self.path_of(ei) else { continue };
+            if !wanted.contains(&p) {
+                continue;
+            }
+            let e = &self.entries[ei as usize];
+            let thumb = self.parent_of(ei).map(|d| d.to_path_buf()).and_then(|d| match look {
+                Look::Tile { thumb_px, .. } => self.images.update(cx, |c, cx| if thumbs_on { c.thumbnail(&d, e, thumb_px, cx) } else { c.icon(&d, e, cx) }),
+                Look::Row { .. } => self.images.update(cx, |c, cx| c.icon(&d, e, cx)),
+            });
+            snap.push(GhostItem {
+                is_thumb: thumb.is_some() && icons::has_thumbnail(e),
+                thumb,
+                cat: icons::category(e),
+            });
+            if snap.len() == items.len() {
+                break;
+            }
+        }
+        // anything the list could not reach (a filter hid it) still gets its cell, as a plain icon
+        while snap.len() < items.len() {
+            snap.push(GhostItem { thumb: None, is_thumb: false, cat: Category::Other });
+        }
+        Ghost {
+            // not drawn (the grid shows icons only), kept so the picture never ends up blank
+            name: SharedString::from(crate::i18n::items(items.len())),
+            thumb: None,
+            cat: Category::Other,
+            is_thumb: false,
+            symlink: false,
+            badge: Badge::None,
+            dim: false,
+            count: items.len(),
+            items: snap,
+            icon_cap: crate::file_drag::look_icon_cap(&look),
+            look,
             image: None,
             size: Size::default(),
         }

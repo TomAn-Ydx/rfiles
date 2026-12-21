@@ -439,6 +439,26 @@ pub enum Look {
     Row { icon_px: Pixels },
 }
 
+/// The size the file list draws this look's icons at (logical px) — the ceiling for the
+/// multi-item drag ghost's icon grid: tiles show the type icon at 0.6 of the picture box
+/// (as the folder view's cells do), rows at their own icon size.
+pub fn look_icon_cap(look: &Look) -> f32 {
+    match look {
+        Look::Row { icon_px } => f32::from(*icon_px),
+        Look::Tile { visual_px, .. } => f32::from(*visual_px) * 0.6,
+    }
+}
+
+/// One item of a multi-item drag's icon grid: its picture when the folder view has one,
+/// else its category picks the fallback icon.
+#[derive(Clone)]
+pub struct GhostItem {
+    pub thumb: Option<Arc<RenderImage>>,
+    /// A real thumbnail (image/video/pdf): rounded corners, like the cell's.
+    pub is_thumb: bool,
+    pub cat: Category,
+}
+
 /// The drag ghost: the dragged item's own picture and name, in the folder view's shape and
 /// look - not a card of its own. The folder view snapshots the item's visuals at drag start
 /// (the preview is a standalone entity) and composes them into one picture with
@@ -459,8 +479,15 @@ pub struct Ghost {
     pub badge: Badge,
     /// Hidden, cloud placeholder or cut: dimmed, like the cell's.
     pub dim: bool,
-    /// How many items the drag carries; more than one shows a count badge.
+    /// How many items the drag carries.
     pub count: usize,
+    /// More than one item dragged: the N×N grid of their own icons drawn instead of a
+    /// single picture and name (a selection's name is meaningless, and one picture would
+    /// dwarf the rest). Empty for a single-item drag.
+    pub items: Vec<GhostItem>,
+    /// The size the file list shows this look's icons at (logical px, see
+    /// [`look_icon_cap`]); the grid never draws an icon bigger than that.
+    pub icon_cap: f32,
     pub look: Look,
     /// The ghost's picture, built once at drag start; see [`crate::drag_image`].
     pub image: Option<Arc<RenderImage>>,
@@ -481,6 +508,8 @@ impl Ghost {
             dim: false,
             // the name already says "N items", so no count pill on top
             count: 1,
+            items: Vec::new(),
+            icon_cap: 0.,
             look,
             image: None,
             size: Size::default(),

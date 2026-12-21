@@ -16,8 +16,13 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   no badge for move or ask. The badge sits below the pointer; the ghost canvas
   carries 20 px of slack so it is never clipped.
 - **The ghost shows the dragged item's own icon and name**, in the folder
-  view's look — one ghost for the whole selection, held steady (it no longer
-  slides left when its icon swaps).
+  view's look — held steady (it no longer slides left when its icon swaps).
+- **A selection's ghost is an icon grid**: dragging more than one file drops
+  the name and shows the items' own icons in a square grid (2×2, 3×3, 4×4 …).
+  Each icon is drawn at the size the file list shows icons at, clamped to
+  16–64 px — never bigger than the original, readable even at the smallest
+  sizes. Thumbnails keep their rounded corners; the action badge still sits
+  below the pointer.
 - **Drag cursor fixes**: the desktop's cursor follows the drag-and-drop
   settings and answers the modifier keys while the drag runs; on KWin the
   platform's default cursor is kept. Keys held when a drag leaves the window

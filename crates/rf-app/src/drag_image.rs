@@ -65,6 +65,10 @@ pub fn build(ghost: &Ghost, window: &Window) -> Built {
 
 /// Composes the ghost's picture at `scale` device pixels per logical pixel.
 fn compose(ghost: &Ghost, window: &Window, scale: f32) -> Canvas {
+    // Several items: an N×N grid of their icons, no name (see `compose_grid`).
+    if ghost.count > 1 && !ghost.items.is_empty() {
+        return compose_grid(ghost, window, scale);
+    }
     let p = Palette::for_window(window);
     let rem = f32::from(window.rem_size());
     let base_font = window.text_style().font();
@@ -309,6 +313,99 @@ fn compose(ghost: &Ghost, window: &Window, scale: f32) -> Canvas {
             1.0,
             0.0,
         );
+    }
+
+    canvas
+}
+
+/// The side of the square icon grid for `n` items: 2×2 up to four, 3×3 up to nine, and so on.
+fn grid_side(n: usize) -> usize {
+    (n as f32).sqrt().ceil() as usize
+}
+
+/// The ghost of a multi-item drag: the items' own icons in an N×N square grid (2×2, 3×3,
+/// 4×4 …), no name. Each icon is drawn at the size the file list shows icons at, clamped
+/// to 16–64 px: never bigger than the original, and readable even at the smallest sizes.
+fn compose_grid(ghost: &Ghost, window: &Window, scale: f32) -> Canvas {
+    const PAD: f32 = 8.0;
+    const GAP: f32 = 4.0;
+    const MIN_ICON: f32 = 16.0;
+    const MAX_ICON: f32 = 64.0;
+
+    let p = Palette::for_window(window);
+    let n = ghost.items.len().max(1);
+    let side = grid_side(n);
+    let icon = ghost.icon_cap.clamp(MIN_ICON, MAX_ICON);
+    let grid_w = side as f32 * icon + (side as f32 - 1.0) * GAP;
+    let width_css = grid_w + PAD * 2.0;
+    // Same slack as the single ghost: the action badge sits below the pointer, and the
+    // picture is held at its top-middle under it.
+    const ACTION_BADGE: f32 = 18.0;
+    const ACTION_BADGE_TOP: f32 = 20.0;
+    let height_css = (width_css + 20.0).max(ACTION_BADGE_TOP + ACTION_BADGE + 2.0);
+
+    let width = (width_css * scale).ceil().max(1.0) as u32;
+    let height = (height_css * scale).ceil().max(1.0) as u32;
+    let mut canvas = Canvas::new(width, height);
+
+    let icon_dev = ((icon * scale).round() as u32).max(1);
+    for (i, item) in ghost.items.iter().enumerate() {
+        let col = (i % side) as f32;
+        let row = (i / side) as f32;
+        let cell_x = PAD + col * (icon + GAP);
+        let cell_y = PAD + row * (icon + GAP);
+        match &item.thumb {
+            Some(image) => {
+                let source = image.size(0);
+                let (sw, sh) = (source.width.0.max(0) as u32, source.height.0.max(0) as u32);
+                if sw > 0
+                    && sh > 0
+                    && let Some(bytes) = image.as_bytes(0)
+                    && bytes.len() == sw as usize * sh as usize * 4
+                {
+                    // contain: keep the aspect ratio, fit inside the cell
+                    let k = (icon * scale / sw as f32).min(icon * scale / sh as f32);
+                    let dw = ((sw as f32 * k).round() as u32).max(1);
+                    let dh = ((sh as f32 * k).round() as u32).max(1);
+                    let scaled = scaled_premultiplied_bgra(bytes, sw, sh, dw, dh);
+                    let dx = cell_x * scale + (icon * scale - dw as f32) / 2.0;
+                    let dy = cell_y * scale + (icon * scale - dh as f32) / 2.0;
+                    let radius = if item.is_thumb { 4.0 * scale } else { 0.0 };
+                    canvas.blend_image(dx, dy, dw, dh, &scaled, 1.0, radius);
+                }
+            }
+            None => {
+                // the category's icon, tinted as in the cells
+                let colour = crate::theme::kind_color(item.cat, p.dark);
+                let pixels = bgra_from_rgba(&crate::window_icon::glyph_pixels(
+                    crate::icons::icon_for(item.cat),
+                    crate::window_icon::tint(colour),
+                    icon_dev,
+                ));
+                canvas.blend_image(cell_x * scale, cell_y * scale, icon_dev, icon_dev, &pixels, 1.0, 0.0);
+            }
+        }
+    }
+
+    // The action mark just below the pointer, as in the single ghost.
+    let mark = match ghost.badge {
+        Badge::Copy => Some(L::Plus),
+        Badge::Link => Some(L::Link2),
+        Badge::None => None,
+    };
+    if let Some(mark) = mark {
+        let b = ACTION_BADGE * scale;
+        let bx = (width as f32 - b) / 2.0;
+        let by = ACTION_BADGE_TOP * scale;
+        canvas.fill_rounded_rect(bx, by, b, b, 4.0 * scale, p.card_bg, 1.0);
+        canvas.stroke_rounded_rect(bx, by, b, b, 4.0 * scale, scale, p.border, 1.0);
+        let glyph = ((12.0 * scale).round() as u32).max(1);
+        let pixels = bgra_from_rgba(&crate::window_icon::glyph_pixels(
+            mark,
+            crate::window_icon::tint(p.text_secondary),
+            glyph,
+        ));
+        canvas.blend_image(bx + 3.0 * scale, by + 3.0 * scale, glyph, glyph, &pixels, 1.0, 0.0);
     }
 
     canvas
@@ -577,7 +674,20 @@ fn ellipsize(
 
 #[cfg(test)]
 mod tests {
-    use super::{Canvas, rounded_coverage, unpremultiply};
+    use super::{Canvas, grid_side, rounded_coverage, unpremultiply};
+
+    /// The icon grid is a square: 2×2 up to four items, 3×3 up to nine, and so on.
+    #[test]
+    fn grid_is_square() {
+        assert_eq!(grid_side(1), 1);
+        assert_eq!(grid_side(2), 2);
+        assert_eq!(grid_side(4), 2);
+        assert_eq!(grid_side(5), 3);
+        assert_eq!(grid_side(9), 3);
+        assert_eq!(grid_side(10), 4);
+        assert_eq!(grid_side(16), 4);
+        assert_eq!(grid_side(17), 5);
+    }
 
     /// A rounded rectangle covers its middle and leaves its corners empty.
     #[test]
