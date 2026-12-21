@@ -188,8 +188,11 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   keep the file and treat the times and mode as best effort, like their folder paths always did.
   Moves also verify the copy before removing the source, and the quick check compared the
   modification time — which a network mount will not keep — so a good copy failed verification and
-  the move was refused. The time is now a fast answer only when it could be kept; otherwise the
-  bytes are read back and decide, and only they can refuse the move.
+  the move was refused. The quick check now accepts a copy the mount stamped with its arrival time
+  (newer than the source's) on the size alone — the write engine reports every write error itself,
+  and reading the bytes back would add minutes after the progress bar reached 100%. Only the full
+  check, asked for in Settings, reads the bytes back; a source that changed since its copy is
+  still refused either way.
 - **Deleting from network mounts works**: the Trash spec puts a mount's trash at the top of
   that mount — and a FUSE mount's synthetic root (kio-fuse, gvfs) takes nothing at all, no
   folder creatable there — so every "Move to the Trash" on an SMB share failed with "no trash
@@ -239,5 +242,5 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   Back and Forward inside Disk usage, the locale's date format offered first
   as a preset, close tabs to the right/left in the command palette, the
   Xwayland fallback, and converter, 7z, date, tag, sort and dropdown fixes.
-- 265 rf-app + 3 ui_strings, 225 rf-linux and 109 rf-core (+ 4 property)
+- 265 rf-app + 3 ui_strings, 226 rf-linux and 109 rf-core (+ 4 property)
   tests pass.

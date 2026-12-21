@@ -903,13 +903,21 @@ fn check(pairs: &[(PathBuf, PathBuf)], mode: Verify, tracker: &Tracker) -> Vec<P
                     let Some((a, b)) = pairs.get(i) else { return };
                     let same = if !same_size(a, b) {
                         false
-                    } else if mode == Verify::Quick && same_time(a, b) {
+                    } else if mode == Verify::Full {
+                        // asked for: the bytes decide
+                        same_bytes(a, b).unwrap_or(false)
+                    } else if same_time(a, b) {
+                        // size and time: the quick answer
                         true
                     } else {
-                        // the bytes decide: a copy whose time could not be kept (a mount that
-                        // refuses utimensat — SMB over FUSE included — or a file changed
-                        // meanwhile) must not be failed over metadata it cannot hold
-                        same_bytes(a, b).unwrap_or(false)
+                        // Quick, and the time could not be kept — a mount that refuses
+                        // utimensat (SMB over FUSE included) leaves the copy carrying its
+                        // arrival time, newer than the source's. The size checked above is
+                        // then the whole check: reading the bytes back would cost minutes on
+                        // a network mount, and the copy engine reports every write error on
+                        // its own. A source *newer* than its copy, though, changed since —
+                        // that one is refused.
+                        time_not_kept(a, b)
                     };
                     if !same {
                         log::warn!("fastcopy: {} does not match {}", b.display(), a.display());
@@ -938,6 +946,19 @@ fn same_time(a: &Path, b: &Path) -> bool {
     match (std::fs::metadata(a), std::fs::metadata(b)) {
         (Ok(ma), Ok(mb)) => match (ma.modified(), mb.modified()) {
             (Ok(x), Ok(y)) => x.duration_since(y).or_else(|_| y.duration_since(x)).is_ok_and(|d| d <= Duration::from_secs(2)),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// The copy (`b`) carries a modification time newer than the source's (`a`) by more than the
+/// slack: the mount could not keep the source's time, so the copy arrived stamped with its own
+/// time. That is a mount's limitation, not a wrong copy — the size is the check then.
+fn time_not_kept(a: &Path, b: &Path) -> bool {
+    match (std::fs::metadata(a), std::fs::metadata(b)) {
+        (Ok(ma), Ok(mb)) => match (ma.modified(), mb.modified()) {
+            (Ok(x), Ok(y)) => y > x + Duration::from_secs(2),
             _ => false,
         },
         _ => false,
@@ -1806,6 +1827,30 @@ mod tests {
         std::fs::File::options().write(true).open(&f).unwrap().set_modified(time).unwrap();
         assert!(check(&pairs, Verify::Quick, &tracker()).is_empty(), "size and time still match");
         assert_eq!(check(&pairs, Verify::Full, &tracker()), vec![src.join("a/b/büyük.bin")]);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A copy on a mount that could not keep its time (the copy carries its arrival time,
+    /// newer than the source's) passes Quick verification on the size alone — reading the
+    /// bytes back would cost minutes on a network mount. A source *newer* than its copy
+    /// changed since the copy, though, and is still refused.
+    #[test]
+    fn quick_accepts_a_copy_that_could_not_keep_its_time() {
+        let base = base("vrfy-time");
+        let (src, dst) = (base.join("kaynak"), base.join("hedef"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        let (f, g) = (src.join("a.bin"), dst.join("a.bin"));
+        std::fs::write(&f, vec![5u8; 1 << 20]).unwrap();
+        std::fs::write(&g, vec![5u8; 1 << 20]).unwrap();
+        let pairs = vec![(f.clone(), g.clone())];
+        // the source a day old, the copy just arrived: the mount could not keep the time
+        let now = std::time::SystemTime::now();
+        std::fs::File::options().write(true).open(&f).unwrap().set_modified(now - std::time::Duration::from_secs(86_400)).unwrap();
+        assert!(check(&pairs, Verify::Quick, &tracker()).is_empty(), "the copy carries its arrival time: the size is the check");
+        // the source changed after the copy: newer than the copy, refused
+        std::fs::File::options().write(true).open(&f).unwrap().set_modified(now + std::time::Duration::from_secs(3600)).unwrap();
+        assert_eq!(check(&pairs, Verify::Quick, &tracker()), vec![f]);
         let _ = std::fs::remove_dir_all(&base);
     }
 
