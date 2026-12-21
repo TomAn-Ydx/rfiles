@@ -609,6 +609,9 @@ pub struct Settings {
     pub restore_session: bool,
     /// Last session's tab locations ("" = Home).
     pub session_tabs: Vec<String>,
+    /// Each tab's right-pane location ("" = the tab was single-pane), parallel to
+    /// `session_tabs`: a dual-pane tab comes back split, with both folders where they were.
+    pub session_tabs_right: Vec<String>,
     pub session_active: usize,
     /// The tabs of the last session that were pinned or named (see [`SessionTabMark`]).
     pub session_tab_marks: Vec<SessionTabMark>,
@@ -889,6 +892,7 @@ impl Default for Settings {
             terminal_layout: TerminalLayout::Preview,
             restore_session: true,
             session_tabs: Vec::new(),
+            session_tabs_right: Vec::new(),
             session_active: 0,
             session_tab_marks: Vec::new(),
             pinned: None,
@@ -1472,15 +1476,23 @@ mod tests {
 
     #[test]
     fn roundtrip_and_defaults() {
-        let s = Settings { show_hidden: true, session_tabs: vec!["C:\\".into()], ..Default::default() };
+        let s = Settings {
+            show_hidden: true,
+            session_tabs: vec!["C:\\".into()],
+            session_tabs_right: vec!["D:\\".into()],
+            ..Default::default()
+        };
         let t = toml::to_string_pretty(&s).unwrap();
         let back: Settings = toml::from_str(&t).unwrap();
         assert!(back.show_hidden);
         assert_eq!(back.session_tabs, vec!["C:\\".to_string()]);
+        assert_eq!(back.session_tabs_right, vec!["D:\\".to_string()]);
         // unknown/missing keys fall back to defaults
         let partial: Settings = toml::from_str("theme = \"dark\"").unwrap();
         assert_eq!(partial.theme, ThemePref::Dark);
         assert!(partial.restore_session);
+        // a settings file from before split sessions simply has no right panes
+        assert!(partial.session_tabs_right.is_empty());
     }
 
     #[test]

@@ -775,9 +775,13 @@ impl Workspace {
                 this.open_tab_selecting(loc, select, window, cx)
             }
             None if prefs.startup == crate::settings::StartupPref::Continue && !prefs.session_tabs.is_empty() => {
-                for t in &prefs.session_tabs {
+                for (i, t) in prefs.session_tabs.iter().enumerate() {
                     let loc = if t.is_empty() { Location::Home } else { parse_launch(t).0 };
                     this.open_tab(loc, window, cx);
+                    // a tab that was split comes back split, its right pane at its folder
+                    if let Some(r) = prefs.session_tabs_right.get(i).filter(|s| !s.is_empty()) {
+                        this.open_right_pane(i, parse_launch(r).0, window, cx);
+                    }
                 }
                 this.apply_marks(&prefs.session_tab_marks);
                 let a = prefs.session_active.min(this.tabs.len() - 1);
@@ -818,10 +822,17 @@ impl Workspace {
             .iter()
             .map(|t| session_text(t.left.read(cx).location()))
             .collect();
+        // the right pane of a split tab, so a dual pane comes back the way it was left
+        let tabs_right: Vec<String> = self
+            .tabs
+            .iter()
+            .map(|t| t.right.as_ref().map(|r| session_text(r.read(cx).location())).unwrap_or_default())
+            .collect();
         let active = self.active;
         let marks = self.marks_now();
         cx.update_global::<crate::settings::Settings, _>(|s, _| {
             s.session_tabs = tabs;
+            s.session_tabs_right = tabs_right;
             s.session_active = active;
             s.session_tab_marks = marks;
             if placement.is_some() {
@@ -1108,6 +1119,21 @@ impl Workspace {
             self.tabs[ix].right_active = true;
         }
         self.focus_active(window, cx);
+        cx.notify();
+    }
+
+    /// Restores a session's split tab: the right pane at its saved folder. The left one keeps
+    /// focus (`activate` focuses it afterwards), unlike the toggle, which moves focus to the
+    /// new pane.
+    fn open_right_pane(&mut self, ix: usize, loc: Location, window: &mut Window, cx: &mut Context<Self>) {
+        if ix >= self.tabs.len() || self.tabs[ix].right.is_some() {
+            return;
+        }
+        let view = self.new_view(loc, window, cx);
+        view.update(cx, |v, _| v.dual = true);
+        self.tabs[ix].left.update(cx, |v, _| v.dual = true);
+        self.tabs[ix].right = Some(view);
+        self.tabs[ix].right_active = false;
         cx.notify();
     }
 

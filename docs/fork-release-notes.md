@@ -158,6 +158,11 @@ v0.17.0 merges are recorded below. Everything below describes the state of
 
 ## Apps, startup and stability
 
+- **Dual-pane tabs survive a restart**: the session now saves each tab's right
+  pane as well — a tab you left split comes back split, with both folders where
+  you left them. (Before, only the left pane's folder was saved, so a dual pane
+  was forgotten between launches.) Settings files from before this change load
+  fine; their sessions come back single-pane, as before.
 - **Copies to network and FUSE mounts no longer die on the fast path**: copying a file whose
   `copy_file_range` the kernel path can't do (an SMB mount through kio-fuse answers *Inappropriate
   ioctl for device*, for one) now falls back to plain reads and writes instead of failing — the

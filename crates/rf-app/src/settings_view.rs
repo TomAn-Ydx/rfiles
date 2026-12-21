@@ -3248,10 +3248,12 @@ fn pick_into(_window: &mut Window, cx: &mut App, title: &str, target: PickTarget
                     if let Ok(new) = Settings::parse_lenient_pub(text.trim_start_matches('\u{feff}')) {
                         // keep this machine's window placement and session
                         settings::update(cx, |s| {
-                            let (window, tabs, active, marks) = (s.window, s.session_tabs.clone(), s.session_active, s.session_tab_marks.clone());
+                            let (window, tabs, tabs_right, active, marks) =
+                                (s.window, s.session_tabs.clone(), s.session_tabs_right.clone(), s.session_active, s.session_tab_marks.clone());
                             *s = new;
                             s.window = window;
                             s.session_tabs = tabs;
+                            s.session_tabs_right = tabs_right;
                             s.session_active = active;
                             s.session_tab_marks = marks;
                         });
