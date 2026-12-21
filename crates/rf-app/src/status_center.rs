@@ -113,6 +113,12 @@ impl Ops {
         self.ops.iter().filter(|o| o.phase == OpPhase::Running).count()
     }
 
+    /// True when every running operation is paused: the button's loader stands still then.
+    fn all_paused(&self) -> bool {
+        let run: Vec<&OpState> = self.ops.iter().filter(|o| o.phase == OpPhase::Running).collect();
+        !run.is_empty() && run.iter().all(|o| o.paused.load(Ordering::Relaxed))
+    }
+
     /// What the taskbar buttons show: the running operations' progress, yellow when all are
     /// paused, red while a failure is unseen.
     fn taskbar(&self) -> rf_linux::taskbar_progress::State {
@@ -861,15 +867,35 @@ pub fn sync_taskbar(ops: &Entity<Ops>, cx: &mut App) {
     }
 }
 
-/// Title-bar button (top right, like Files): idle icon, a progress bar under it while work
-/// runs, red when a failure has not been looked at. Click toggles the flyout.
+/// Title-bar button (top right, like Files): a spinning loader while work runs — still when
+/// every job is paused — the checklist when idle, red when a failure has not been looked at.
+/// Click toggles the flyout.
 pub fn render_button(ops: &Entity<Ops>, p: &Palette, cx: &App) -> AnyElement {
     let o = ops.read(cx);
     let running = o.running();
-    let overall = o.overall();
+    let all_paused = o.all_paused();
     let (open, unseen) = (o.open, o.unseen_failure);
     let ops = ops.clone();
     let color = if unseen { p.danger } else if running > 0 { p.accent } else { p.text };
+    // an unseen failure wins over all of it; otherwise the loader says "working" — spinning
+    // while something actually runs, still when the whole set is paused
+    let icon: AnyElement = if unseen {
+        Icon::new(L::CircleAlert).size(px(16.)).into_any_element()
+    } else if running == 0 {
+        Icon::new(L::ListChecks).size(px(16.)).into_any_element()
+    } else if all_paused {
+        Icon::new(L::LoaderCircle).size(px(16.)).into_any_element()
+    } else {
+        Icon::new(L::LoaderCircle)
+            .size(px(16.))
+            // one turn per 0.9 s, linear (easing wobbles at this size), 30 fps is plenty
+            .with_animation(
+                "sc-spin",
+                Animation::new(Duration::from_millis(900)).repeat().with_max_fps(30.),
+                move |el, t| el.rotate(radians(t * 2.0 * std::f32::consts::PI)),
+            )
+            .into_any_element()
+    };
     div()
         .id("status-center")
         // no tooltip while the flyout is open: it would sit on top of the flyout
@@ -885,20 +911,7 @@ pub fn render_button(ops: &Entity<Ops>, p: &Palette, cx: &App) -> AnyElement {
         .when(open, |d| d.bg(p.pressed))
         .when(!open, |d| d.hover(|s| s.bg(p.hover)))
         .active(|s| s.bg(p.pressed))
-        .child(Icon::new(if unseen { L::CircleAlert } else { L::ListChecks }).size(px(16.)))
-        .when_some(overall, |d, f| {
-            d.child(
-                div()
-                    .absolute()
-                    .bottom(px(4.))
-                    .left(px(7.))
-                    .w(px(18.))
-                    .h(px(2.))
-                    .rounded_full()
-                    .bg(p.pressed)
-                    .child(div().h_full().rounded_full().bg(p.accent).w(relative(f.clamp(0.05, 1.0)))),
-            )
-        })
+        .child(icon)
         .when(running > 1, |d| {
             d.child(
                 div()

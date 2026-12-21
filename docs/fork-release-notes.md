@@ -52,6 +52,12 @@ v0.17.0 merges are recorded below. Everything below describes the state of
 
 ## Toolbar, layout and Settings → Toolbars
 
+- **The Status Center button animates while jobs run**: its icon becomes a
+  loader circle spinning one turn per 0.9 s (the progress bar underneath is
+  gone — progress is one click away in the panel). The loader stands still
+  when every job is paused, the checklist returns when they are done, and a
+  failure still turns the button red. The OS "reduce motion" setting is
+  honoured: the loader is drawn still, with no frames.
 - **Status Center**: a failed job's error now wraps onto as many lines as it
   needs instead of being cut off at the panel's edge — the full message, with
   the file path, is readable. And clicking the button while the panel is open
