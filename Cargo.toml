@@ -5,7 +5,7 @@ exclude = ["fuzz"]
 members = ["crates/rf-core", "crates/rf-linux", "crates/rf-app", "crates/rf-archive", "crates/rf-player", "crates/rf-convert", "crates/rf-jxl"]
 
 [workspace.package]
-version = "0.16.0"
+version = "0.17.0"
 edition = "2024"
 license = "MIT"
 publish = false
