@@ -635,8 +635,8 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App) -> AnyElement {
                 }),
         );
     }
-    let body: Vec<AnyElement> = if query.is_empty() {
-        build_page(page, p, &s, window, cx)
+    let (title, body): (&str, Vec<AnyElement>) = if query.is_empty() {
+        (PAGES.iter().find(|x| x.0 == page).map(|x| crate::i18n::t(x.2)).unwrap_or_default(), build_page(page, p, &s, window, cx))
     } else {
         let found = matching(collect(p, &s, window, cx), &query);
         let words: Vec<Vec<char>> = query.split_whitespace().map(|w| w.chars().map(lc1).collect()).collect();
@@ -686,7 +686,7 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App) -> AnyElement {
                     .into_any_element(),
             );
         }
-        rows
+        (t!("Search results"), rows)
     };
     h_flex()
         .size_full()
@@ -696,6 +696,19 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App) -> AnyElement {
                 .flex_1()
                 .min_w_0()
                 .h_full()
+                // the page heading stays put while the page scrolls under it, sideways included
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .w_full()
+                        .max_w(px(980.))
+                        .px_6()
+                        .pt_5()
+                        .pb_2()
+                        .text_xl()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                )
                 .child(
                     // Below 500 px wide the content scrolls sideways instead of squeezing, so
                     // every page keeps its shape on small windows. The width is in logical
@@ -723,7 +736,7 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App) -> AnyElement {
                                                     .w_full()
                                                     .max_w(px(980.))
                                                     .px_6()
-                                                    .pt_5()
+                                                    .pt_2()
                                                     .pb_8()
                                                     .gap_2()
                                                     .children(body),

@@ -63,10 +63,6 @@ v0.17.0 merges are recorded below. Everything below describes the state of
 
 ## Settings
 
-- **No repeated page title**: Settings pages no longer show the page name a
-  second time as a heading above the cards — the selected item in the left
-  navigation names the page (and search results start directly with the
-  matches).
 - **Toolbars** page (above).
 - **General → Date format**: the pattern help is a standard collapsible card
   with the preset chips inside it; Settings search finds it while the card is
