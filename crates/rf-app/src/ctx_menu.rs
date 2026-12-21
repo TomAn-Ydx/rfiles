@@ -1048,13 +1048,22 @@ fn picture_convert_menu(items: &[PathBuf], targets: &[rf_convert::PictureFormat]
                 if window.modifiers().shift {
                     picture_options_dialog(items.clone(), format, window, cx);
                 } else {
-                    crate::status_center::convert_pictures(cx, items.clone(), format, rf_convert::PictureOptions::default());
+                    let options = crate::convert_defaults::rows(cx, &picture_key(format), 4)
+                        .map(|v| picture_options(format, v[0], v[1], v[2], v[3]))
+                        .unwrap_or_default();
+                    crate::status_center::convert_pictures(cx, items.clone(), format, options);
                 }
             })
         })
         .collect();
     rows.extend(shift_hint());
     rows
+}
+
+/// Where a picture format's remembered dialog rows live (`convert_defaults`). ICO's longest sides are icon sizes, not the
+/// others' (upstream 07f7860a), so its key is its own.
+fn picture_key(format: rf_convert::PictureFormat) -> String {
+    if format == rf_convert::PictureFormat::Ico { "picture:ICO:icon".to_string() } else { format!("picture:{}", format.label()) }
 }
 
 /// The qualities and the longest sides the options dialog offers.
@@ -1089,6 +1098,8 @@ fn picture_options_dialog(items: Vec<PathBuf>, format: rf_convert::PictureFormat
     use crate::prompt::{Button, Choice, Kind};
     let cell = |i: usize| Rc::new(std::cell::Cell::new(i));
     let (quality, side, metadata, frames) = (cell(3), cell(0), cell(0), cell(0));
+    let key = picture_key(format);
+    let (remember_row, remember) = crate::convert_defaults::prepare(cx, &key, &[&quality, &side, &metadata, &frames]);
     let mut choices = Vec::new();
     if format.lossy() {
         let label = if format == rf_convert::PictureFormat::Webp { t!("Quality (WebP: 100 is lossless)") } else { t!("Quality") };
@@ -1109,8 +1120,10 @@ fn picture_options_dialog(items: Vec<PathBuf>, format: rf_convert::PictureFormat
     if rf_convert::holds_animation(format) {
         choices.push(Choice { label: t!("Frames").into(), options: vec![SharedString::from(t!("All frames")), SharedString::from(t!("First frame only"))], selected: frames.clone() });
     }
+    choices.push(remember_row);
     let (title, message) = crate::convert_documents::dialog_words(format.label(), items.len());
     let go = Button::new(t!("Convert"), Kind::Primary, move |_, _, cx| {
+        crate::convert_defaults::finish(cx, &key, &remember, &[&quality, &side, &metadata, &frames]);
         crate::status_center::convert_pictures(cx, items.clone(), format, picture_options(format, quality.get(), side.get(), metadata.get(), frames.get()));
         Ok(())
     });
@@ -1194,7 +1207,8 @@ fn table_convert_menu(items: &[PathBuf], targets: &[rf_convert::TableFormat]) ->
                 if window.modifiers().shift && matches!(format, F::Csv | F::Json) {
                     table_options_dialog(items.clone(), format, window, cx);
                 } else {
-                    crate::status_center::convert_tables(cx, items.clone(), format, rf_convert::TableOptions::default());
+                    let options = crate::convert_defaults::rows(cx, &format!("table:{}", format.label()), 1).map(|v| table_options(format, v[0])).unwrap_or_default();
+                    crate::status_center::convert_tables(cx, items.clone(), format, options);
                 }
             })
         })
@@ -1214,9 +1228,12 @@ fn table_options_dialog(items: Vec<PathBuf>, format: rf_convert::TableFormat, wi
     } else {
         (t!("Layout").into(), vec![t!("Indented").into(), t!("One line").into()])
     };
-    let choices = vec![Choice { label, options, selected: pick.clone() }];
+    let key = format!("table:{}", format.label());
+    let (remember_row, remember) = crate::convert_defaults::prepare(cx, &key, &[&pick]);
+    let choices = vec![Choice { label, options, selected: pick.clone() }, remember_row];
     let (title, message) = crate::convert_documents::dialog_words(format.label(), items.len());
     let go = Button::new(t!("Convert"), Kind::Primary, move |_, _, cx| {
+        crate::convert_defaults::finish(cx, &key, &remember, &[&pick]);
         crate::status_center::convert_tables(cx, items.clone(), format, table_options(format, pick.get()));
         Ok(())
     });
@@ -1239,7 +1256,10 @@ fn audio_convert_menu(items: &[PathBuf], targets: &[rf_convert::AudioFormat]) ->
                 if window.modifiers().shift {
                     audio_options_dialog(items.clone(), format, window, cx);
                 } else {
-                    crate::status_center::convert_audio(cx, items.clone(), format, rf_convert::AudioOptions::default());
+                    let options = crate::convert_defaults::rows(cx, &format!("audio:{}", format.label()), 5)
+                        .map(|v| audio_options(v[0], v[1], v[2], v[3], v[4]))
+                        .unwrap_or_default();
+                    crate::status_center::convert_audio(cx, items.clone(), format, options);
                 }
             })
         })
@@ -1279,6 +1299,8 @@ fn audio_options_dialog(items: Vec<PathBuf>, format: rf_convert::AudioFormat, wi
     use crate::prompt::{Button, Choice, Kind};
     let cell = |i: usize| Rc::new(std::cell::Cell::new(i));
     let (bitrate, rate, channels, bits, tags) = (cell(3), cell(0), cell(0), cell(0), cell(0));
+    let key = format!("audio:{}", format.label());
+    let (remember_row, remember) = crate::convert_defaults::prepare(cx, &key, &[&bitrate, &rate, &channels, &bits, &tags]);
     let same = || SharedString::from(t!("Same as the source"));
     let rates: &[u32] = if format == rf_convert::AudioFormat::Mp3 { &AUDIO_RATES[..3] } else { &AUDIO_RATES };
     let mut choices = Vec::new();
@@ -1295,8 +1317,10 @@ fn audio_options_dialog(items: Vec<PathBuf>, format: rf_convert::AudioFormat, wi
         choices.push(Choice { label: t!("Bit depth").into(), options: vec![SharedString::from(t!("Automatic")), "16".into(), "24".into()], selected: bits.clone() });
     }
     choices.push(Choice { label: t!("Tags (title, artist, cover)").into(), options: vec![SharedString::from(t!("Keep")), SharedString::from(t!("Skip"))], selected: tags.clone() });
+    choices.push(remember_row);
     let (title, message) = crate::convert_documents::dialog_words(format.label(), items.len());
     let go = Button::new(t!("Convert"), Kind::Primary, move |_, _, cx| {
+        crate::convert_defaults::finish(cx, &key, &remember, &[&bitrate, &rate, &channels, &bits, &tags]);
         crate::status_center::convert_audio(cx, items.clone(), format, audio_options(bitrate.get(), rate.get(), channels.get(), bits.get(), tags.get()));
         Ok(())
     });

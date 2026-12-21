@@ -533,6 +533,8 @@ pub struct Settings {
     /// Files dragged over a folder and held there for a moment open that folder (a list row, a sidebar place, a folder of the
     /// address bar), as in Finder, so the drop can go deeper (`spring_load`).
     pub spring_folders: bool,
+    /// The conversion dialogs' remembered rows, by family and format ("picture:JPEG"): see `convert_defaults`.
+    pub convert_defaults: std::collections::BTreeMap<String, Vec<usize>>,
     /// A new file or folder opens its rename box as soon as it is listed, its name selected, so the name can be typed
     /// right away. Off: the new item is only selected.
     pub rename_new_item: bool,
@@ -683,6 +685,7 @@ impl Default for Settings {
             tab_focus_cycle: false,
             tc_confirm_ops: false,
             spring_folders: false,
+            convert_defaults: Default::default(),
             rename_new_item: true,
             double_click_up: true,
             parent_row: false,

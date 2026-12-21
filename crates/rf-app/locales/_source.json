@@ -6506,6 +6506,19 @@
   "new": true
  },
  {
+  "id": "a60ccce0",
+  "en": "Remember these settings (also for a plain click)",
+  "new": true
+ },
+ {
+  "id": "61e6be1a",
+  "en": "No"
+ },
+ {
+  "id": "b3a43630",
+  "en": "Yes"
+ },
+ {
   "id": "491e0a9c",
   "en": "system",
   "new": true
