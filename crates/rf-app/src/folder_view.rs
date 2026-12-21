@@ -130,7 +130,7 @@ fn month_name(m: u32) -> &'static str {
 /// "Today / yesterday / this week / last week ..." of a time, newest first.
 fn relative_day(ms: i64, now: chrono::DateTime<chrono::Local>) -> (u32, String) {
     use chrono::{Datelike, TimeZone};
-    let Some(t) = chrono::Local.timestamp_millis_opt(ms).single().filter(|_| ms > 0) else {
+    let Some(t) = chrono::Local.timestamp_millis_opt(ms).single().filter(|_| ms != 0) else {
         return (10, "Unknown".into());
     };
     let (day, today) = (t.date_naive(), now.date_naive());
@@ -154,7 +154,7 @@ fn relative_day(ms: i64, now: chrono::DateTime<chrono::Local>) -> (u32, String) 
 /// The calendar year, month or day of a time; the order puts the newest first.
 fn calendar_key(g: GroupBy, ms: i64) -> (u32, String) {
     use chrono::{Datelike, TimeZone};
-    let Some(t) = chrono::Local.timestamp_millis_opt(ms).single().filter(|_| ms > 0) else {
+    let Some(t) = chrono::Local.timestamp_millis_opt(ms).single().filter(|_| ms != 0) else {
         return (u32::MAX, "Unknown".into());
     };
     let (y, m, d) = (t.year().clamp(0, 9999) as u32, t.month(), t.day());

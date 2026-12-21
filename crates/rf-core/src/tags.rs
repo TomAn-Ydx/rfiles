@@ -27,6 +27,10 @@ pub struct TagStore {
     /// Key: lower-cased absolute path.
     pub items: BTreeMap<String, Tagged>,
     pub next_id: u32,
+    /// Set when `load` could neither read an existing file nor put it aside, so a later `save`
+    /// does not overwrite the user's tags with an empty store.
+    #[serde(skip)]
+    unreadable: bool,
 }
 
 impl Default for TagStore {
@@ -48,6 +52,7 @@ impl Default for TagStore {
                 .collect(),
             items: BTreeMap::new(),
             next_id: defaults.len() as u32 + 1,
+            unreadable: false,
         }
     }
 }
@@ -126,10 +131,26 @@ impl TagStore {
         self.items.iter().filter(|(k, _)| roots.iter().any(|r| is_at_or_under(k, r))).map(|(_, v)| v.path.clone()).collect()
     }
 
+    ///
+    /// A folder takes what is tagged inside it along: renaming the folder alone left those items under the
+    /// old path, where no lookup reached them.
     pub fn moved(&mut self, from: &Path, to: &Path) {
-        if let Some(mut v) = self.items.remove(&key(from)) {
-            v.path = to.to_path_buf();
-            self.items.insert(key(to), v);
+        let from_key = key(from);
+        let depth = from.components().count();
+        let keys: Vec<String> = self.items.keys().filter(|k| is_at_or_under(k, &from_key)).cloned().collect();
+        for k in keys {
+            let Some(mut v) = self.items.remove(&k) else { continue };
+            // (the place inside the folder is read off the item's own spelling, so it keeps its letter case)
+            let inside: PathBuf = v.path.components().skip(depth).collect();
+            v.path = if inside.as_os_str().is_empty() { to.to_path_buf() } else { to.join(inside) };
+            // an item already at the new place keeps its tags too
+            let e = self.items.entry(key(&v.path)).or_insert_with(|| Tagged { path: v.path.clone(), tags: Vec::new() });
+            e.path = v.path;
+            for t in v.tags {
+                if !e.tags.contains(&t) {
+                    e.tags.push(t);
+                }
+            }
         }
     }
 
@@ -137,9 +158,11 @@ impl TagStore {
         let text = match crate::read_config(path) {
             Ok(t) => t,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Self::default(),
-            Err(_) => {
+            Err(e) => {
+                log::warn!("tags load {}: {e}", path.display());
                 crate::backup_corrupt(path);
-                return Self::default();
+                // (still there: it could not be put aside either, so it must not be saved over)
+                return Self { unreadable: path.exists(), ..Self::default() };
             }
         };
         match serde_json::from_str(text.trim_start_matches('\u{feff}')) {
@@ -154,6 +177,9 @@ impl TagStore {
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        if self.unreadable {
+            return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "the tags file could not be read; not overwriting it"));
+        }
         static LOCK: parking_lot::Mutex<u64> = parking_lot::Mutex::new(0);
         let mut n = LOCK.lock();
         *n += 1;
@@ -290,5 +316,44 @@ mod tests {
         let json = serde_json::to_string(&s).unwrap();
         let back: TagStore = serde_json::from_str(&json).unwrap();
         assert_eq!(back.defs.len(), 7);
+    }
+
+    #[test]
+    fn renaming_a_folder_keeps_the_tags_of_what_is_inside_it() {
+        let p = |x: &str| PathBuf::from(x);
+        let mut s = TagStore::default();
+        s.toggle(&[p("/home/u/Work"), p("/home/u/Work/a.txt"), p("/home/u/Work/Sub/Deep.txt"), p("/home/u/Workshop/b.txt")], 5);
+        s.moved(Path::new("/home/u/Work"), Path::new("/home/u/Jobs"));
+        let mut now: Vec<String> = s.paths_with(5).iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        now.sort();
+        assert_eq!(now, ["/home/u/Jobs", "/home/u/Jobs/Sub/Deep.txt", "/home/u/Jobs/a.txt", "/home/u/Workshop/b.txt"]);
+        assert!(s.has(Path::new("/home/u/Jobs/a.txt"), 5) && !s.has(Path::new("/home/u/Work/a.txt"), 5));
+        // a plain file still moves on its own
+        s.moved(Path::new("/home/u/Workshop/b.txt"), Path::new("/tmp/b.txt"));
+        assert!(s.has(Path::new("/tmp/b.txt"), 5));
+    }
+
+    #[test]
+    fn a_tags_file_that_cannot_be_read_or_put_aside_is_not_overwritten() {
+        let dir = std::env::temp_dir().join(format!("rf-tags-unreadable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // a folder in the file's place: reading it fails, and so does renaming it aside once its parent is read-only
+        let file = dir.join("tags.json");
+        std::fs::create_dir_all(&file).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let loaded = TagStore::load(&file);
+        // (root can put it aside all the same: then there is nothing to protect)
+        let blocked = file.exists();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        if blocked {
+            assert!(loaded.items.is_empty());
+            assert_eq!(loaded.save(&file).unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+            assert!(file.is_dir(), "left as it was");
+        }
+        // a store loaded from nothing saves as usual
+        let fresh = TagStore::load(&dir.join("none.json"));
+        fresh.save(&dir.join("none.json")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

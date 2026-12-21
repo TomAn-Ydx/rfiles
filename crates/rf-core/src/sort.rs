@@ -98,10 +98,25 @@ impl SortSpec {
     }
 
     pub fn compare(&self, a: &Entry, b: &Entry) -> Ordering {
+        self.compare_with(a, b, || natural_cmp(a.shown(), b.shown()))
+    }
+
+    /// [`compare`](Self::compare) with the order of the two names handed in: `names` is asked
+    /// only where the name decides, and must give [`natural_cmp`]'s order (a sort gives it from
+    /// [`NameKeys`]).
+    fn compare_with(&self, a: &Entry, b: &Entry, names: impl FnOnce() -> Ordering) -> Ordering {
         if let Some(o) = self.folder_order(a, b) {
             return o;
         }
-        self.directed(self.key_order(a, b).then_with(|| natural_cmp(a.shown(), b.shown())))
+        self.directed(self.key_order(a, b).then_with(names))
+    }
+
+    /// Whether this sort breaks many ties by name, so that making each name's key once
+    /// ([`NameKeys`]) pays: a sort by name, and the keys most entries share a value of (type,
+    /// owner, group, permissions). A sort by a date or the size meets few ties, and its names are
+    /// compared directly.
+    fn names_decide(&self) -> bool {
+        matches!(self.key, SortKey::Name | SortKey::Type | SortKey::Owner | SortKey::Group | SortKey::Permissions)
     }
 
     /// [`compare`](Self::compare) by the key alone, without breaking ties by name (except for the
@@ -120,7 +135,92 @@ impl SortSpec {
 
     /// Sorts indices into `entries` (we sort indices, not entries, so re-sorting is cheap).
     pub fn sort_indices(&self, entries: &[Entry], idx: &mut [u32]) {
-        idx.sort_unstable_by(|&x, &y| self.compare(&entries[x as usize], &entries[y as usize]));
+        if !self.names_decide() {
+            idx.sort_unstable_by(|&x, &y| self.compare(&entries[x as usize], &entries[y as usize]));
+            return;
+        }
+        let keys = NameKeys::new(entries, idx);
+        idx.sort_unstable_by(|&x, &y| {
+            let (a, b) = (&entries[x as usize], &entries[y as usize]);
+            self.compare_with(a, b, || keys.compare(x, y, a, b))
+        });
+    }
+}
+
+/// Weight of the start of a digit run in a [`NameKeys`] key: the weight every digit has in
+/// [`rank`] (its ASCII code), so that a run against any other character compares as the digit
+/// does in [`natural_cmp`]. No other character's weight lies among the ten digits'.
+const DIGIT_RUN: u32 = b'0' as u32;
+
+/// Each name of a sort turned once into the weights [`natural_cmp`] would work out on every
+/// comparison. WHY: a sort compares ~n·log₂ n pairs, and `natural_cmp` reads both names again
+/// for each, folding case and parsing digit runs every time. Made once, the weights are compared
+/// as plain numbers: the same order in less time (upstream measured 129 ms → 62 ms for 100,000
+/// names on a 2-core Linux VM).
+///
+/// A key is one weight per character ([`rank`]), and a digit run is `[DIGIT_RUN, digits without
+/// leading zeros + 1, each of those digits + 1, all digits + 1]`, which orders two runs as
+/// `cmp_digits` does: by value, then the shorter run (fewer leading zeros) first.
+struct NameKeys {
+    /// Every key, end to end (one block, not one allocation per name).
+    weights: Vec<u32>,
+    /// By entry index: where its key starts in `weights` and how long it is; [`NO_KEY`] for the
+    /// entries not being sorted.
+    spans: Vec<(u32, u32)>,
+}
+
+const NO_KEY: (u32, u32) = (u32::MAX, 0);
+
+impl NameKeys {
+    fn new(entries: &[Entry], idx: &[u32]) -> Self {
+        let mut keys = NameKeys { weights: Vec::new(), spans: vec![NO_KEY; entries.len()] };
+        for &i in idx {
+            if let Some(e) = entries.get(i as usize) {
+                let start = keys.weights.len();
+                keys.push_key(e.shown());
+                keys.spans[i as usize] = (start as u32, (keys.weights.len() - start) as u32);
+            }
+        }
+        keys
+    }
+
+    fn push_key(&mut self, name: &str) {
+        let bytes = name.as_bytes();
+        let mut chars = name.char_indices().peekable();
+        while let Some((i, c)) = chars.next() {
+            if c.is_ascii_digit() {
+                let end = digit_end(bytes, i);
+                let run = &bytes[i..end];
+                let zeros = run.iter().take_while(|&&d| d == b'0').count();
+                self.weights.push(DIGIT_RUN);
+                self.weights.push((run.len() - zeros) as u32 + 1);
+                self.weights.extend(run[zeros..].iter().map(|&d| u32::from(d - b'0') + 1));
+                self.weights.push(run.len() as u32 + 1);
+                while chars.peek().is_some_and(|&(k, _)| k < end) {
+                    chars.next();
+                }
+            } else {
+                self.weights.push(rank(c));
+            }
+        }
+    }
+
+    fn key(&self, i: u32) -> Option<&[u32]> {
+        let &(start, len) = self.spans.get(i as usize)?;
+        self.weights.get(start as usize..start as usize + len as usize)
+    }
+
+    /// The order [`natural_cmp`] gives `a` and `b` (entries `x` and `y`).
+    fn compare(&self, x: u32, y: u32, a: &Entry, b: &Entry) -> Ordering {
+        let (Some(ka), Some(kb)) = (self.key(x), self.key(y)) else {
+            return natural_cmp(a.shown(), b.shown());
+        };
+        let by_weights = match ka.iter().zip(kb).position(|(p, q)| p != q) {
+            Some(i) => ka[i].cmp(&kb[i]),
+            None => ka.len().cmp(&kb.len()),
+        };
+        // (names alike in every weight: their exact bytes, as `natural_cmp` breaks the tie)
+        by_weights.then_with(|| a.shown().cmp(b.shown()))
     }
 }
 
@@ -639,5 +739,45 @@ mod tests {
         assert_eq!(idx, vec![1, 2, 0]);
         let s = s.toggled(SortKey::Size);
         assert_eq!(s.dir, SortDir::Asc);
+    }
+
+    #[test]
+    fn name_keys_order_exactly_as_natural_cmp() {
+        // names that meet every rule: case, digit runs with leading zeros, runs against letters and
+        // punctuation, Turkish letters, other scripts, and prefixes of one another
+        let parts = ["a", "A", "b", "z", "0", "00", "007", "7", "10", "2", "-", "_", ".", " ", "ç", "Ç", "ı", "I", "İ", "i", "ö", "é", "ß", "日", "Ω", "9", "x1y"];
+        let mut seed: u32 = 0x9E37_79B9;
+        let mut next = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as usize % n
+        };
+        let mut names: Vec<String> = Vec::new();
+        for _ in 0..3000 {
+            let len = 1 + next(5);
+            names.push((0..len).map(|_| parts[next(parts.len())]).collect());
+        }
+        names.extend(["", "a", "a1", "a01", "a001", "a1b", "a10", "a2", "1", "01"].map(String::from));
+        let es: Vec<Entry> = names.iter().map(|n| e(n, EntryKind::File, 0, 0)).collect();
+        let all: Vec<u32> = (0..es.len() as u32).collect();
+        // (the Turkish switch is global: other tests read it, so it's left as it is)
+        {
+            let keys = NameKeys::new(&es, &all);
+            for x in 0..es.len() as u32 {
+                for y in (0..es.len() as u32).step_by(7) {
+                    let (a, b) = (&es[x as usize], &es[y as usize]);
+                    assert_eq!(keys.compare(x, y, a, b), natural_cmp(a.shown(), b.shown()), "{:?} vs {:?}", a.shown(), b.shown());
+                }
+            }
+            // and a whole sort: the same order as one by natural_cmp
+            let spec = SortSpec::default();
+            let mut fast = all.clone();
+            spec.sort_indices(&es, &mut fast);
+            let mut slow = all.clone();
+            slow.sort_by(|&x, &y| spec.compare(&es[x as usize], &es[y as usize]));
+            let shown = |v: &[u32]| v.iter().map(|&i| es[i as usize].shown().to_string()).collect::<Vec<_>>();
+            assert_eq!(shown(&fast), shown(&slow));
+        }
     }
 }
