@@ -147,6 +147,12 @@ v0.17.0 merges are recorded below. Everything below describes the state of
 
 ## Apps, startup and stability
 
+- **Extraction no longer refuses network folders**: the free-space check before
+  unpacking read the mount's free bytes, and SMB shares mounted through kio-fuse
+  or gvfs report no capacity at all (zero blocks, zero free) — every extraction
+  there failed with "Not enough space" although the server had room. A mount
+  that reports no capacity now counts as unknown and the check is skipped; a
+  drive that really is full still reports its blocks and is still refused.
 - Apps launch through **KIO's `kioclient`** when the system has one; a stale
   X11 cookie is refreshed from the live session; an **error box** shows when
   an opened app fails to start or dies at once; fixed the crash on every

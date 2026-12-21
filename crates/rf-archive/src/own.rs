@@ -232,6 +232,17 @@ fn free_bytes(dir: &Path) -> Option<u64> {
     if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
         return None;
     }
+    free_from(&st)
+}
+
+/// What a `statvfs` says about free space. Network and FUSE mounts — SMB through kio-fuse or
+/// gvfs, and the like — often report no capacity at all: zero blocks and zero free. That is not
+/// a full drive, it is no answer: report unknown so the check is skipped, rather than refusing
+/// every extraction. A drive that really is full reports its blocks and says zero free.
+fn free_from(st: &libc::statvfs) -> Option<u64> {
+    if st.f_blocks == 0 || st.f_frsize == 0 {
+        return None;
+    }
     Some((st.f_bavail as u64).saturating_mul(st.f_frsize as u64))
 }
 
@@ -258,6 +269,25 @@ mod room_tests {
     #[test]
     fn the_temp_folder_has_a_known_free_space() {
         assert!(super::free_bytes(&std::env::temp_dir()).is_some());
+    }
+
+    #[test]
+    fn a_filesystem_that_reports_no_capacity_is_unknown() {
+        // SMB through kio-fuse or gvfs: zero blocks and zero free — no answer, not a full drive
+        let st: libc::statvfs = unsafe { std::mem::zeroed() };
+        assert!(super::free_from(&st).is_none());
+        // a drive that reports its blocks but no free space really is full
+        let mut full: libc::statvfs = unsafe { std::mem::zeroed() };
+        full.f_blocks = 100;
+        full.f_frsize = 4096;
+        full.f_bavail = 0;
+        assert_eq!(super::free_from(&full), Some(0));
+        // and one with room to spare
+        let mut ok: libc::statvfs = unsafe { std::mem::zeroed() };
+        ok.f_blocks = 100;
+        ok.f_frsize = 4096;
+        ok.f_bavail = 50;
+        assert_eq!(super::free_from(&ok), Some(50 * 4096));
     }
 }
 
