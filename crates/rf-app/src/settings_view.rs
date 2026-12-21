@@ -1507,6 +1507,13 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         Some(t!("Holding files over a folder (in the list, the sidebar, the tree or the address bar) for a moment opens it, so the drop can go deeper")),
         sw("spring-folders", p, s.spring_folders, |s, v| s.spring_folders = v),
     ));
+    v.push(card(
+        p,
+        L::TextCursorInput,
+        t!("Rename a new item right away"),
+        Some(t!("After creating a new file or folder, open its name for editing at once with the name selected. Off: the new item is only selected.")),
+        sw("rename-new-item", p, s.rename_new_item, |s, v| s.rename_new_item = v),
+    ));
     v.push(card(p, L::ArrowUp, t!("Double-click empty space to go up a folder"), None, sw("dbl-up", p, s.double_click_up, |s, v| s.double_click_up = v)));
     // (Total Commander's ".." row, off by default)
     v.push(card(

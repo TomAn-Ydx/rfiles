@@ -237,6 +237,15 @@ fn size_with(bytes: u64, en: bool, decimal: bool) -> String {
         v /= base;
         u += 1;
     }
+    // The decimals follow the value as printed, not the value before rounding: 99.96 KB is
+    // "100 KB", not "100.0 KB", and 9.996 KB is "10.0 KB", not "10.00 KB".
+    let v = if v >= 100.0 {
+        v
+    } else if v >= 10.0 {
+        (v * 10.0).round() / 10.0
+    } else {
+        (v * 100.0).round() / 100.0
+    };
     let s = if v >= 100.0 {
         format!("{v:.0}")
     } else if v >= 10.0 {
@@ -262,7 +271,8 @@ pub fn datetime_full(ms: i64) -> String {
 }
 
 fn datetime_with(ms: i64, chrono: &str, relative: bool, now: i64) -> String {
-    if ms <= 0 {
+    // only 0 is no time: a negative one is a real date before 1970
+    if ms == 0 {
         return String::new();
     }
     let chrono::LocalResult::Single(dt) = Local.timestamp_millis_opt(ms) else { return String::new() };
@@ -271,7 +281,11 @@ fn datetime_with(ms: i64, chrono: &str, relative: bool, now: i64) -> String {
         let recent = match secs {
             s if s < 0 => None,
             s if s < 45 => return tr("just now").to_string(),
-            s if s < 3600 => Some((((s + 30) / 60).max(1), tr("{n} min ago"))),
+            // (rounded to the nearest minute, and 60 of them is the hour it rounds to)
+            s if s < 3600 => match ((s + 30) / 60).max(1) {
+                60 => Some((1, tr("{n} h ago"))),
+                n => Some((n, tr("{n} min ago"))),
+            },
             s if s < 86_400 => Some((s / 3600, tr("{n} h ago"))),
             s if s < 7 * 86_400 => Some((s / 86_400, tr("{n} d ago"))),
             _ => None,
@@ -322,6 +336,12 @@ mod tests {
         assert_eq!(size_with(1536, true, false), "1.50 KB");
         assert_eq!(size_with(10 * 1024 * 1024 + 1, false, false), "10,0 MB");
         assert_eq!(size_with(500 * 1024 * 1024 * 1024, true, false), "500 GB");
+        // a value just under a tier rounds into it, and then reads as that tier does:
+        // 99.96 KB is "100 KB", not "100.0 KB", and 9.996 KB is "10.0 KB", not "10.00 KB"
+        assert_eq!(size_with(102_359, true, false), "100 KB");
+        assert_eq!(size_with(10_236, true, false), "10.0 KB");
+        assert_eq!(size_with(99_960, true, true), "100 KB");
+        assert_eq!(size_with(9_996, true, true), "10.0 KB");
     }
 
     #[test]
@@ -331,6 +351,13 @@ mod tests {
         assert_eq!(datetime_with(now - 10_000, &dotted, true, now), "just now");
         assert_eq!(datetime_with(now - 5 * 60_000, &dotted, true, now), "5 min ago");
         assert_eq!(datetime_with(now - 3 * 3_600_000, &dotted, true, now), "3 h ago");
+        // minutes are rounded to the nearest one, so the last half minute of the hour is an hour, not "60 min ago"
+        assert_eq!(datetime_with(now - 3_569_000, &dotted, true, now), "59 min ago");
+        assert_eq!(datetime_with(now - 3_570_000, &dotted, true, now), "1 h ago");
+        assert_eq!(datetime_with(now - 3_599_000, &dotted, true, now), "1 h ago");
+        // 0 is no time, but a time before 1970 is a real date
+        assert_eq!(datetime_with(0, &dotted, true, now), "");
+        assert!(datetime_with(-143_467_200_000, &parse_date_pattern("yyyy").unwrap(), true, now).starts_with("196"));
         assert_eq!(datetime_with(now - 2 * 86_400_000, &dotted, true, now), "2 d ago");
         assert!(datetime_with(now - 30 * 86_400_000, &dotted, true, now).contains('.'));
         // relative off: the pattern even for a minute ago

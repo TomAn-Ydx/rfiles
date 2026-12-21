@@ -385,6 +385,10 @@ pub struct Settings {
     /// expandable folders).
     pub expand_folders: bool,
     pub preview_width: f32,
+    /// The picture's height in the preview pane (drag the line under it). `None`: the usual 232 px; written only
+    /// once the user has moved it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_picture_height: Option<f32>,
     /// The terminal pane's height (drag its top edge).
     pub terminal_height: f32,
     pub restore_session: bool,
@@ -529,6 +533,9 @@ pub struct Settings {
     /// Files dragged over a folder and held there for a moment open that folder (a list row, a sidebar place, a folder of the
     /// address bar), as in Finder, so the drop can go deeper (`spring_load`).
     pub spring_folders: bool,
+    /// A new file or folder opens its rename box as soon as it is listed, its name selected, so the name can be typed
+    /// right away. Off: the new item is only selected.
+    pub rename_new_item: bool,
     pub double_click_up: bool,
     /// A ".." row first in the file list, the folder above, as in Total Commander: a double click
     /// or Enter on it goes up. It is no item (nothing selects, counts, drags or deletes it). Off.
@@ -603,6 +610,7 @@ impl Default for Settings {
             list_columns_first: false,
             expand_folders: true,
             preview_width: 300.,
+            preview_picture_height: None,
             terminal_height: 260.,
             restore_session: true,
             session_tabs: Vec::new(),
@@ -675,6 +683,7 @@ impl Default for Settings {
             tab_focus_cycle: false,
             tc_confirm_ops: false,
             spring_folders: false,
+            rename_new_item: true,
             double_click_up: true,
             parent_row: false,
             select_previous_on_up: true,
@@ -966,6 +975,16 @@ pub fn update(cx: &mut App, f: impl FnOnce(&mut Settings)) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_new_item_opens_its_rename_box_unless_turned_off() {
+        // a file from before the switch: on, as rfiles always did
+        assert!(super::Settings::parse_lenient("").unwrap().rename_new_item);
+        let off = super::Settings::parse_lenient("rename_new_item = false\n").unwrap();
+        assert!(!off.rename_new_item);
+        let text = toml::to_string(&off).unwrap();
+        assert!(!super::Settings::parse_lenient(&text).unwrap().rename_new_item, "kept off through a save");
+    }
+
     #[test]
     fn old_date_choices_become_patterns() {
         let load = |text: &str| {

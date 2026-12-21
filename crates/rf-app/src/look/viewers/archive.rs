@@ -357,7 +357,7 @@ impl Render for ArchiveView {
                                 } else {
                                     format::size(size)
                                 }))
-                                .child(div().w(px(130.)).flex_shrink_0().text_right().text_xs().text_color(p.text_tertiary).child(if ms > 0 {
+                                .child(div().w(px(130.)).flex_shrink_0().text_right().text_xs().text_color(p.text_tertiary).child(if ms != 0 {
                                     format::datetime(ms)
                                 } else {
                                     String::new()

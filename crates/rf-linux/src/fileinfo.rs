@@ -17,10 +17,7 @@ pub struct Info {
     pub opens_with: Option<String>,
 }
 fn ms(t: std::io::Result<std::time::SystemTime>) -> i64 {
-    t.ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+    crate::time_ms(t)
 }
 /// Windows-style attribute bits for the Properties window: read-only (no write permission
 /// for anyone), hidden (dot name), directory.
