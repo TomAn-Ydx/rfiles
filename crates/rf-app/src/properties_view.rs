@@ -1210,6 +1210,8 @@ fn text_field(p: &Palette, input: &Entity<InputState>) -> AnyElement {
         .bg(p.content_bg)
         .border_1()
         .border_color(p.border)
+        // the name field can sit in the title bar: selecting text in it must not drag the window
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(Input::new(input).appearance(false))
         .into_any_element()
 }
@@ -1288,26 +1290,37 @@ impl Render for PropsView {
         };
         window.set_window_title(&title);
 
-        // header: big icon / thumbnail + name
+        // header: icon / thumbnail + name (drawn in the title bar row, above the tabs)
         let icon: AnyElement = match (self.entry(), &self.drive) {
-            (_, Some(_)) => Icon::new(L::HardDrive).size(px(40.)).text_color(p.text_secondary).into_any_element(),
+            (_, Some(_)) => Icon::new(L::HardDrive).size(px(32.)).text_color(p.text_secondary).into_any_element(),
             (Some(e), None) => {
                 let dir = self.paths[0].parent().map(Path::to_path_buf).unwrap_or_default();
-                match self.images.update(cx, |c, cx| c.thumbnail(&dir, &e, 96, cx)) {
-                    Some(im) => img(im).size(px(48.)).object_fit(ObjectFit::Contain).into_any_element(),
+                match self.images.update(cx, |c, cx| c.thumbnail(&dir, &e, 72, cx)) {
+                    Some(im) => img(im).size(px(36.)).object_fit(ObjectFit::Contain).into_any_element(),
                     None => {
                         let cat = crate::icons::category(&e);
-                        Icon::new(crate::icons::icon_for(cat)).size(px(40.)).text_color(theme::kind_color(cat, p.dark)).into_any_element()
+                        Icon::new(crate::icons::icon_for(cat)).size(px(32.)).text_color(theme::kind_color(cat, p.dark)).into_any_element()
                     }
                 }
             }
-            (None, None) => Icon::new(if self.paths.len() > 1 { L::Files } else { L::File }).size(px(40.)).text_color(p.text_secondary).into_any_element(),
+            (None, None) => Icon::new(if self.paths.len() > 1 { L::Files } else { L::File }).size(px(32.)).text_color(p.text_secondary).into_any_element(),
         };
         let name: AnyElement = match (&self.name, &self.drive) {
-            (_, Some(d)) => div().flex_1().text_base().font_weight(FontWeight::SEMIBOLD).child(d.display_name()).into_any_element(),
+            (_, Some(d)) => div().flex_1().min_w_0().truncate().text_base().font_weight(FontWeight::SEMIBOLD).child(d.display_name()).into_any_element(),
             (Some(n), None) => text_field(&p, n),
-            (None, None) => div().flex_1().text_base().font_weight(FontWeight::SEMIBOLD).child(crate::i18n::items(self.paths.len())).into_any_element(),
+            (None, None) => div().flex_1().min_w_0().truncate().text_base().font_weight(FontWeight::SEMIBOLD).child(crate::i18n::items(self.paths.len())).into_any_element(),
         };
+        let header = h_flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap_3()
+            // aligns the icon with the tabs below (the title bar pads 12 px, the tabs row 20 px)
+            .pl(px(8.))
+            // a little gap before the window buttons
+            .pr(px(8.))
+            .child(div().size(px(36.)).flex_shrink_0().flex().items_center().justify_center().child(icon))
+            .child(name);
 
         // tabs (they wrap onto a second row when many, as Windows' do)
         let pages = self.pages();
@@ -1387,20 +1400,18 @@ impl Render for PropsView {
                 _ => {}
             }))
             .child(
-                // the window title (set above) names the window in the taskbar and the desktop's
-                // window list; the bar itself carries only the window buttons and the drag area
-                TitleBar::new().h(theme::TITLEBAR_H).bg(p.titlebar_bg).border_color(gpui_kit::transparent_black()),
+                // the window title (set above) names the window in the taskbar; the title bar row
+                // holds the item's icon and name field so no empty band sits above the content
+                TitleBar::new()
+                    .h(theme::TITLEBAR_H)
+                    .bg(p.titlebar_bg)
+                    .border_color(gpui_kit::transparent_black())
+                    .child(header),
             )
-            .child(
-                // the file's icon, name and tabs stay put while the page below them scrolls
-                v_flex()
-                    .flex_shrink_0()
-                    .px_5()
-                    .pt_2()
-                    .gap_2()
-                    .child(h_flex().gap_3().items_center().child(div().size(px(48.)).flex().items_center().justify_center().child(icon)).child(name))
-                    .when(show_tabs, |d| d.child(tabs)),
-            )
+            .when(show_tabs, |d| {
+                // the tabs stay put while the page below them scrolls
+                d.child(v_flex().flex_shrink_0().px_5().pt_2().child(tabs))
+            })
             .child(
                 // the page: scrolls both ways, a bar appearing only where there is somewhere to go
                 div()

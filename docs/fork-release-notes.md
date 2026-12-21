@@ -97,11 +97,12 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   content is taller than the pane — shown while scrolling and fading out like
   the file list's, following the "Show scrollbar" setting. It starts at the
   top for each newly focused item.
-- **Properties window**: the title bar is empty except for the window buttons
-  and drag area — the title text (`name — Properties`) and its icon are not
-  drawn there; the window title still names the window in the taskbar, and
-  the editable name field inside the window remains, so renaming from
-  Properties still works.
+- **Properties window**: the title bar no longer repeats the title text
+  (`name — Properties`); the window title still names the window in the
+  taskbar. The item's icon and the editable name field now sit directly in
+  the title bar row (the tabs start right below), so the empty band above the
+  content is gone and everything moved up. Renaming from Properties still
+  works.
 
 ## Apps, startup and stability
 
