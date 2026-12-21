@@ -43,6 +43,10 @@ struct Inline {
     view: Entity<SelectView>,
     /// Where the list sits, in the owner's window coordinates.
     bounds: Bounds<Pixels>,
+    /// The field it opened from, and where that field was then: the list closes once the field moves
+    /// (the page scrolled under it), or it would hang where the field used to be.
+    key: SharedString,
+    field: Bounds<Pixels>,
     /// Focus to give back on close.
     restore: Option<FocusHandle>,
 }
@@ -84,7 +88,22 @@ pub fn select_box_h(id: impl Into<SharedString>, p: &Palette, label: impl Into<S
         .hover(|s| s.border_color(p.text_tertiary))
         .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label.into()))
         .child(Icon::new(L::ChevronsUpDown).size(px(14.)).text_color(p.text_secondary))
-        .child(canvas(move |b, _, _| seen.set(b), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+        .child({
+            let key = key.clone();
+            canvas(
+                move |b, window, cx| {
+                    seen.set(b);
+                    if open_moved_for(&key, window.window_handle(), b, cx) {
+                        close_open(cx);
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+        })
         .on_click(move |_, window, cx| {
             let key = key.clone();
             let just_closed = cx
@@ -161,9 +180,22 @@ fn open(key: SharedString, field: Bounds<Pixels>, choices: Vec<Choice>, window: 
     let x = fx.clamp(EDGE, (vw - EDGE - w).max(EDGE));
     let y = if fbottom + 4. + h <= vh - EDGE { fbottom + 4. } else { (ftop - 4. - h).max(EDGE) };
     let restore = window.focused(cx);
-    let view = cx.new(|cx| SelectView::new(key, choices, search, main, window, cx));
-    cx.default_global::<Host>().inline = Some(Inline { owner: main, view, bounds: Bounds::new(point(px(x), px(y)), size(px(w), px(h))), restore });
+    let view = cx.new(|cx| SelectView::new(key.clone(), choices, search, main, window, cx));
+    cx.default_global::<Host>().inline =
+        Some(Inline { owner: main, view, bounds: Bounds::new(point(px(x), px(y)), size(px(w), px(h))), restore, key, field });
     window.refresh();
+}
+
+/// Whether a field moved or changed size by more than a pixel since its list opened (sub-pixel
+/// rounding between frames must not close a list that was just opened).
+fn field_moved(then: Bounds<Pixels>, now: Bounds<Pixels>) -> bool {
+    let d = |a: Pixels, b: Pixels| (f32::from(a) - f32::from(b)).abs() > 1.0;
+    d(then.origin.x, now.origin.x) || d(then.origin.y, now.origin.y) || d(then.size.width, now.size.width) || d(then.size.height, now.size.height)
+}
+
+/// Whether the open list belongs to the field `key` of window `owner`, and that field is no longer where it was.
+fn open_moved_for(key: &SharedString, owner: AnyWindowHandle, now: Bounds<Pixels>, cx: &App) -> bool {
+    cx.try_global::<Host>().and_then(|h| h.inline.as_ref()).is_some_and(|i| i.owner == owner && i.key == *key && field_moved(i.field, now))
 }
 
 /// Closes the open dropdown (if any), after the current update.
@@ -375,8 +407,20 @@ impl Render for SelectView {
 
 #[cfg(test)]
 mod tests {
-    use super::{filter, fold};
+    use super::{field_moved, filter, fold};
     use gpui_kit::SharedString;
+
+    #[test]
+    fn a_list_closes_when_its_field_scrolls_away_but_not_for_rounding() {
+        use gpui_kit::{Bounds, point, px, size};
+        let field = Bounds::new(point(px(600.), px(220.)), size(px(180.), px(32.)));
+        assert!(!field_moved(field, field));
+        assert!(!field_moved(field, Bounds::new(point(px(600.5), px(220.75)), size(px(180.5), px(32.25)))));
+        // the page scrolled
+        assert!(field_moved(field, Bounds::new(point(px(600.), px(160.)), size(px(180.), px(32.)))));
+        // the field grew
+        assert!(field_moved(field, Bounds::new(point(px(600.), px(220.)), size(px(220.), px(32.)))));
+    }
 
     #[test]
     fn search_ignores_case_and_turkish_letters() {
