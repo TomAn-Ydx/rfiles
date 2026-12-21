@@ -42,6 +42,10 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   horizontally.
 - **Internal terminal pane** toggled by a toolbar button that stays pressed
   while the pane is open; pressing it again closes the pane.
+- **Settings → Layout → Preview sidebar and terminal**: whether the preview
+  sidebar runs down to the bottom of the window (the default, terminal beside
+  it under the file list) or the terminal spans the full width to the right
+  edge, with the preview sidebar ending where the terminal begins.
 - The **Layout button** got an icon and a tooltip; the Layout flyout stays
   right-aligned when the window is resized; its **Size slider** is draggable
   in all layouts. Toolbar dropdowns and the Appearance flyout stay pressed

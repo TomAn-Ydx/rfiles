@@ -6972,5 +6972,20 @@
   "id": "7ebd14b1",
   "en": "Orange (retro CRT)",
   "new": true
+ },
+ {
+  "id": "8c10c9ba",
+  "en": "Preview sidebar and terminal",
+  "new": true
+ },
+ {
+  "id": "86527061",
+  "en": "Which one reaches the bottom-right corner when both are shown: the preview sidebar runs down to the bottom of the window, or the terminal spans the full width to the right edge and the sidebar ends where it begins.",
+  "new": true
+ },
+ {
+  "id": "188ae257",
+  "en": "Preview sidebar",
+  "new": true
  }
 ]

@@ -38,6 +38,20 @@ pub enum TerminalBg {
     Orange,
 }
 
+/// Which panel reaches the bottom-right corner when the preview sidebar and the terminal are both
+/// shown (Settings → Layout → "Preview sidebar and terminal").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum TerminalLayout {
+    /// The preview sidebar runs down to the bottom of the window; the terminal sits under the file
+    /// list, ending where the sidebar begins (the default).
+    #[default]
+    Preview,
+    /// The terminal spans the full width to the right edge; the preview sidebar ends where the
+    /// terminal begins vertically.
+    Terminal,
+}
+
 /// Which pane goes when dual pane is switched off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -589,6 +603,9 @@ pub struct Settings {
     pub preview_picture_height: Option<f32>,
     /// The terminal pane's height (drag its top edge).
     pub terminal_height: f32,
+    /// Which reaches the bottom-right corner when both are shown: the preview sidebar (the default)
+    /// or the terminal, which then spans the full width under it.
+    pub terminal_layout: TerminalLayout,
     pub restore_session: bool,
     /// Last session's tab locations ("" = Home).
     pub session_tabs: Vec<String>,
@@ -869,6 +886,7 @@ impl Default for Settings {
             preview_width: 300.,
             preview_picture_height: None,
             terminal_height: 260.,
+            terminal_layout: TerminalLayout::Preview,
             restore_session: true,
             session_tabs: Vec::new(),
             session_active: 0,
@@ -1396,6 +1414,22 @@ mod tests {
         }
         // a value this build doesn't know falls back to the default, not a lost settings file
         assert_eq!(super::Settings::parse_lenient("terminal_bg = \"purple\"\n").unwrap().terminal_bg, super::TerminalBg::System);
+    }
+
+    #[test]
+    fn the_terminal_layout_choice_survives_a_save() {
+        // the preview sidebar reaches the bottom until chosen otherwise
+        assert_eq!(super::Settings::parse_lenient("").unwrap().terminal_layout, super::TerminalLayout::Preview);
+        for (text, want) in [
+            ("preview", super::TerminalLayout::Preview),
+            ("terminal", super::TerminalLayout::Terminal),
+        ] {
+            let s = super::Settings::parse_lenient(&format!("terminal_layout = \"{text}\"\n")).unwrap();
+            assert_eq!(s.terminal_layout, want);
+            let back = super::Settings::parse_lenient(&toml::to_string(&s).unwrap()).unwrap();
+            assert_eq!(back.terminal_layout, want, "kept through a save");
+        }
+        assert_eq!(super::Settings::parse_lenient("terminal_layout = \"left\"\n").unwrap().terminal_layout, super::TerminalLayout::Preview);
     }
 
     #[test]

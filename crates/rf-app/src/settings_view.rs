@@ -17,7 +17,7 @@ use crate::fluent_menu::{self, Item, Menu, MenuIcon};
 use crate::select_box::{Choice, select_box};
 use crate::i18n::Lang;
 use crate::settings::{
-    self, AnimPref, BackdropPref, ClickPref, DefaultView, DeletePref, EllipsisPos, IdePref, ScrollSpeed, Settings, StartupPref, TerminalBg, ThemePref,
+    self, AnimPref, BackdropPref, ClickPref, DefaultView, DeletePref, EllipsisPos, IdePref, ScrollSpeed, Settings, StartupPref, TerminalBg, TerminalLayout, ThemePref,
 };
 use crate::t;
 use crate::look::config::LookSettings;
@@ -1947,6 +1947,19 @@ fn layout(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             t!("Columns start at the current folder"),
             Some(t!("The parent folders stay to the left of it; scroll left to see them.")),
             sw("col-from-folder", p, s.columns_from_folder, |s, v| s.columns_from_folder = v),
+        ),
+        card(
+            p,
+            L::SquareTerminal,
+            t!("Preview sidebar and terminal"),
+            Some(t!("Which one reaches the bottom-right corner when both are shown: the preview sidebar runs down to the bottom of the window, or the terminal spans the full width to the right edge and the sidebar ends where it begins.")),
+            dropdown(
+                "terminal-layout",
+                p,
+                s.terminal_layout,
+                vec![(TerminalLayout::Preview, t!("Preview sidebar").into()), (TerminalLayout::Terminal, t!("Terminal").into())],
+                |s, v| s.terminal_layout = v,
+            ),
         ),
         section(p, t!("Address bar buttons")),
         card(p, L::SquareChevronRight, t!("Command palette"), None, sw("bar-btn-cmd", p, s.address_bar_buttons.command_palette, |s, v| s.address_bar_buttons.command_palette = v)),

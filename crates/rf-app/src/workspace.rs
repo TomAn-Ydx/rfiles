@@ -2066,7 +2066,9 @@ impl Workspace {
             // the margins, and the pane's height less its header
             let cell = crate::terminal_pane::cell_size(window);
             let side = if !self.sidebar_open { 0. } else if self.sidebar_rail { RAIL_W } else { self.sidebar_w };
-            let preview = if self.preview_open { self.preview_w } else { 0. };
+            // with the Terminal layout the pane spans under the preview sidebar
+            let full = cx.global::<crate::settings::Settings>().terminal_layout == crate::settings::TerminalLayout::Terminal;
+            let preview = if self.preview_open && !full { self.preview_w } else { 0. };
             let width = f32::from(window.viewport_size().width) - side - preview - 48.;
             let cols = (width / f32::from(cell.width)).floor().max(20.) as usize;
             let rows = ((self.term_h - 40.) / f32::from(cell.height)).floor().max(2.) as usize;
@@ -5432,8 +5434,10 @@ impl Render for Workspace {
         // (not shown on Settings, which has no folder for it and would overlap the page)
         let on_settings = matches!(tab_state.view().read(cx).location(), Location::Settings);
         let terminal = tab_state.terminal.clone().filter(|_| tab_state.term_open && !on_settings);
-        let content: AnyElement = match terminal {
-            None => content,
+        let terminal_full = cx.global::<crate::settings::Settings>().terminal_layout == crate::settings::TerminalLayout::Terminal;
+        // the terminal pane itself (header, grid, resize edge); where it sits depends on the layout
+        let terminal_pane: Option<AnyElement> = match terminal {
+            None => None,
             Some(term) => {
                 if let Some(dir) = tab_state.view().read(cx).location().path().map(Path::to_path_buf) {
                     term.update(cx, |t, _| t.follow(&dir));
@@ -5463,40 +5467,52 @@ impl Render for Workspace {
                             .child(Icon::new(L::X).size(px(14.))),
                     );
                 let tc = crate::terminal_pane::colors(&p, cx.global::<crate::settings::Settings>().terminal_bg);
-                v_flex()
+                Some(
+                    v_flex()
+                        .id("terminal-pane")
+                        .relative()
+                        .h(px(self.term_h))
+                        .flex_shrink_0()
+                        .w_full()
+                        .border_t_1()
+                        .border_color(p.divider)
+                        .child(header)
+                        .child(div().flex_1().min_h_0().px_3().pb_2().when_some(tc.paint, |d, c| d.bg(c)).child(term))
+                        .child(
+                            div()
+                                .id("terminal-resize")
+                                .absolute()
+                                .top(px(-3.))
+                                .left_0()
+                                .w_full()
+                                .h(px(6.))
+                                .cursor_row_resize()
+                                .on_drag(ResizeTerminal, |_, _, _, cx| cx.new(|_| ResizeGhost)),
+                        )
+                        .into_any_element(),
+                )
+            }
+        };
+        // In the default layout the terminal stands under the file list, beside the preview sidebar;
+        // with the Terminal layout it is held aside for the whole content card, under the sidebar.
+        let mut tab_content = content;
+        let mut full_terminal: Option<AnyElement> = None;
+        if let Some(term) = terminal_pane {
+            if terminal_full {
+                full_terminal = Some(term);
+            } else {
+                tab_content = v_flex()
                     .size_full()
                     .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ResizeTerminal>, _, cx| {
                         let h = f32::from(e.bounds.bottom() - e.event.position.y);
                         // the file list keeps some room
                         this.set_terminal_height(h, f32::from(e.bounds.size.height) - 120., cx);
                     }))
-                    .child(div().flex_1().min_h_0().w_full().child(content))
-                    .child(
-                        v_flex()
-                            .id("terminal-pane")
-                            .relative()
-                            .h(px(self.term_h))
-                            .flex_shrink_0()
-                            .w_full()
-                            .border_t_1()
-                            .border_color(p.divider)
-                            .child(header)
-                            .child(div().flex_1().min_h_0().px_3().pb_2().when_some(tc.paint, |d, c| d.bg(c)).child(term))
-                            .child(
-                                div()
-                                    .id("terminal-resize")
-                                    .absolute()
-                                    .top(px(-3.))
-                                    .left_0()
-                                    .w_full()
-                                    .h(px(6.))
-                                    .cursor_row_resize()
-                                    .on_drag(ResizeTerminal, |_, _, _, cx| cx.new(|_| ResizeGhost)),
-                            ),
-                    )
-                    .into_any_element()
+                    .child(div().flex_1().min_h_0().w_full().child(tab_content))
+                    .child(term)
+                    .into_any_element();
             }
-        };
+        }
         let shelf = self.shelf_open.then(|| {
             div()
                 .w(px(260.))
@@ -5570,6 +5586,39 @@ impl Render for Workspace {
             )
         } else {
             None
+        };
+        // The content card's main row: the file list with the shelf and the preview sidebar.
+        let main_row = h_flex()
+            .flex_1()
+            .min_h_0()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .relative()
+                    // Drop a tab here: it moves into a new window.
+                    .drag_over::<TabDrag>(move |s, _, _, _| s.bg(p.selection))
+                    .on_drop(cx.listener(|this, d: &TabDrag, window, cx| this.detach_tab(d.ix, window, cx)))
+                    .child(tab_content),
+            )
+            .children(shelf)
+            .children(preview);
+        // With Settings → Layout → "Preview sidebar and terminal" set to Terminal, the terminal
+        // spans the whole width of the card and the preview sidebar ends where it begins.
+        let card_body: AnyElement = match full_terminal {
+            Some(term) => v_flex()
+                .flex_1()
+                .min_h_0()
+                .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ResizeTerminal>, _, cx| {
+                    let h = f32::from(e.bounds.bottom() - e.event.position.y);
+                    // the file list keeps some room
+                    this.set_terminal_height(h, f32::from(e.bounds.size.height) - 120., cx);
+                }))
+                .child(main_row)
+                .child(term)
+                .into_any_element(),
+            None => main_row.into_any_element(),
         };
 
         v_flex()
@@ -5806,24 +5855,7 @@ impl Render for Workspace {
                             .flex_col()
                             .when(show_commandbar && show_toolbar, |d| d.child(commandbar))
                             .children(filter_strip)
-                            .child(
-                                h_flex()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .h_full()
-                                            .relative()
-                                            // Drop a tab here: it moves into a new window.
-                                            .drag_over::<TabDrag>(move |s, _, _, _| s.bg(p.selection))
-                                            .on_drop(cx.listener(|this, d: &TabDrag, window, cx| this.detach_tab(d.ix, window, cx)))
-                                            .child(content),
-                                    )
-                                    .children(shelf)
-                                    .children(preview),
-                            )
+                            .child(card_body)
                             .when(show_statusbar, |d| d.child(status))
                     );
                 let right = v_flex().flex_1().min_w_0().min_h_0().child(titlebar).child(toolbar).child(content_area).child(div().h(px(8.)));
