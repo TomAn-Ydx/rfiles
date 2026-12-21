@@ -84,6 +84,10 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   followed to the file system the item really lives on; `Format…` appears only
   for drives that really are external.
 - One column header for the folder and the Trash.
+- The **Details (preview) pane** scrolls with a vertical scrollbar when its
+  content is taller than the pane — shown while scrolling and fading out like
+  the file list's, following the "Show scrollbar" setting. It starts at the
+  top for each newly focused item.
 
 ## Apps, startup and stability
 

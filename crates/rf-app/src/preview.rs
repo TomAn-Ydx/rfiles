@@ -5,6 +5,7 @@ use crate::t;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName as L;
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::*;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -76,6 +77,8 @@ pub fn size_cache() -> &'static rf_linux::foldersize::FolderSizeCache {
 
 pub struct Preview {
     target: Option<(PathBuf, Entry)>,
+    /// Where the pane is scrolled to.
+    scroll: ScrollHandle,
     text: Option<(PathBuf, SharedString)>,
     folder_size: Option<(PathBuf, Option<rf_linux::foldersize::FolderSize>)>,
     hash: Option<Entity<crate::hash_panel::HashPanel>>,
@@ -175,6 +178,7 @@ impl Preview {
         cx.observe(&images, |_, _, cx| cx.notify()).detach();
         Self {
             target: None,
+            scroll: ScrollHandle::new(),
             text: None,
             folder_size: None,
             hash: None,
@@ -401,6 +405,8 @@ impl Preview {
             return;
         }
         self.target = target;
+        // the next item's preview starts at its top
+        self.scroll = ScrollHandle::new();
         self.changed_at = std::time::Instant::now();
         // redraw once the hold is over: the icon then shows if the thumbnail still isn't there
         self._hold_task = Some(cx.spawn(async move |this, cx| {
@@ -637,7 +643,9 @@ impl Preview {
     /// The pane as it is for one item (what `render` shows under the bar of a pair).
     fn render_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = Palette::for_window(window);
-        let mut col = v_flex().id("preview").size_full().p_3().gap_3().overflow_y_scroll();
+        let scroll = self.scroll.clone();
+        let bars = cx.global::<crate::settings::Settings>().show_scrollbar;
+        let mut col = v_flex().id("preview").size_full().p_3().gap_3().overflow_y_scroll().track_scroll(&scroll);
         let Some((path, e)) = self.target.clone() else {
             return col
                 .items_center()
@@ -795,7 +803,16 @@ impl Preview {
                     .into_any_element(),
             )
         };
-        col.child(div().w_full().h(px(1.)).bg(p.divider)).child(props).children(hash_section).into_any_element()
+        // the pane scrolls; its bar is a sibling of the scrolled box, painted over the right edge
+        // (inside it, it would be shifted with the content and counted in the scroll height)
+        v_flex()
+            .size_full()
+            .relative()
+            .child(col.child(div().w_full().h(px(1.)).bg(p.divider)).child(props).children(hash_section))
+            // like the file list's: shown while scrolling, fading out after (Settings →
+            // Layout → "Show scrollbar")
+            .when(bars, |d| d.child(Scrollbar::vertical(&scroll).id("preview-scrollbar").mode(ScrollbarMode::Scrolling)))
+            .into_any_element()
     }
 }
 
