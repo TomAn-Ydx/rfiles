@@ -69,6 +69,11 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   shares and recent files carry the desktop's own pictures (the same pipeline
   the file list uses, with its caching); rfiles' glyphs stand in while an icon
   loads or when the setting is off.
+- **Appearance → Terminal background**: the integrated terminal's screen can
+  follow the app's theme (System) or be fixed to Dark, Light, Green (retro CRT)
+  or Orange (retro CRT). The retro screens draw every colour in shades of
+  their phosphor (green or amber) on a dark tinted screen, like a monochrome
+  CRT; the cursor, selection and dim text follow each screen's colours.
 - **Ellipsis position** (middle/end) for long names.
 - **Scrollbars**: the sidebar and the Overview page get scrollbars when their
   contents outgrow the window; Settings pages scroll horizontally below 500 px

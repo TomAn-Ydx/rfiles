@@ -5462,6 +5462,7 @@ impl Render for Workspace {
                             .on_click(cx.listener(|this, _, window, cx| this.toggle_terminal(window, cx)))
                             .child(Icon::new(L::X).size(px(14.))),
                     );
+                let tc = crate::terminal_pane::colors(&p, cx.global::<crate::settings::Settings>().terminal_bg);
                 v_flex()
                     .size_full()
                     .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ResizeTerminal>, _, cx| {
@@ -5480,7 +5481,7 @@ impl Render for Workspace {
                             .border_t_1()
                             .border_color(p.divider)
                             .child(header)
-                            .child(div().flex_1().min_h_0().px_3().pb_2().child(term))
+                            .child(div().flex_1().min_h_0().px_3().pb_2().when_some(tc.paint, |d, c| d.bg(c)).child(term))
                             .child(
                                 div()
                                     .id("terminal-resize")

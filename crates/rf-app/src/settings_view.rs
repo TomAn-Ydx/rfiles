@@ -17,7 +17,7 @@ use crate::fluent_menu::{self, Item, Menu, MenuIcon};
 use crate::select_box::{Choice, select_box};
 use crate::i18n::Lang;
 use crate::settings::{
-    self, AnimPref, BackdropPref, ClickPref, DefaultView, DeletePref, EllipsisPos, IdePref, ScrollSpeed, Settings, StartupPref, ThemePref,
+    self, AnimPref, BackdropPref, ClickPref, DefaultView, DeletePref, EllipsisPos, IdePref, ScrollSpeed, Settings, StartupPref, TerminalBg, ThemePref,
 };
 use crate::t;
 use crate::look::config::LookSettings;
@@ -1342,6 +1342,25 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 s.theme,
                 vec![(ThemePref::System, t!("Use system setting").into()), (ThemePref::Light, t!("Light").into()), (ThemePref::Dark, t!("Dark").into())],
                 |s, v| s.theme = v,
+            ),
+        ),
+        card(
+            p,
+            L::SquareTerminal,
+            t!("Terminal background"),
+            Some(t!("The screen of the built-in terminal: follow the app's theme, or a fixed dark, light, green or orange retro CRT.")),
+            dropdown(
+                "terminal-bg",
+                p,
+                s.terminal_bg,
+                vec![
+                    (TerminalBg::System, t!("Use system setting").into()),
+                    (TerminalBg::Dark, t!("Dark").into()),
+                    (TerminalBg::Light, t!("Light").into()),
+                    (TerminalBg::Green, t!("Green (retro CRT)").into()),
+                    (TerminalBg::Orange, t!("Orange (retro CRT)").into()),
+                ],
+                |s, v| s.terminal_bg = v,
             ),
         ),
         card(

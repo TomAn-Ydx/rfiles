@@ -22,6 +22,22 @@ pub enum ThemePref {
     Dark,
 }
 
+/// The integrated terminal's screen colours (Settings → Appearance → "Terminal background"):
+/// follow the app's theme, or a fixed dark, light, or retro CRT green / orange screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum TerminalBg {
+    /// Follows the app's theme (the content card's background and text), as the rest of the window does.
+    #[default]
+    System,
+    Dark,
+    Light,
+    /// Retro CRT green: green phosphor text on a dark green-black screen.
+    Green,
+    /// Retro CRT orange (amber): amber phosphor text on a dark amber-black screen.
+    Orange,
+}
+
 /// Which pane goes when dual pane is switched off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -671,6 +687,8 @@ pub struct Settings {
     pub ellipsis: EllipsisPos,
     pub animations: AnimPref,
     pub backdrop: BackdropPref,
+    /// The integrated terminal's screen: the app's theme, or a fixed dark, light, green or orange retro CRT.
+    pub terminal_bg: TerminalBg,
     /// Background tint color (0xRRGGBB), `None` = the backdrop as is.
     pub tint: Option<u32>,
     pub background_image: Option<PathBuf>,
@@ -897,6 +915,7 @@ impl Default for Settings {
             ellipsis: EllipsisPos::Middle,
             animations: AnimPref::System,
             backdrop: BackdropPref::Solid,
+            terminal_bg: TerminalBg::System,
             tint: None,
             background_image: None,
             background_opacity: 0.2,
@@ -1358,6 +1377,25 @@ mod tests {
         assert!(!off.rename_new_item);
         let text = toml::to_string(&off).unwrap();
         assert!(!super::Settings::parse_lenient(&text).unwrap().rename_new_item, "kept off through a save");
+    }
+
+    #[test]
+    fn the_terminal_background_choice_survives_a_save() {
+        // follows the app's theme until chosen
+        assert_eq!(super::Settings::parse_lenient("").unwrap().terminal_bg, super::TerminalBg::System);
+        for (text, want) in [
+            ("dark", super::TerminalBg::Dark),
+            ("light", super::TerminalBg::Light),
+            ("green", super::TerminalBg::Green),
+            ("orange", super::TerminalBg::Orange),
+        ] {
+            let s = super::Settings::parse_lenient(&format!("terminal_bg = \"{text}\"\n")).unwrap();
+            assert_eq!(s.terminal_bg, want);
+            let back = super::Settings::parse_lenient(&toml::to_string(&s).unwrap()).unwrap();
+            assert_eq!(back.terminal_bg, want, "kept through a save");
+        }
+        // a value this build doesn't know falls back to the default, not a lost settings file
+        assert_eq!(super::Settings::parse_lenient("terminal_bg = \"purple\"\n").unwrap().terminal_bg, super::TerminalBg::System);
     }
 
     #[test]

@@ -515,6 +515,102 @@ fn key_bytes(ks: &Keystroke, app_cursor: bool) -> Option<Cow<'static, [u8]>> {
     Some(out)
 }
 
+/// The terminal's screen colours, from the Appearance "Terminal background" setting and the app's palette.
+pub struct TermColors {
+    /// What to paint behind the cells: `None` when following the app theme (the content card's own
+    /// background shows through, as it always has).
+    pub paint: Option<Hsla>,
+    /// The colour behind the text (the content's when following the theme), for reversed cells.
+    pub bg: Hsla,
+    pub fg: Hsla,
+    /// Dim foreground (SGR 2 and the dim named colours).
+    pub fg_dim: Hsla,
+    /// The block cursor when the terminal isn't focused.
+    pub cursor_unfocused: Hsla,
+    /// The fill of selected text.
+    pub selection: Hsla,
+    /// Whether the 16 ANSI colours come from the light or the dark set.
+    pub dark: bool,
+    /// A retro screen's phosphor: every colour of the grid is drawn in its shades.
+    pub phosphor: Option<Hsla>,
+}
+
+/// The colours of the integrated terminal's screen.
+pub fn colors(p: &Palette, pref: crate::settings::TerminalBg) -> TermColors {
+    use crate::settings::TerminalBg as B;
+    let hex = |c: u32| Hsla::from(rgb(c));
+    // a retro single-phosphor screen: dark tinted black, the phosphor's text and its shades
+    let retro = |bg: u32, phosphor: u32| {
+        let bg = hex(bg);
+        let ph = hex(phosphor);
+        TermColors {
+            paint: Some(bg),
+            bg,
+            fg: ph,
+            fg_dim: Hsla { a: 0.68, ..ph },
+            cursor_unfocused: Hsla { a: 0.5, ..ph },
+            selection: Hsla { a: 0.28, ..ph },
+            dark: true,
+            phosphor: Some(ph),
+        }
+    };
+    match pref {
+        B::System => TermColors {
+            paint: None,
+            bg: p.content_bg,
+            fg: p.text,
+            fg_dim: p.text_secondary,
+            cursor_unfocused: p.text_tertiary,
+            selection: p.selection,
+            dark: p.dark,
+            phosphor: None,
+        },
+        B::Dark => {
+            let bg = hex(0x0C0C0C);
+            let fg = hex(0xE6E6E6);
+            TermColors {
+                paint: Some(bg),
+                bg,
+                fg,
+                fg_dim: Hsla { a: 0.72, ..fg },
+                cursor_unfocused: Hsla { a: 0.5, ..fg },
+                selection: Hsla { a: 0.16, ..fg },
+                dark: true,
+                phosphor: None,
+            }
+        }
+        B::Light => {
+            let bg = hex(0xFFFFFF);
+            let fg = hex(0x1F1F1F);
+            TermColors {
+                paint: Some(bg),
+                bg,
+                fg,
+                fg_dim: Hsla { a: 0.62, ..fg },
+                cursor_unfocused: Hsla { a: 0.45, ..fg },
+                selection: Hsla { a: 0.12, ..fg },
+                dark: false,
+                phosphor: None,
+            }
+        }
+        B::Green => retro(0x05170A, 0x33FF33),
+        B::Orange => retro(0x1A0F02, 0xFFB000),
+    }
+}
+
+/// A colour of the grid on a retro (single phosphor) screen: its brightness turned into a shade of
+/// the phosphor, between the screen's dark background and the phosphor's brightest.
+fn phosphor_shade(c: Hsla, bg: Hsla, phosphor: Hsla) -> Hsla {
+    let c = Rgba::from(c);
+    let luma = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    let t = luma.clamp(0., 1.).powf(0.6);
+    let (b, ph) = (Rgba::from(bg), Rgba::from(phosphor));
+    let mix = |x: f32, y: f32| x + (y - x) * t;
+    let mut out: Hsla = Rgba { r: mix(b.r, ph.r), g: mix(b.g, ph.g), b: mix(b.b, ph.b), a: 1. }.into();
+    out.a = c.a;
+    out
+}
+
 /// xterm's colours for indexes 0–255 (the first 16 as a palette that reads on light and dark
 /// backgrounds).
 fn default_rgb(ix: usize, dark: bool) -> Rgb {
@@ -575,20 +671,24 @@ fn hsla_of(c: Rgb) -> Hsla {
 }
 
 /// A colour of the grid as GPUI paints it: None for the default background (the pane's own).
-fn resolve(c: Color, colors: &alacritty_terminal::term::color::Colors, p: &Palette, bold: bool) -> Option<Hsla> {
-    let ix = |i: usize| Some(hsla_of(colors[i].unwrap_or_else(|| default_rgb(i, p.dark))));
+fn resolve(c: Color, colors: &alacritty_terminal::term::color::Colors, p: &Palette, tc: &TermColors, bold: bool) -> Option<Hsla> {
+    let shade = |c: Hsla| match tc.phosphor {
+        Some(ph) => phosphor_shade(c, tc.bg, ph),
+        None => c,
+    };
+    let ix = |i: usize| Some(shade(hsla_of(colors[i].unwrap_or_else(|| default_rgb(i, tc.dark)))));
     match c {
-        Color::Spec(rgb) => Some(hsla_of(rgb)),
+        Color::Spec(rgb) => Some(shade(hsla_of(rgb))),
         Color::Indexed(i) => {
             let i = i as usize;
             // bold text in the first 8 colours shows in their bright versions, as in xterm
             ix(if bold && i < 8 { i + 8 } else { i })
         }
         Color::Named(n) => match n {
-            NamedColor::Foreground | NamedColor::BrightForeground => Some(colors[NamedColor::Foreground].map(hsla_of).unwrap_or(p.text)),
-            NamedColor::DimForeground => Some(p.text_secondary),
-            NamedColor::Background => colors[NamedColor::Background].map(hsla_of),
-            NamedColor::Cursor => Some(p.accent),
+            NamedColor::Foreground | NamedColor::BrightForeground => Some(colors[NamedColor::Foreground].map(|c| shade(hsla_of(c))).unwrap_or(tc.fg)),
+            NamedColor::DimForeground => Some(tc.fg_dim),
+            NamedColor::Background => colors[NamedColor::Background].map(|c| shade(hsla_of(c))),
+            NamedColor::Cursor => Some(shade(p.accent)),
             n if (n as usize) < 16 => ix(if bold && (n as usize) < 8 { n as usize + 8 } else { n as usize }),
             // the dim versions of the 8 colours
             n => {
@@ -610,6 +710,7 @@ pub fn cell_size(window: &Window) -> Size<Pixels> {
 impl Render for TerminalPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::for_window(window);
+        let tc = colors(&p, cx.global::<crate::settings::Settings>().terminal_bg);
         let font = Font { family: mono_family(), ..Font::default() };
         let font_size = px(FONT_SIZE);
         let cell = cell_size(window);
@@ -636,30 +737,30 @@ impl Render for TerminalPane {
                 continue;
             }
             let bold = c.flags.contains(Flags::BOLD);
-            let mut fg = resolve(c.fg, colors, &p, bold).unwrap_or(p.text);
-            let mut bg = resolve(c.bg, colors, &p, false);
+            let mut fg = resolve(c.fg, colors, &p, &tc, bold).unwrap_or(tc.fg);
+            let mut bg = resolve(c.bg, colors, &p, &tc, false);
             if c.flags.contains(Flags::INVERSE) {
                 let old_fg = fg;
-                fg = bg.unwrap_or(p.content_bg);
+                fg = bg.unwrap_or(tc.bg);
                 bg = Some(old_fg);
             }
             if c.flags.contains(Flags::DIM) {
                 fg.a *= 0.7;
             }
             if selection.is_some_and(|s| s.contains(ind.point)) {
-                bg = Some(p.selection);
+                bg = Some(tc.selection);
             }
             // a block cursor: the cell in reverse (an outline-free bar or underline is drawn
             // the same way, so the cursor is always visible)
             let at_cursor = ind.point == cursor.point && cursor.shape != CursorShape::Hidden && offset == 0;
             if at_cursor && focused {
-                bg = Some(p.text);
-                fg = p.content_bg;
+                bg = Some(tc.fg);
+                fg = tc.bg;
             } else if at_cursor {
-                bg = Some(p.text_tertiary);
+                bg = Some(tc.cursor_unfocused);
             }
             if c.flags.contains(Flags::HIDDEN) {
-                fg = bg.unwrap_or(p.content_bg);
+                fg = bg.unwrap_or(tc.bg);
             }
             let mut text = String::new();
             text.push(if c.c == '\0' || c.c == '\t' { ' ' } else { c.c });
@@ -719,7 +820,7 @@ impl Render for TerminalPane {
             .font_family(mono_family())
             .text_size(font_size)
             .line_height(cell.height)
-            .text_color(p.text)
+            .text_color(tc.fg)
             .cursor_text()
             .on_scroll(cx.listener(|t, ev: &ScrollEvent, _, cx| t.on_scroll(ev, cx)))
             .on_mouse_down(
@@ -771,6 +872,13 @@ impl Render for TerminalPane {
 #[cfg(test)]
 mod tests {
     use super::{Keystroke, Modifiers, Rgb, default_rgb, key_bytes};
+    use gpui_kit::{Hsla, Rgba, rgb};
+
+    /// Same colour within a small float error (Hsla ↔ Rgba round trips).
+    fn near(a: Hsla, b: Hsla) -> bool {
+        let (a, b) = (Rgba::from(a), Rgba::from(b));
+        (a.r - b.r).abs() < 1e-4 && (a.g - b.g).abs() < 1e-4 && (a.b - b.b).abs() < 1e-4 && (a.a - b.a).abs() < 1e-4
+    }
 
     fn ks(key: &str, ch: Option<&str>, ctrl: bool, alt: bool, shift: bool) -> Keystroke {
         Keystroke {
@@ -809,5 +917,54 @@ mod tests {
         assert_eq!(default_rgb(16, true), Rgb { r: 0, g: 0, b: 0 });
         assert_eq!(default_rgb(231, true), Rgb { r: 255, g: 255, b: 255 });
         assert_eq!(default_rgb(232, true), Rgb { r: 8, g: 8, b: 8 });
+    }
+
+    #[test]
+    fn the_terminal_background_setting_picks_the_screen() {
+        use super::colors;
+        use crate::settings::TerminalBg;
+        use crate::theme::Palette;
+        // the default: the app theme shows through, its text and dark/light ANSI colours
+        let light = Palette::light();
+        let sys = colors(&light, TerminalBg::System);
+        assert!(sys.paint.is_none() && sys.phosphor.is_none() && !sys.dark);
+        assert_eq!(sys.fg, light.text);
+        let dark = Palette::dark();
+        assert!(colors(&dark, TerminalBg::System).dark);
+        // fixed screens ignore the app theme: Dark is dark even in a light window
+        let fixed_dark = colors(&light, TerminalBg::Dark);
+        assert!(fixed_dark.dark && fixed_dark.paint.is_some() && fixed_dark.phosphor.is_none());
+        let fixed_light = colors(&dark, TerminalBg::Light);
+        assert!(!fixed_light.dark && fixed_light.paint.is_some() && fixed_light.phosphor.is_none());
+        // the retro screens have a dark screen and a single phosphor, and never follow the app
+        for (pref, want_ph) in [(TerminalBg::Green, 0x33FF33u32), (TerminalBg::Orange, 0xFFB000u32)] {
+            let tc = colors(&light, pref);
+            assert!(tc.dark && tc.paint.is_some());
+            assert!(near(tc.phosphor.unwrap(), Hsla::from(rgb(want_ph))));
+            assert!(near(tc.fg, Hsla::from(rgb(want_ph))));
+        }
+    }
+
+    #[test]
+    fn a_retro_screen_shows_every_colour_in_its_phosphor() {
+        use super::phosphor_shade;
+        use crate::theme::Palette;
+        use crate::settings::TerminalBg;
+        let tc = super::colors(&Palette::dark(), TerminalBg::Green);
+        let ph = tc.phosphor.unwrap();
+        // black is the screen itself, white the phosphor's brightest
+        assert!(near(phosphor_shade(Hsla::from(rgb(0x000000)), tc.bg, ph), tc.bg));
+        assert!(near(phosphor_shade(Hsla::from(rgb(0xFFFFFF)), tc.bg, ph), ph));
+        // a coloured text is a phosphor shade between them; brightness keeps its order
+        let luma = |c: Hsla| {
+            let c = Rgba::from(c);
+            0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+        };
+        let red = phosphor_shade(Hsla::from(rgb(0xFF0000)), tc.bg, ph);
+        let blue = phosphor_shade(Hsla::from(rgb(0x0000FF)), tc.bg, ph);
+        assert!(luma(tc.bg) < luma(blue) && luma(blue) < luma(red) && luma(red) < luma(ph));
+        // alpha (dim colours) stays
+        let dim = Hsla { a: 0.7, ..Hsla::from(rgb(0xFFFFFF)) };
+        assert!((phosphor_shade(dim, tc.bg, ph).a - 0.7).abs() < 1e-6);
     }
 }
