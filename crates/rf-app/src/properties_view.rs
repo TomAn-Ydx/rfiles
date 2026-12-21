@@ -1322,28 +1322,36 @@ impl Render for PropsView {
             .child(div().size(px(36.)).flex_shrink_0().flex().items_center().justify_center().child(icon))
             .child(name);
 
-        // tabs (they wrap onto a second row when many, as Windows' do)
+        // tabs: flat Windows property-sheet tabs across the full width — the current one is
+        // tinted with the accent and carries a blue line along its top; thin dividers separate
+        // the rest (they wrap onto a second row when there are too many)
         let pages = self.pages();
         if !pages.iter().any(|(pg, _)| *pg == self.page) {
             self.page = Page::General;
         }
-        let mut tabs = h_flex().flex_wrap().p(px(2.)).gap(px(2.)).rounded(theme::RADIUS_SM).bg(p.content_bg).border_1().border_color(p.border);
+        let tab_bg = p.accent.opacity(if p.dark { 0.24 } else { 0.16 });
+        let last = pages.len().saturating_sub(1);
+        let mut tabs = h_flex().w_full().flex_wrap().border_b_1().border_color(p.divider);
         let show_tabs = pages.len() > 1;
-        for (pg, label) in pages {
+        for (i, (pg, label)) in pages.into_iter().enumerate() {
             let on = pg == self.page;
             tabs = tabs.child(
                 div()
                     .id(label)
-                    .flex_grow(1.)
-                    .h(px(28.))
+                    .relative()
+                    .flex_1()
+                    .min_w(px(96.))
+                    .h(px(34.))
                     .px_3()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(4.))
                     .text_sm()
-                    .when(on, |d| d.bg(p.card_bg).shadow_sm().font_weight(FontWeight::MEDIUM))
-                    .when(!on, |d| d.text_color(p.text_secondary).hover(|s| s.bg(p.hover)))
+                    .whitespace_nowrap()
+                    .text_color(p.text)
+                    .when(on, |d| d.bg(tab_bg).font_weight(FontWeight::MEDIUM).child(div().absolute().top_0().left_0().right_0().h(px(3.)).bg(p.accent)))
+                    .when(!on, |d| d.hover(|s| s.bg(p.hover)))
+                    .when(i < last, |d| d.border_r_1().border_color(p.divider))
                     .child(label)
                     .on_click(cx.listener(move |v, _, window, cx| {
                         v.page = pg;
@@ -1409,8 +1417,8 @@ impl Render for PropsView {
                     .child(header),
             )
             .when(show_tabs, |d| {
-                // the tabs stay put while the page below them scrolls
-                d.child(v_flex().flex_shrink_0().px_5().pt_2().child(tabs))
+                // the tabs stay put while the page below them scrolls; they span the window edge to edge
+                d.child(v_flex().flex_shrink_0().pt_2().child(tabs))
             })
             .child(
                 // the page: scrolls both ways, a bar appearing only where there is somewhere to go

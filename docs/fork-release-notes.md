@@ -103,6 +103,10 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   the title bar row (the tabs start right below), so the empty band above the
   content is gone and everything moved up. Renaming from Properties still
   works.
+- **Properties tabs** now look like a classic property sheet: flat,
+  equal-width tabs across the full window width — the selected one is tinted
+  with the accent and has a blue line along its top, the others are plain
+  with thin vertical dividers between them (works in light and dark themes).
 
 ## Apps, startup and stability
 
