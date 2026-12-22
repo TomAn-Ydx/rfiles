@@ -5196,6 +5196,25 @@ fn nearest_existing_folder(p: &Path) -> Option<PathBuf> {
     }
 }
 
+/// `%20` and friends back to the characters they stand for (file links escape them).
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 fn parse_location(text: &str) -> Option<Location> {
     let t = text.trim().trim_matches('"');
     if t.is_empty() {
@@ -5204,6 +5223,11 @@ fn parse_location(text: &str) -> Option<Location> {
     let lower = t.to_lowercase();
     if lower == "home" || lower == "ana sayfa" { // i18n-ok: the Turkish name typed in the address bar
         return Some(Location::Home);
+    }
+    // a copied file link ("file:///home/tim/a%20b.txt"): the path behind the scheme
+    if let Some(rest) = t.strip_prefix("file://") {
+        let rest = rest.find('/').map_or("", |i| &rest[i..]);
+        return Some(Location::Path(PathBuf::from(percent_decode(rest))));
     }
     // Environment variables like %USERPROFILE%
     let expanded = expand_env(t);
@@ -6042,6 +6066,25 @@ mod tests {
     use super::{breadcrumbs, look_pair, nearest_existing_folder, parse_location};
     use rf_core::Location;
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn pasted_file_links_become_paths() {
+        // "Copy link" in file managers and browsers: the scheme and the escapes go away
+        assert!(matches!(
+            parse_location("file:///home/tim/My%20Docs/notes.txt"),
+            Some(Location::Path(p)) if p == Path::new("/home/tim/My Docs/notes.txt")
+        ));
+        // a host part ("file://localhost/…") is dropped like the empty one
+        assert!(matches!(
+            parse_location("file://localhost/home/tim/x.txt"),
+            Some(Location::Path(p)) if p == Path::new("/home/tim/x.txt")
+        ));
+        // percent signs that are not escapes survive
+        assert!(matches!(
+            parse_location("file:///home/tim/100%.txt"),
+            Some(Location::Path(p)) if p == Path::new("/home/tim/100%.txt")
+        ));
+    }
 
     #[test]
     fn pasted_paths_correct_to_nearest_folder() {

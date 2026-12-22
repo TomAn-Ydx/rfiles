@@ -57,12 +57,13 @@ v0.17.0 merges are recorded below. Everything below describes the state of
 
 ### Toolbar, layout and Settings → Toolbars
 
-- **The address bar opens pasted files**: paste a file's path (or type one)
-  and press Enter — the file opens with its associated app (the desktop's
-  default, through KIO when present), and the address bar shows the contents
-  of the folder that contains the file. A path that does not exist no longer
-  errors: the address bar quietly falls back to the nearest folder above it
-  and shows that. An existing folder still opens as usual.
+- **The address bar opens pasted files**: paste a file's path or a copied
+  `file://` link (or type one) and press Enter — the file opens with its
+  associated app (the desktop's default, through KIO when present), and the
+  address bar shows the contents of the folder that contains the file. A path
+  that does not exist no longer errors: the address bar quietly falls back to
+  the nearest folder above it and shows that. An existing folder still opens
+  as usual.
 - **The Status Center button animates while jobs run**: its icon becomes a
   loader circle spinning one turn per 0.9 s (the progress bar underneath is
   gone — progress is one click away in the panel). The loader stands still
