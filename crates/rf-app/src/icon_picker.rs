@@ -157,6 +157,11 @@ impl Picker {
                 }
                 this.cats = rf_linux::xdg_icons::name_categories(&names);
                 this.names = names;
+                // the picker opens on the folder category — the pictures that matter here —
+                // while no category was picked; a theme without one keeps "All"
+                if this.cat == 0 {
+                    this.cat = this.cats.iter().position(|c| c == "folder").map_or(0, |i| i + 1);
+                }
                 this.refilter(&"", cx);
                 cx.notify();
             });
@@ -397,12 +402,6 @@ impl Render for Picker {
         self.decode_shown(cx);
         let grid: Vec<AnyElement> = self.filtered[..self.shown].iter().enumerate().map(|(idx, n)| self.cell(n, idx, &p, cx)).collect();
         let more = self.filtered.len() > self.shown;
-        let folder_name = self
-            .folder
-            .file_name()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| self.folder.to_string_lossy().into_owned());
-
         let mut cat_items = vec![crate::t!("All").to_string()];
         cat_items.extend(self.cats.iter().cloned());
 
@@ -542,10 +541,8 @@ impl Render for Picker {
             }))
             .child(
                 v_flex()
-                    .gap_1()
                     .pb_2()
-                    .child(div().text_base().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(crate::t!("Select Icon")))
-                    .child(div().text_xs().text_color(p.text_secondary).truncate().child(folder_name)),
+                    .child(div().text_base().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(crate::t!("Select Icon"))),
             )
             .child(header)
             .child(body)

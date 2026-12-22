@@ -194,8 +194,16 @@ impl ImageCache {
         }
         // folders are as numerous as launchers, so theirs go in the LRU too
         let unique = e.is_dir() || has_unique_icon(&e.ext);
+        // a folder's own picture is part of the key: when the icon picker writes the folder's
+        // .directory, the key changes and the cache fetches the new picture instead of serving
+        // the old one (the worker reads .directory itself, and its cache was cleared on write)
+        let dir_icon = if e.is_dir() {
+            rf_linux::xdg_icons::directory_entry(&dir.join(&*e.name)).unwrap_or_default()
+        } else {
+            String::new()
+        };
         let key = if e.is_dir() {
-            key_of(&[&"dir", &dir, &&*e.name, &ICON_PX])
+            key_of(&[&"dir", &dir, &&*e.name, &dir_icon, &ICON_PX])
         } else if unique {
             key_of(&[&"path", &dir, &&*e.name, &ICON_PX])
         } else {
@@ -254,7 +262,16 @@ impl ImageCache {
         let wants_thumb = crate::icons::has_thumbnail(e);
         // a folder's picture is its own now, so it is tracked and evicted like any other
         let per_file = wants_thumb || e.is_dir() || has_unique_icon(&e.ext);
-        let key = if per_file {
+        // the folder's own picture is part of the key (as in `icon`): a changed .directory must
+        // fetch the new picture, not the cached old one
+        let dir_icon = if e.is_dir() {
+            rf_linux::xdg_icons::directory_entry(&dir.join(&*e.name)).unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let key = if per_file && e.is_dir() {
+            key_of(&[&"thumb", &dir, &&*e.name, &dir_icon, &e.modified_ms, &size])
+        } else if per_file {
             key_of(&[&"thumb", &dir, &&*e.name, &e.modified_ms, &size])
         } else if e.is_dir() {
             key_of(&[&"dirL", &dir, &&*e.name, &size])

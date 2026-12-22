@@ -63,8 +63,9 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   categories and a search box over its pictures, Browse… for a picture of
   your own, and the grid fills as it decodes. OK writes the folder's
   `.directory` file, the freedesktop way: the desktop and other file
-  managers show the same picture. Folders only — Linux has no standard
-  per-file picture. The picker is modal: while it is open the main window
+  managers show the same picture. The new picture appears straight away
+  in the file list and the Properties window. Folders only — Linux has no
+  standard per-file picture. The picker is modal: while it is open the main window
   and the Properties window are dimmed and take no clicks, scrolls or
   keys; Cancel (or the close button) returns without changing anything.
 - **The taskbar icon follows the folder**: Plasma and friends show a grouped
