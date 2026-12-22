@@ -29,6 +29,15 @@ pub enum OpPhase {
     Failed(String),
 }
 
+/// The card's logo: what kind of work this card is, at a glance.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CardLogo {
+    FileCopy,
+    DirCopy,
+    FileMove,
+    DirMove,
+}
+
 pub struct OpState {
     id: u64,
     title: String,
@@ -36,6 +45,8 @@ pub struct OpState {
     done: u32,
     current: Option<String>,
     phase: OpPhase,
+    /// The logo a transfer card wears; `None` keeps the phase glyph.
+    logo: Option<CardLogo>,
     cancel: Arc<AtomicBool>,
     /// Our copy engine waits while set (the shell engine ignores it).
     paused: Arc<AtomicBool>,
@@ -267,6 +278,17 @@ pub fn start_with(
     work: impl FnOnce(Arc<Tracker>) -> anyhow::Result<bool> + Send + 'static,
     on_done: Option<OnDone>,
 ) {
+    start_with_logo(cx, title, work, on_done, None)
+}
+
+/// Like [`start_with`], but the card wears the logo of its kind of work.
+pub fn start_with_logo(
+    cx: &mut App,
+    title: String,
+    work: impl FnOnce(Arc<Tracker>) -> anyhow::Result<bool> + Send + 'static,
+    on_done: Option<OnDone>,
+    logo: Option<CardLogo>,
+) {
     let Some(entity) = cx.try_global::<OpsGlobal>().map(|g| g.0.clone()) else { return };
     let cancel = Arc::new(AtomicBool::new(false));
     let paused = Arc::new(AtomicBool::new(false));
@@ -295,6 +317,7 @@ pub fn start_with(
             work_total: 0,
             last_work: 0.0,
             ema: None,
+            logo,
             expanded: false,
         });
         cx.notify();
@@ -448,6 +471,7 @@ fn start_group(
         for (title, src) in cards {
             let paused = Arc::new(AtomicBool::new(false));
             src_pause.push((src.clone(), paused.clone()));
+            let is_dir = src.symlink_metadata().map(|m| m.is_dir()).unwrap_or(false);
             let id = ops.next;
             ops.next += 1;
             ids.push(id);
@@ -470,6 +494,7 @@ fn start_group(
                 work_total: 0,
                 last_work: 0.0,
                 ema: None,
+                logo: Some(logo_for(moving, is_dir)),
                 expanded: false,
             });
         }
@@ -685,6 +710,11 @@ fn transfer_inner(
         }
     }));
     let cards: Vec<(String, std::path::PathBuf)> = if sources.len() > 1 { sources.iter().map(|s| (short(s), s.clone())).collect() } else { Vec::new() };
+    // a single source's card wears the logo of its kind (before `work` takes the sources)
+    let one_logo = sources
+        .first()
+        .map(|s| std::fs::symlink_metadata(s).map(|m| m.is_dir()).unwrap_or(false))
+        .map(|dir| logo_for(kind == Transfer::Move, dir));
     let work = move |t: Arc<Tracker>| {
         t.set_verify(verify);
         t.limit.store(limit, Ordering::Relaxed);
@@ -716,7 +746,7 @@ fn transfer_inner(
         r
     };
     if cards.is_empty() {
-        start_with(cx, title, work, on_done);
+        start_with_logo(cx, title, work, on_done, one_logo);
     } else {
         // one card per file: each follows its own progress, and the ones that have not started
         // yet wait as "Copy Pending" / "Move Pending" at 0 %
@@ -1290,6 +1320,41 @@ pub fn render_button(ops: &Entity<Ops>, p: &Palette, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// Which logo a transfer card wears.
+fn logo_for(moving: bool, is_dir: bool) -> CardLogo {
+    match (moving, is_dir) {
+        (true, true) => CardLogo::DirMove,
+        (true, false) => CardLogo::FileMove,
+        (false, true) => CardLogo::DirCopy,
+        (false, false) => CardLogo::FileCopy,
+    }
+}
+
+const FILE_MOVE_PNG: &[u8] = include_bytes!("../assets/icons/file-move.png");
+const DIR_MOVE_PNG: &[u8] = include_bytes!("../assets/icons/folder-move.png");
+
+/// The move logos, decoded once per process (128 px on disk, drawn at 16).
+fn move_logo(name: &'static str, bytes: &'static [u8]) -> AnyElement {
+    static CACHE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<&'static str, Option<Arc<gpui_kit::RenderImage>>>>> =
+        std::sync::LazyLock::new(Default::default);
+    let decoded = {
+        let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        match cache.get(name) {
+            Some(hit) => hit.clone(),
+            None => {
+                let d = image::load_from_memory(bytes)
+                    .ok()
+                    .map(|d| d.to_rgba8())
+                    .map(|buf| Arc::new(gpui_kit::RenderImage::new(vec![image::Frame::new(buf)])));
+                cache.insert(name, d.clone());
+                d
+            }
+        }
+    };
+    decoded.map(|im| img(im).size(px(16.)).flex_shrink_0().into_any_element())
+        .unwrap_or_else(|| Icon::new(L::Folder).size(px(16.)).into_any_element())
+}
+
 /// The Status Center flyout under the title-bar button, with a click-away layer behind it.
 pub fn render_flyout(ops: &Entity<Ops>, p: &Palette, top: Pixels, cx: &App) -> Option<AnyElement> {
     let o = ops.read(cx);
@@ -1469,6 +1534,14 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette) -> AnyElement {
         OpPhase::Done => gpui_kit::rgb(0x30D158).into(),
         _ => color,
     };
+    // the card's logo: the kind of work at a glance; other operations keep their phase glyph
+    let logo_el: AnyElement = match op.logo {
+        Some(CardLogo::FileCopy) => Icon::new(L::Files).size(px(16.)).text_color(icon_color).into_any_element(),
+        Some(CardLogo::DirCopy) => Icon::new(L::Folders).size(px(16.)).text_color(icon_color).into_any_element(),
+        Some(CardLogo::FileMove) => move_logo("file", FILE_MOVE_PNG),
+        Some(CardLogo::DirMove) => move_logo("dir", DIR_MOVE_PNG),
+        None => Icon::new(icon).size(px(16.)).text_color(icon_color).into_any_element(),
+    };
     let row = h_flex()
         .id(("op", op.id as usize))
         .group("op")
@@ -1478,7 +1551,7 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette) -> AnyElement {
         .items_start()
         .rounded(theme::RADIUS_SM)
         .hover(|s| s.bg(p.hover))
-        .child(div().pt(px(2.)).child(Icon::new(icon).size(px(16.)).text_color(icon_color)))
+        .child(div().pt(px(2.)).child(logo_el))
         .child(
             v_flex()
                 .flex_1()
@@ -1844,6 +1917,7 @@ mod tests {
             work_total: 0,
             last_work: 0.0,
             ema: None,
+            logo: None,
             expanded: false,
         }
     }
