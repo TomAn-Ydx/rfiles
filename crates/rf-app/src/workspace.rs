@@ -640,7 +640,22 @@ impl Workspace {
                     return;
                 }
                 if let Some(loc) = parse_location(&text) {
-                    this.navigate(loc, window, cx);
+                    // a pasted file path: open the file with its associated app and
+                    // show the folder that contains it, instead of navigating to the file
+                    let file = match &loc {
+                        Location::Path(p) if p.is_file() => Some(p.clone()),
+                        _ => None,
+                    };
+                    match file {
+                        Some(f) => {
+                            let path = f.clone();
+                            cx.background_spawn(async move { rf_linux::shell::open(&path) }).detach();
+                            if let Some(dir) = f.parent() {
+                                this.navigate(Location::Path(dir.to_path_buf()), window, cx);
+                            }
+                        }
+                        None => this.navigate(loc, window, cx),
+                    }
                 }
                 this.focus_active(window, cx);
                 cx.notify();
