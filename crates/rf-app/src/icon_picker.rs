@@ -10,7 +10,6 @@ use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::{Icon, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
 const CELL_W: f32 = 104.;
@@ -48,7 +47,7 @@ pub fn intercept(cx: &mut App) {
 /// out — OK, Cancel, the title bar's close — and by the view's Drop as a backstop.
 pub static PICKER_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-pub fn open(folder: PathBuf, current: Option<String>, cx: &mut App) {
+pub fn open(current: Option<String>, on_pick: Box<dyn Fn(String, &mut App) + 'static>, cx: &mut App) {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::centered(size(px(880.), px(640.)), cx)),
         window_min_size: Some(size(px(560.), px(420.))),
@@ -65,7 +64,7 @@ pub fn open(folder: PathBuf, current: Option<String>, cx: &mut App) {
     PICKER_OPEN.store(true, std::sync::atomic::Ordering::Relaxed);
     // the main windows repaint their blocker now, not at some later frame
     crate::folder_view::refresh_windows(cx);
-    let res = gpui_kit::open_window(options, cx, move |window, cx| cx.new(|cx| Picker::new(folder, current, window, cx)));
+    let res = gpui_kit::open_window(options, cx, move |window, cx| cx.new(|cx| Picker::new(current, on_pick, window, cx)));
     if res.is_err() {
         // no window came up: don't leave the main windows blocked
         PICKER_OPEN.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -74,7 +73,9 @@ pub fn open(folder: PathBuf, current: Option<String>, cx: &mut App) {
 }
 
 pub struct Picker {
-    folder: PathBuf,
+    /// Hands the chosen picture to the window that opened the picker (Properties), which
+    /// previews it there; nothing is written until that window's OK or Apply.
+    on_pick: Box<dyn Fn(String, &mut App) + 'static>,
     themes: Vec<String>,
     theme: String,
     cats: Vec<String>,
@@ -98,7 +99,7 @@ pub struct Picker {
 }
 
 impl Picker {
-    fn new(folder: PathBuf, current: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(current: Option<String>, on_pick: Box<dyn Fn(String, &mut App) + 'static>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let themes = rf_linux::xdg_icons::installed_themes();
         let cur = rf_linux::xdg_icons::current_theme_name();
         let theme = if themes.contains(&cur) { cur } else { themes.first().cloned().unwrap_or_default() };
@@ -118,7 +119,7 @@ impl Picker {
             true
         });
         let mut this = Self {
-            folder,
+            on_pick,
             themes,
             theme,
             cats: Vec::new(),
@@ -376,12 +377,11 @@ impl Picker {
 
     fn apply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(icon) = self.selected.clone() else { return };
-        if let Err(e) = rf_linux::xdg_icons::write_directory_icon(&self.folder, &icon) {
-            log::warn!("write .directory: {e}");
-            return;
-        }
-        // every window (folder list, properties, tab strip) repaints with the new picture,
-        // and the main windows stop blocking (the picker has returned)
+        // the picture is handed to the window that opened the picker, which previews it
+        // there: the file list only changes when that window's OK or Apply is pressed,
+        // and its Cancel leaves everything exactly as it was
+        (self.on_pick)(icon, cx);
+        // the main windows stop blocking (the picker has returned) and repaint
         PICKER_OPEN.store(false, std::sync::atomic::Ordering::Relaxed);
         crate::folder_view::refresh_windows(cx);
         window.remove_window();

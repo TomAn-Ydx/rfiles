@@ -26,6 +26,13 @@ use crate::image_cache::ImageCache;
 use crate::t;
 use crate::theme::{self, Palette};
 
+/// A picture the icon picker chose for the folder, drawn once when it was chosen: the header
+/// previews it until the window's OK or Apply writes it into the folder's `.directory`.
+struct PendingIcon {
+    name: String,
+    image: Arc<RenderImage>,
+}
+
 /// Opens a Properties window for `paths` (one window per call), on the display of the window
 /// in front.
 pub fn open(paths: Vec<PathBuf>, images: Entity<ImageCache>, cx: &mut App) {
@@ -237,6 +244,9 @@ struct Loaded {
 pub struct PropsView {
     paths: Vec<PathBuf>,
     images: Entity<ImageCache>,
+    /// The picture the icon picker chose, previewed here; written when this window's OK or
+    /// Apply is pressed, dropped by Cancel without a trace.
+    pending_icon: Option<PendingIcon>,
     page: Page,
     info: Option<Result<Info, String>>,
     folder: Option<Option<rf_linux::foldersize::FolderSize>>,
@@ -313,6 +323,7 @@ impl PropsView {
         let mut v = Self {
             paths,
             images,
+            pending_icon: None,
             page: Page::General,
             info: None,
             folder: None,
@@ -496,7 +507,15 @@ impl PropsView {
     }
 
     fn dirty(&self, cx: &App) -> bool {
-        self.renamed_to(cx).is_some() || self.perm.changed() || self.share.change(cx).is_some()
+        self.icon_staged() || self.renamed_to(cx).is_some() || self.perm.changed() || self.share.change(cx).is_some()
+    }
+
+    /// A picture the picker chose and that is not on disk yet: once written, the folder's
+    /// `.directory` entry matches the choice and it is no longer pending.
+    fn icon_staged(&self) -> bool {
+        self.pending_icon
+            .as_ref()
+            .is_some_and(|p| rf_linux::xdg_icons::directory_entry(&self.paths[0]).as_deref() != Some(p.name.as_str()))
     }
 
     /// Reads whether the folder is shared (the Sharing page opened).
@@ -634,6 +653,18 @@ impl PropsView {
                         let groups = v.groups.clone();
                         v.perm.commit(&groups);
                         v.recurse = false;
+                        // the picture the icon picker chose goes down now — this is the
+                        // moment Apply or OK was pressed, and the file list and every
+                        // window pick the new picture up from here; Cancel never gets here
+                        if let Some(p) = &v.pending_icon {
+                            match rf_linux::xdg_icons::write_directory_icon(&v.paths[0], &p.name) {
+                                Ok(()) => crate::folder_view::refresh_windows(cx),
+                                Err(e) => {
+                                    log::warn!("write .directory: {e}");
+                                    v.error = Some(e.to_string().into());
+                                }
+                            }
+                        }
                         if close {
                             window.remove_window();
                         }
@@ -1309,19 +1340,25 @@ impl Render for PropsView {
         window.set_window_title(&title);
 
         // header: icon / thumbnail + name (drawn in the title bar row, above the tabs)
-        let icon: AnyElement = match (self.entry(), &self.drive) {
-            (_, Some(_)) => Icon::new(L::HardDrive).size(px(44.)).text_color(p.text_secondary).into_any_element(),
-            (Some(e), None) => {
-                let dir = self.paths[0].parent().map(Path::to_path_buf).unwrap_or_default();
-                match self.images.update(cx, |c, cx| c.thumbnail(&dir, &e, 88, cx)) {
-                    Some(im) => img(im).size(px(44.)).object_fit(ObjectFit::Contain).into_any_element(),
-                    None => {
-                        let cat = crate::icons::category(&e);
-                        Icon::new(crate::icons::icon_for(cat)).size(px(44.)).text_color(theme::kind_color(cat, p.dark)).into_any_element()
+        // the picture the icon picker chose previews here straight away; the file list only
+        // changes when this window's OK or Apply writes it
+        let icon: AnyElement = if let Some(p) = self.pending_icon.as_ref() {
+            img(p.image.clone()).size(px(44.)).object_fit(ObjectFit::Contain).into_any_element()
+        } else {
+            match (self.entry(), &self.drive) {
+                (_, Some(_)) => Icon::new(L::HardDrive).size(px(44.)).text_color(p.text_secondary).into_any_element(),
+                (Some(e), None) => {
+                    let dir = self.paths[0].parent().map(Path::to_path_buf).unwrap_or_default();
+                    match self.images.update(cx, |c, cx| c.thumbnail(&dir, &e, 88, cx)) {
+                        Some(im) => img(im).size(px(44.)).object_fit(ObjectFit::Contain).into_any_element(),
+                        None => {
+                            let cat = crate::icons::category(&e);
+                            Icon::new(crate::icons::icon_for(cat)).size(px(44.)).text_color(theme::kind_color(cat, p.dark)).into_any_element()
+                        }
                     }
                 }
+                (None, None) => Icon::new(if self.paths.len() > 1 { L::Files } else { L::File }).size(px(44.)).text_color(p.text_secondary).into_any_element(),
             }
-            (None, None) => Icon::new(if self.paths.len() > 1 { L::Files } else { L::File }).size(px(44.)).text_color(p.text_secondary).into_any_element(),
         };
         // a folder's picture can be changed: its icon wears the hand cursor and opens the picker
         let pickable = self.drive.is_none() && self.paths.len() == 1 && self.paths[0].is_dir();
@@ -1351,9 +1388,28 @@ impl Render for PropsView {
                     .when(pickable, |d| d.cursor_pointer().hover(|s| s.opacity(0.85)))
                     .when(pickable, |d| {
                         let path = self.paths[0].clone();
-                        let cur = rf_linux::xdg_icons::directory_entry(&path);
+                        // what is already staged wins over what is on disk: reopening the
+                        // picker shows the current choice, not the old picture
+                        let cur = self.pending_icon.as_ref().map(|p| p.name.clone()).or_else(|| rf_linux::xdg_icons::directory_entry(&path));
+                        let me = cx.entity();
                         d.on_click(cx.listener(move |_, _, _, cx| {
-                            crate::icon_picker::open(path.clone(), cur.clone(), cx);
+                            let me = me.clone();
+                            crate::icon_picker::open(
+                                cur.clone(),
+                                Box::new(move |icon, cx| {
+                                    // drawn once, here: the header previews it straight away,
+                                    // while the file list only changes when this window's OK
+                                    // or Apply is pressed
+                                    let im = rf_linux::xdg_icons::find_icon(&icon, 88)
+                                        .and_then(|p| rf_linux::xdg_icons::render_file(&p, 88))
+                                        .and_then(|b| crate::image_cache::to_render_image(&b));
+                                    let _ = me.update(cx, |pv, cx| {
+                                        pv.pending_icon = im.map(|im| PendingIcon { name: icon, image: im });
+                                        cx.notify();
+                                    });
+                                }),
+                                cx,
+                            );
                         }))
                     })
                     .child(icon),

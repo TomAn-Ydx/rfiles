@@ -61,11 +61,14 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   folder's icon in its Properties (the hand cursor says so) and a
   Dolphin-style picker opens — every installed icon theme in a dropdown,
   categories and a search box over its pictures, Browse… for a picture of
-  your own, and the grid fills as it decodes. OK writes the folder's
-  `.directory` file, the freedesktop way: the desktop and other file
-  managers show the same picture. The new picture appears straight away
-  in the file list and the Properties window. Folders only — Linux has no
-  standard per-file picture. The picker is modal: while it is open the main window
+  your own, and the grid fills as it decodes. The picker's OK only stages
+  the choice: the Properties window previews it in its header, and nothing
+  is written until you press that window's OK or Apply — which writes the
+  folder's `.directory` file, the freedesktop way, so the desktop and other
+  file managers show the same picture and the file list picks the new
+  picture up at once. Pressing Cancel instead closes the window and leaves
+  everything exactly as it was. Folders only — Linux has no standard
+  per-file picture. The picker is modal: while it is open the main window
   and the Properties window are dimmed and take no clicks, scrolls or
   keys; Cancel (or the close button) returns without changing anything.
 - **The taskbar icon follows the folder**: Plasma and friends show a grouped
