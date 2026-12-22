@@ -276,13 +276,14 @@ impl Picker {
             .into_any_element()
     }
 
-    /// The open dropdown's list, floating over the grid.
+    /// The open dropdown's list, hanging under its button (the button's wrapper is `relative`)
+    /// and painted over everything through `deferred`.
     fn dropdown_list(&self, which: u8, items: Vec<String>, selected: usize, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let mut list = v_flex()
             .id("picker-ddlist")
             .absolute()
-            .top(px(96.))
-            .left(px(if which == 1 { 16. } else { 290. }))
+            .top(px(42.))
+            .left_0()
             .w(px(260.))
             .max_h(px(340.))
             .overflow_y_scroll()
@@ -385,17 +386,27 @@ impl Render for Picker {
         let mut cat_items = vec![crate::t!("All").to_string()];
         cat_items.extend(self.cats.iter().cloned());
 
+        // each dropdown: the button in a `relative` wrapper, its list hanging under the button
+        // and painted over everything through `deferred` — so it sits right below the button,
+        // whatever width the button has
+        let mut dd1 = div().relative().child(self.dropdown_btn(1, self.theme.clone(), &p, cx));
+        if self.menu == 1 {
+            let sel = self.themes.iter().position(|t| *t == self.theme).unwrap_or(0);
+            dd1 = dd1.child(deferred(self.dropdown_list(1, self.themes.clone(), sel, &p, cx)).with_priority(2));
+        }
+        let cat_label =
+            if self.cat == 0 { crate::t!("All").to_string() } else { self.cats.get(self.cat - 1).cloned().unwrap_or_default() };
+        let mut dd2 = div().relative().child(self.dropdown_btn(2, cat_label, &p, cx));
+        if self.menu == 2 {
+            dd2 = dd2.child(deferred(self.dropdown_list(2, cat_items, self.cat, &p, cx)).with_priority(2));
+        }
+
         let header = h_flex()
             .gap_3()
             .items_center()
             .pb_3()
-            .child(self.dropdown_btn(1, self.theme.clone(), &p, cx))
-            .child(self.dropdown_btn(
-                2,
-                if self.cat == 0 { crate::t!("All").to_string() } else { self.cats.get(self.cat - 1).cloned().unwrap_or_default() },
-                &p,
-                cx,
-            ))
+            .child(dd1)
+            .child(dd2)
             .child(div().flex_1().min_w_0().child(self.query.clone()));
 
         let mut inner = v_flex().child(div().flex().flex_wrap().content_start().gap_2().children(grid));
@@ -507,29 +518,23 @@ impl Render for Picker {
             .child(header)
             .child(body)
             .child(footer);
-        // a dropdown's list floats over the grid: a click-away layer under it, above everything
+        // a dropdown's list is painted over everything through `deferred`; this layer only
+        // catches the click-away that closes it
         if self.menu != 0 {
             let size = window.bounds().size;
-            root = root
-                .child(
-                    div()
-                        .id("picker-away")
-                        .absolute()
-                        .top(px(0.))
-                        .left(px(0.))
-                        .w(size.width)
-                        .h(size.height)
-                        .on_click(cx.listener(|this: &mut Picker, _, _, cx| {
-                            this.menu = 0;
-                            cx.notify();
-                        })),
-                )
-                .child(if self.menu == 1 {
-                    let sel = self.themes.iter().position(|t| *t == self.theme).unwrap_or(0);
-                    self.dropdown_list(1, self.themes.clone(), sel, &p, cx)
-                } else {
-                    self.dropdown_list(2, cat_items, self.cat, &p, cx)
-                });
+            root = root.child(
+                div()
+                    .id("picker-away")
+                    .absolute()
+                    .top(px(0.))
+                    .left(px(0.))
+                    .w(size.width)
+                    .h(size.height)
+                    .on_click(cx.listener(|this: &mut Picker, _, _, cx| {
+                        this.menu = 0;
+                        cx.notify();
+                    })),
+            );
         }
         root
     }

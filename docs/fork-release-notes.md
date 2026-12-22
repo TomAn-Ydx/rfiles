@@ -65,8 +65,8 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   `.directory` file, the freedesktop way: the desktop and other file
   managers show the same picture. Folders only — Linux has no standard
   per-file picture. The picker is modal: while it is open the main window
-  is dimmed and takes no clicks, scrolls or keys; Cancel (or the close
-  button) returns without changing anything.
+  and the Properties window are dimmed and take no clicks, scrolls or
+  keys; Cancel (or the close button) returns without changing anything.
 - **The taskbar icon follows the folder**: Plasma and friends show a grouped
   window's launcher icon instead of the window's own, hiding the per-folder
   picture rfiles paints as it navigates; the main window now carries an app
