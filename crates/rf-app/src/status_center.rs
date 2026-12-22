@@ -1302,6 +1302,48 @@ pub fn render_flyout(ops: &Entity<Ops>, p: &Palette, top: Pixels, cx: &App) -> O
     for op in o.ops.iter().rev() {
         list = list.child(render_op(ops, op, p));
     }
+    // the heading's second line: how much runs, how fast right now, how long left —
+    // the speed summed per unit, the ETA the slowest predictable card sets
+    let run: Vec<&OpState> = o.ops.iter().filter(|x| matches!(x.phase, OpPhase::Running | OpPhase::Pending)).collect();
+    let stats: Option<String> = (!run.is_empty()).then(|| {
+        let mut parts: Vec<String> = vec![format!("{} {}", run.len(), t!("running"))];
+        let mut speed: Vec<String> = Vec::new();
+        let (mut bytes, mut items, mut eta) = (0.0f64, 0.0f64, 0.0f32);
+        for x in run.iter() {
+            if x.paused.load(Ordering::Relaxed) {
+                continue;
+            }
+            let elapsed = x.started.elapsed().as_secs_f32();
+            match x.unit {
+                Some(WorkUnit::Byte) => bytes += x.ema.unwrap_or(0.0),
+                Some(WorkUnit::Item) => items += x.ema.unwrap_or(0.0),
+                None => {}
+            }
+            let (frac, have) = if x.work_total > 0 {
+                ((x.last_work / x.work_total as f64) as f32, x.ema.unwrap_or(0.0) > 0.0)
+            } else if x.total > 0 {
+                ((x.done as f32 / x.total as f32).clamp(0.0, 1.0), true)
+            } else {
+                (0.0, false)
+            };
+            if have && frac > 0.03 && frac < 1.0 && elapsed > 1.5 {
+                eta = eta.max(elapsed * (1.0 - frac) / frac);
+            }
+        }
+        if bytes > 0.0 {
+            speed.push(format!("{}{}", rf_core::format::size(bytes as u64), "/s"));
+        }
+        if items > 0.0 {
+            speed.push(format!("{} {}", items as u64, t!("files/s")));
+        }
+        if !speed.is_empty() {
+            parts.push(speed.join(" + "));
+        }
+        if eta > 0.0 {
+            parts.push(format!("{} {}", fmt_duration(eta), t!("left")));
+        }
+        parts.join(" · ")
+    });
     let (close_e, clear_e) = (ops.clone(), ops.clone());
     let body: AnyElement = if o.ops.is_empty() {
         div()
@@ -1356,7 +1398,12 @@ pub fn render_flyout(ops: &Entity<Ops>, p: &Palette, top: Pixels, cx: &App) -> O
                             .pt_2()
                             .pb_2()
                             .items_center()
-                            .child(div().flex_1().text_sm().font_weight(FontWeight::SEMIBOLD).child(t!("Status Center")))
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t!("Status Center")))
+                                    .when_some(stats, |d, s| d.child(div().text_xs().text_color(p.text_secondary).child(s))),
+                            )
                             .child(
                                 div()
                                     .id("sc-clear")

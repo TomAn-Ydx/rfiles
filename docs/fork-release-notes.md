@@ -76,6 +76,9 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   keeps its one card, and extraction already had one card per archive.
   Pause applies per card: pausing one pauses that file alone — the rest of
   the batch runs on, and resuming brings just that card back.
+- **The flyout's heading reports the batch**: under the title, how many tasks
+  run, the speed right now (bytes/s, files/s, or both added), and the ETA the
+  slowest predictable card sets — paused cards step out of the numbers.
 - **A speed graph in every card**: the chevron on a card opens its details —
   the current and the average speed, how much of the work is done, and a
   smooth curve of the speed: it fills the plot from the left for the first
