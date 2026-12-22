@@ -640,20 +640,25 @@ impl Workspace {
                     return;
                 }
                 if let Some(loc) = parse_location(&text) {
-                    // a pasted file path: open the file with its associated app and
-                    // show the folder that contains it, instead of navigating to the file
-                    let file = match &loc {
-                        Location::Path(p) if p.is_file() => Some(p.clone()),
-                        _ => None,
-                    };
-                    match file {
-                        Some(f) => {
-                            let path = f.clone();
-                            cx.background_spawn(async move { rf_linux::shell::open(&path) }).detach();
-                            if let Some(dir) = f.parent() {
-                                this.navigate(Location::Path(dir.to_path_buf()), window, cx);
+                    let path = match &loc { Location::Path(p) => Some(p.clone()), _ => None };
+                    match path {
+                        // a pasted file path: open the file with its associated app and
+                        // show the folder that contains it
+                        Some(p) if p.is_file() => {
+                            let dir = p.parent().map(Path::to_path_buf);
+                            cx.background_spawn(async move { rf_linux::shell::open(&p) }).detach();
+                            if let Some(dir) = dir {
+                                this.navigate(Location::Path(dir), window, cx);
                             }
                         }
+                        // an existing folder: show it as usual
+                        Some(p) if p.exists() => this.navigate(Location::Path(p), window, cx),
+                        // a path that does not exist: quietly fall back to the nearest
+                        // folder above it and show that
+                        Some(p) => match nearest_existing_folder(&p) {
+                            Some(dir) => this.navigate(Location::Path(dir), window, cx),
+                            None => this.navigate(loc, window, cx),
+                        },
                         None => this.navigate(loc, window, cx),
                     }
                 }
@@ -5179,6 +5184,18 @@ fn breadcrumbs(path: &Path) -> Vec<(String, Location)> {
     out
 }
 
+/// The nearest folder that exists at or above a path: for a pasted path that does
+/// not exist, the first existing ancestor. `None` when nothing above exists.
+fn nearest_existing_folder(p: &Path) -> Option<PathBuf> {
+    let mut cur = p.parent()?;
+    loop {
+        if cur.exists() {
+            return Some(cur.to_path_buf());
+        }
+        cur = cur.parent()?;
+    }
+}
+
 fn parse_location(text: &str) -> Option<Location> {
     let t = text.trim().trim_matches('"');
     if t.is_empty() {
@@ -6022,9 +6039,24 @@ impl Render for Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{breadcrumbs, look_pair, parse_location};
+    use super::{breadcrumbs, look_pair, nearest_existing_folder, parse_location};
     use rf_core::Location;
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn pasted_paths_correct_to_nearest_folder() {
+        let root = std::env::temp_dir().join(format!("rf-addrbar-{}", std::process::id()));
+        let sub = root.join("docs");
+        std::fs::create_dir_all(&sub).unwrap();
+        // a missing path inside a folder corrects to that folder
+        let missing = sub.join("nope").join("file.txt");
+        assert_eq!(nearest_existing_folder(&missing), Some(sub.clone()));
+        // a bare relative name has no existing ancestor to correct to
+        assert_eq!(nearest_existing_folder(Path::new("nowhere.txt")), None);
+        // an absolute path under a missing root corrects to /
+        assert_eq!(nearest_existing_folder(Path::new("/definitely/not/here")), Some(PathBuf::from("/")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn space_compares_two_selected_files_only() {
