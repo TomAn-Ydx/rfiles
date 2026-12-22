@@ -270,10 +270,6 @@ pub struct PropsView {
     applied_backdrop: Option<crate::settings::BackdropPref>,
     cancel: Arc<AtomicBool>,
     focus: FocusHandle,
-    /// The icon picker's modal blocker (the workspace has the same): while the picker's window
-    /// is open this handle holds the window's focus and a dimmed layer swallows clicks and keys.
-    picker_block: FocusHandle,
-    picker_block_active: bool,
     /// The page below the header and the tabs: one handle for both of its scrollbars.
     scroll: ScrollHandle,
 }
@@ -344,8 +340,6 @@ impl PropsView {
             applied_backdrop: None,
             cancel: Default::default(),
             focus: cx.focus_handle(),
-            picker_block: cx.focus_handle(),
-            picker_block_active: false,
             scroll: ScrollHandle::new(),
         };
         v.load(window, cx);
@@ -1308,18 +1302,6 @@ fn check_mark(p: &Palette, on: Option<bool>) -> Div {
 impl Render for PropsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::for_window(window);
-        // the icon picker is modal here too: while its window is open this window takes no
-        // input — focus sits on the blocker (element-level keys die on it; the app-wide
-        // interceptor takes the shortcuts) and a dimmed layer swallows clicks and scrolls
-        let picker_open = crate::icon_picker::PICKER_OPEN.load(std::sync::atomic::Ordering::Relaxed);
-        if picker_open != self.picker_block_active {
-            self.picker_block_active = picker_open;
-            if picker_open {
-                window.focus(&self.picker_block, cx);
-            } else {
-                window.focus(&self.focus, cx);
-            }
-        }
         if self.frame_dark != Some(p.dark) {
             self.frame_dark = Some(p.dark);
             let h = Self::hwnd(window);
@@ -1556,27 +1538,6 @@ impl Render for PropsView {
             )
             // the group list, painted on top
             .children(crate::select_box::current(window, cx))
-            // last of all: the icon picker's modal blocker — a faint dim over everything that
-            // eats every click and scroll while the picker's window lives
-            .when(self.picker_block_active, |d| {
-                d.child(
-                    div()
-                        .id("props-picker-blocker")
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .right_0()
-                        .bottom_0()
-                        .bg(hsla(0., 0., 0., 0.3))
-                        .track_focus(&self.picker_block)
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-                        .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
-                        .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
-                        .on_key_down(|_, _, cx| cx.stop_propagation())
-                        .on_key_up(|_, _, cx| cx.stop_propagation()),
-                )
-            })
     }
 }
 

@@ -25,26 +25,10 @@ fn pic_cache() -> &'static Mutex<std::collections::HashMap<String, Option<Arc<Re
     C.get_or_init(Default::default)
 }
 
-/// Blocks the keyboard for every window but the picker's own while it is open: the main
-/// windows' shortcuts (Ctrl+T, Delete, …) are taken before their bindings resolve, so a stray
-/// keystroke after alt-tabbing to the main window cannot act on the folder list. The picker's
-/// window (search box, arrows, …) keeps its keys. Registered once at startup.
-pub fn intercept(cx: &mut App) {
-    cx.intercept_keystrokes(|_ev, window, cx| {
-        if !PICKER_OPEN.load(std::sync::atomic::Ordering::Relaxed) {
-            return;
-        }
-        let in_picker = window.root::<Picker>().map(|r| r.is_some()).unwrap_or(false);
-        if !in_picker {
-            cx.stop_propagation();
-        }
-    })
-    .detach();
-}
-
-/// While the picker's window lives, every main window blocks input (modality): the workspace
-/// paints a blocker over its content and parks the keyboard focus on it. Cleared on every way
-/// out — OK, Cancel, the title bar's close — and by the view's Drop as a backstop.
+/// True while the picker's window lives. It only guards against opening a second picker on top
+/// of the first; the modality itself is the OS's job — the picker is a `WindowKind::Dialog`, so
+/// the compositor blocks the window it was opened from (its owner) and lifts the block again when
+/// the picker closes. Cleared on every way out and by the view's Drop as a backstop.
 pub static PICKER_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn open(current: Option<String>, on_pick: Box<dyn Fn(String, &mut App) + 'static>, cx: &mut App) {
@@ -58,17 +42,14 @@ pub fn open(current: Option<String>, on_pick: Box<dyn Fn(String, &mut App) + 'st
         ..TitleBar::window_options()
     };
     if PICKER_OPEN.load(std::sync::atomic::Ordering::Relaxed) {
-        // a picker is already up (its window blocks the others); no second one
+        // a picker is already up; no second one
         return;
     }
     PICKER_OPEN.store(true, std::sync::atomic::Ordering::Relaxed);
-    // the main windows repaint their blocker now, not at some later frame
-    crate::folder_view::refresh_windows(cx);
     let res = gpui_kit::open_window(options, cx, move |window, cx| cx.new(|cx| Picker::new(current, on_pick, window, cx)));
     if res.is_err() {
-        // no window came up: don't leave the main windows blocked
+        // no window came up: clear the guard so a picker can be tried again
         PICKER_OPEN.store(false, std::sync::atomic::Ordering::Relaxed);
-        crate::folder_view::refresh_windows(cx);
     }
 }
 
@@ -96,6 +77,9 @@ pub struct Picker {
     /// the two dropdown lists' scroll positions, for their overlay scrollbars
     dd_scroll1: ScrollHandle,
     dd_scroll2: ScrollHandle,
+    /// the window/taskbar icon (the Lucide pipette) is handed to the compositor once, on the
+    /// first frame, when the window is ready to take it
+    icon_set: bool,
 }
 
 impl Picker {
@@ -112,10 +96,9 @@ impl Picker {
             }
         })
         .detach();
-        // the title bar's close button: wake the blocked windows up before the picker goes
-        window.on_window_should_close(cx, |_window, cx| {
+        // the title bar's close button: clear the guard before the picker goes
+        window.on_window_should_close(cx, |_window, _cx| {
             PICKER_OPEN.store(false, std::sync::atomic::Ordering::Relaxed);
-            crate::folder_view::refresh_windows(cx);
             true
         });
         let mut this = Self {
@@ -135,6 +118,7 @@ impl Picker {
             scroll: ScrollHandle::new(),
             dd_scroll1: ScrollHandle::new(),
             dd_scroll2: ScrollHandle::new(),
+            icon_set: false,
         };
         this.load_theme(cx);
         this
@@ -381,15 +365,13 @@ impl Picker {
         // there: the file list only changes when that window's OK or Apply is pressed,
         // and its Cancel leaves everything exactly as it was
         (self.on_pick)(icon, cx);
-        // the main windows stop blocking (the picker has returned) and repaint
         PICKER_OPEN.store(false, std::sync::atomic::Ordering::Relaxed);
-        crate::folder_view::refresh_windows(cx);
         window.remove_window();
     }
 }
 
 /// However the picker's window ends — OK, Cancel, the close button, the app quitting — the
-/// flag cannot outlive the view, so the main windows never stay blocked by a ghost picker.
+/// flag cannot outlive the view, so a ghost picker never locks out a new one.
 impl Drop for Picker {
     fn drop(&mut self) {
         PICKER_OPEN.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -399,6 +381,12 @@ impl Drop for Picker {
 impl Render for Picker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::for_window(window);
+        // the picker wears the Lucide pipette — the symbol for picking a picture — as its own
+        // window/taskbar icon, not the folder it came from: no theme names, so the glyph stands
+        if !self.icon_set {
+            self.icon_set = true;
+            crate::window_icon::apply(window, &[], L::Pipette, p.accent);
+        }
         self.decode_shown(cx);
         let grid: Vec<AnyElement> = self.filtered[..self.shown].iter().enumerate().map(|(idx, n)| self.cell(n, idx, &p, cx)).collect();
         let more = self.filtered.len() > self.shown;
@@ -495,9 +483,8 @@ impl Render for Picker {
                             this.menu = 0;
                             cx.notify();
                         } else {
-                            // Cancel: the picker returns nothing and the main windows wake up
+                            // Cancel: the picker returns nothing
                             PICKER_OPEN.store(false, std::sync::atomic::Ordering::Relaxed);
-                            crate::folder_view::refresh_windows(cx);
                             window.remove_window();
                         }
                     }))
