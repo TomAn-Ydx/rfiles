@@ -76,6 +76,7 @@ mod recycle_view;
 mod theme;
 mod workspace;
 mod window_icon;
+mod icon_picker;
 mod sys;
 mod search_filters;
 
@@ -138,7 +139,15 @@ pub fn open_main_window(
         window_bounds: Some(bounds.unwrap_or_else(|| WindowBounds::centered(size(px(1280.), px(800.)), cx))),
         window_min_size: Some(size(px(720.), px(420.))),
         window_background: WindowBackgroundAppearance::MicaBackdrop,
-        app_id: crate::sys::app_id("rfiles"),
+        // An app id no desktop file claims: Plasma and friends show a grouped window's
+        // launcher (.desktop) icon instead of the window's own, which would hide the
+        // per-folder picture rfiles sets as it navigates; an unmatched id lets the taskbar
+        // wear it. Flatpak keeps its id — the sandbox requires it.
+        app_id: if rf_linux::sandbox::flatpak_id().is_some() {
+            crate::sys::app_id("rfiles")
+        } else {
+            Some("rfiles-main".into())
+        },
         ..TitleBar::window_options()
     };
     if let Err(e) = gpui_kit::open_window(options, cx, move |window, cx| cx.new(|cx| Workspace::new(start, ipc, window, cx))) {

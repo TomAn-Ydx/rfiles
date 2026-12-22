@@ -316,9 +316,14 @@ pub fn find_icon(name: &str, size: u32) -> Option<PathBuf> {
     if let Some(hit) = cache.lock().unwrap().get(&(name.to_string(), size)) {
         return hit.clone();
     }
-    let found = theme_chain().iter().find_map(|t| find_in_theme(t, name, size)).or_else(|| {
-        data_dirs().iter().flat_map(|d| EXTS.map(|e| d.join("pixmaps").join(format!("{name}.{e}")))).find(|p| p.is_file())
-    });
+    // an absolute path is a picture of its own: what the picker's Browse… hands over
+    let found = if name.starts_with('/') && Path::new(name).is_file() {
+        Some(PathBuf::from(name))
+    } else {
+        theme_chain().iter().find_map(|t| find_in_theme(t, name, size)).or_else(|| {
+            data_dirs().iter().flat_map(|d| EXTS.map(|e| d.join("pixmaps").join(format!("{name}.{e}")))).find(|p| p.is_file())
+        })
+    };
     cache.lock().unwrap().insert((name.to_string(), size), found.clone());
     found
 }
@@ -367,11 +372,15 @@ pub fn directory_entry(path: &Path) -> Option<String> {
     directory_entry_icon(path)
 }
 
-fn directory_entry_icon(path: &Path) -> Option<String> {
+fn entries_cache() -> &'static Mutex<HashMap<std::path::PathBuf, Option<String>>> {
     // the tab strip and the window icon ask every frame; read each folder's
     // `.directory` once and answer from memory after that
     static ENTRIES: OnceLock<Mutex<HashMap<std::path::PathBuf, Option<String>>>> = OnceLock::new();
-    let cache = ENTRIES.get_or_init(Default::default);
+    ENTRIES.get_or_init(Default::default)
+}
+
+fn directory_entry_icon(path: &Path) -> Option<String> {
+    let cache = entries_cache();
     if let Some(hit) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(path) {
         return hit.clone();
     }
@@ -412,6 +421,116 @@ pub fn directory_icon_names(path: &Path) -> Vec<String> {
 /// The first of `names` the theme has, drawn at `size`.
 pub fn render_first(names: &[String], size: u32) -> Option<Bgra> {
     names.iter().find_map(|n| find_icon(n, size)).and_then(|p| render_file(&p, size))
+}
+
+// ---------------------------------------------------------------------------------------------
+// The icon picker's view over the themes
+// ---------------------------------------------------------------------------------------------
+
+/// Every installed icon theme: each `icons/<name>` folder that carries an `index.theme`,
+/// the desktop's own theme first, then alphabetical.
+pub fn installed_themes() -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for base in icon_bases() {
+        let Ok(rd) = std::fs::read_dir(base) else { continue };
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if !p.is_dir() || !p.join("index.theme").is_file() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !out.contains(&name) {
+                out.push(name);
+            }
+        }
+    }
+    let cur = current_theme_name();
+    out.sort_by(|a, b| (a != &cur, a.as_str()).cmp(&(b != &cur, b.as_str())));
+    out
+}
+
+/// Every picture the theme carries, once per name: a file's stem in any of its folders.
+/// Walked off the UI thread — a big theme holds tens of thousands of files.
+pub fn list_icon_names(theme: &str) -> Vec<String> {
+    let Some(t) = load_theme(theme) else { return Vec::new() };
+    icon_names_in(&t.bases)
+}
+
+/// The same walk over given bases (tests build a fake theme and hand it in).
+pub fn icon_names_in(bases: &[PathBuf]) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for base in bases {
+        collect_icon_names(base, &mut seen, &mut names);
+    }
+    names.sort();
+    names
+}
+
+/// One folder of a theme: every picture file inside, at any depth.
+fn collect_icon_names(dir: &Path, seen: &mut std::collections::HashSet<String>, out: &mut Vec<String>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let mut subdirs = Vec::new();
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            subdirs.push(p);
+        } else if EXTS.iter().any(|e| p.extension().is_some_and(|x| x.eq_ignore_ascii_case(e))) {
+            if let Some(stem) = p.file_stem().map(|s| s.to_string_lossy().into_owned()) {
+                if seen.insert(stem.clone()) {
+                    out.push(stem);
+                }
+            }
+        }
+    }
+    for d in subdirs {
+        collect_icon_names(&d, seen, out);
+    }
+}
+
+/// The picker's categories: the word before the first `-`, frequent enough to deserve a row of
+/// its own, busiest first. An icon without such a head belongs to no category but "All".
+pub fn name_categories(names: &[String]) -> Vec<String> {
+    let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for n in names {
+        if let Some(head) = n.split('-').next() {
+            if head.len() > 1 {
+                *counts.entry(head).or_default() += 1;
+            }
+        }
+    }
+    let mut out: Vec<(std::cmp::Reverse<usize>, String)> =
+        counts.into_iter().filter(|(_, c)| *c >= 15).map(|(h, c)| (std::cmp::Reverse(c), h.to_string())).collect();
+    out.sort();
+    out.into_iter().map(|(_, h)| h).collect()
+}
+
+/// `Icon=` for a folder's own `.directory`: written or replaced, every other key kept; the
+/// picture cache forgets what it remembered for the folder.
+pub fn write_directory_icon(dir: &Path, icon: &str) -> std::io::Result<()> {
+    let path = dir.join(".directory");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|_| "[Desktop Entry]\nType=Directory\n".to_string());
+    let mut out = String::new();
+    let mut put = false;
+    for line in text.lines() {
+        if line.trim_start().starts_with("Icon=") {
+            out.push_str("Icon=");
+            out.push_str(icon);
+            out.push('\n');
+            put = true;
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    if !put {
+        out.push_str("Icon=");
+        out.push_str(icon);
+        out.push('\n');
+    }
+    std::fs::write(&path, out)?;
+    entries_cache().lock().unwrap_or_else(|e| e.into_inner()).remove(dir);
+    Ok(())
 }
 
 /// Draws an icon file (SVG or bitmap) to fit `size` × `size`, keeping its aspect ratio.
@@ -513,5 +632,39 @@ mod tests {
         assert!(b.width <= 32 && b.height <= 32 && (b.width == 32 || b.height == 32), "{}x{}", b.width, b.height);
         assert_eq!(b.data.len(), (b.width * b.height * 4) as usize);
         assert!(b.data.chunks_exact(4).any(|px| px[3] > 0), "not empty");
+    }
+
+    #[test]
+    fn the_picker_walks_themes_and_writes_directory_files() {
+        let root = std::env::temp_dir().join(format!("rfiles-iconpick-{}", std::process::id()));
+        let theme = root.join("icons").join("fake");
+        std::fs::create_dir_all(theme.join("48x48")).unwrap();
+        std::fs::create_dir_all(theme.join("scalable")).unwrap();
+        std::fs::write(theme.join("48x48").join("folder-a.svg"), "").unwrap();
+        // the same name in two size directories is still one picture
+        std::fs::write(theme.join("scalable").join("folder-a.svg"), "").unwrap();
+        std::fs::write(theme.join("48x48").join("folder-b.png"), "").unwrap();
+        std::fs::write(theme.join("48x48").join("notes.txt"), "").unwrap();
+        assert_eq!(icon_names_in(&[theme.clone()]), ["folder-a".to_string(), "folder-b".to_string()]);
+
+        // categories: only heads frequent enough to deserve a row of their own
+        let many: Vec<String> = (0..20).map(|i| format!("folder-x{i}")).chain((0..3).map(|i| format!("weird-y{i}"))).collect();
+        assert_eq!(name_categories(&many), ["folder".to_string()]);
+
+        // a written Icon= replaces the old one and keeps every other key
+        let dir = root.join("folder");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(".directory"), "[Desktop Entry]\nType=Directory\nIcon=old\nName=x\n").unwrap();
+        write_directory_icon(&dir, "folder-new").unwrap();
+        let text = std::fs::read_to_string(dir.join(".directory")).unwrap();
+        assert!(text.contains("Icon=folder-new") && text.contains("Type=Directory") && text.contains("Name=x") && !text.contains("Icon=old"));
+        assert_eq!(directory_entry(&dir).as_deref(), Some("folder-new"));
+
+        // from nothing: a fresh file with the picture in it (Browse… hands over a path)
+        let fresh = root.join("fresh");
+        std::fs::create_dir_all(&fresh).unwrap();
+        write_directory_icon(&fresh, "/home/tim/pic.png").unwrap();
+        assert_eq!(directory_entry(&fresh).as_deref(), Some("/home/tim/pic.png"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

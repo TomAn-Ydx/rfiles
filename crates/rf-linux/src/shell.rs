@@ -211,6 +211,36 @@ fn app_to_open(path: &Path) -> Option<&'static crate::xdg_apps::App> {
     }
     crate::xdg_apps::default_app(&mime)
 }
+/// The desktop's own file chooser (the portal), for picking a picture from outside the icon
+/// themes; `None` when the chooser was cancelled or is unavailable.
+pub fn choose_file() -> Option<std::path::PathBuf> {
+    use ashpd::desktop::file_chooser::OpenFileRequest;
+    let request = futures::executor::block_on(OpenFileRequest::default().send()).ok()?;
+    let selected = request.response().ok()?;
+    let uri = selected.uris().first()?.as_str();
+    // "file:///home/tim/a%20b.png": the scheme and any host off, the escapes decoded
+    let rest = uri.strip_prefix("file://").unwrap_or(uri);
+    let rest = match rest.find('/') {
+        Some(i) if !rest.starts_with('/') => &rest[i..],
+        _ => rest,
+    };
+    let bytes = rest.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(v) = u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).ok()?, 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    Some(std::path::PathBuf::from(String::from_utf8_lossy(&out).into_owned()))
+}
+
 /// Shows the shell "Open with" dialog.
 ///
 /// Linux: the desktop's own app chooser through the xdg-desktop-portal (`OpenURI` with

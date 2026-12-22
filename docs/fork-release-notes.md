@@ -57,6 +57,19 @@ v0.17.0 merges are recorded below. Everything below describes the state of
 
 ## Toolbar, layout and Settings → Toolbars
 
+- **A folder can wear a picture of its own, chosen in the app**: click a
+  folder's icon in its Properties (the hand cursor says so) and a
+  Dolphin-style picker opens — every installed icon theme in a dropdown,
+  categories and a search box over its pictures, Browse… for a picture of
+  your own, and the grid fills as it decodes. OK writes the folder's
+  `.directory` file, the freedesktop way: the desktop and other file
+  managers show the same picture. Folders only — Linux has no standard
+  per-file picture.
+- **The taskbar icon follows the folder**: Plasma and friends show a grouped
+  window's launcher icon instead of the window's own, hiding the per-folder
+  picture rfiles paints as it navigates; the main window now carries an app
+  id no desktop file claims, so the taskbar wears the folder's icon. (Flatpak
+  keeps its own id — the sandbox requires it.)
 - **The address bar opens pasted files**: paste a file's path or a copied
   `file://` link (or type one) and press Enter — the file opens with its
   associated app exactly like a double-click does: the same "Opening …"

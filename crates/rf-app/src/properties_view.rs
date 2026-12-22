@@ -1305,6 +1305,8 @@ impl Render for PropsView {
             }
             (None, None) => Icon::new(if self.paths.len() > 1 { L::Files } else { L::File }).size(px(44.)).text_color(p.text_secondary).into_any_element(),
         };
+        // a folder's picture can be changed: its icon wears the hand cursor and opens the picker
+        let pickable = self.drive.is_none() && self.paths.len() == 1 && self.paths[0].is_dir();
         let name: AnyElement = match (&self.name, &self.drive) {
             (_, Some(d)) => div().flex_1().min_w_0().truncate().text_base().font_weight(FontWeight::SEMIBOLD).child(d.display_name()).into_any_element(),
             (Some(n), None) => text_field(&p, n),
@@ -1320,7 +1322,24 @@ impl Render for PropsView {
             .pl(px(16.))
             // a little gap before the window buttons
             .pr(px(8.))
-            .child(div().size(px(60.)).flex_shrink_0().flex().items_center().justify_center().child(icon))
+            .child(
+                div()
+                    .id("props-icon")
+                    .size(px(60.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .when(pickable, |d| d.cursor_pointer().hover(|s| s.opacity(0.85)))
+                    .when(pickable, |d| {
+                        let path = self.paths[0].clone();
+                        let cur = rf_linux::xdg_icons::directory_entry(&path);
+                        d.on_click(cx.listener(move |_, _, _, cx| {
+                            crate::icon_picker::open(path.clone(), cur.clone(), cx);
+                        }))
+                    })
+                    .child(icon),
+            )
             .child(name);
 
         // tabs: flat Windows property-sheet tabs across the full width — the current one is
