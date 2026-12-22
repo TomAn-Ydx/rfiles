@@ -6,6 +6,7 @@
 use crate::theme::{self, Palette};
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::{Icon, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -55,6 +56,8 @@ pub struct Picker {
     /// which dropdown is open: 0 none, 1 theme, 2 category
     menu: u8,
     decoding: bool,
+    /// the grid's scroll position, for the overlay scrollbar
+    scroll: ScrollHandle,
 }
 
 impl Picker {
@@ -85,6 +88,7 @@ impl Picker {
             selected: current,
             menu: 0,
             decoding: false,
+            scroll: ScrollHandle::new(),
         };
         this.load_theme(cx);
         this
@@ -344,11 +348,9 @@ impl Render for Picker {
             ))
             .child(div().flex_1().min_w_0().child(self.query.clone()));
 
-        let mut body = v_flex().id("picker-grid").flex_1().min_h_0().overflow_y_scroll().child(
-            div().flex().flex_wrap().content_start().gap_2().children(grid),
-        );
+        let mut inner = v_flex().child(div().flex().flex_wrap().content_start().gap_2().children(grid));
         if more {
-            body = body.child(
+            inner = inner.child(
                 h_flex()
                     .id("picker-more")
                     .w_full()
@@ -361,6 +363,16 @@ impl Render for Picker {
                     .child(div().text_color(p.accent).child(crate::t!("Show more…"))),
             );
         }
+        // the overlay scrollbar: last child, painted over the grid, like the folder list's
+        let body = v_flex()
+            .id("picker-grid")
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .child(inner)
+            .child(Scrollbar::vertical(&self.scroll).id("picker-scrollbar").mode(ScrollbarMode::Scrolling));
 
         let footer = h_flex()
             .items_center()
@@ -424,7 +436,8 @@ impl Render for Picker {
                     .child(div().child(crate::t!("OK"))),
             );
 
-        let mut root = v_flex().size_full().p_4();
+        // a solid surface: the picker floats over the desktop, it does not blur it
+        let mut root = v_flex().size_full().p_4().bg(p.card_bg);
         root = root
             .child(
                 v_flex()
