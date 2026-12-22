@@ -124,7 +124,7 @@ pub fn add_into(cx: &mut gpui_kit::App, archive: PathBuf, inner: PathBuf, source
     }
     let title = format!("{} {} → {}", t!("Adding to archive:"), crate::i18n::items(sources.len()), rf_core::history::display_name(&archive));
     let inner_dir = inner.to_string_lossy().replace('\\', "/").trim_matches('/').to_string();
-    crate::status_center::start(cx, title, move |t| {
+    crate::status_center::start_logo(cx, title, crate::status_center::CardLogo::Archive, move |t| {
         let cancel = t.cancel.clone();
         let opts = options(&archive);
         let mut prog = crate::status_center::archive_progress_pub(&t);
@@ -191,7 +191,7 @@ pub fn delete_inside(cx: &mut gpui_kit::App, archive: PathBuf, inners: Vec<Strin
         return;
     }
     let title = format!("{} {} ← {}", t!("Deleting from archive:"), crate::i18n::items(inners.len()), rf_core::history::display_name(&archive));
-    crate::status_center::start(cx, title, move |t| {
+    crate::status_center::start_logo(cx, title, crate::status_center::CardLogo::Delete, move |t| {
         let cancel = t.cancel.clone();
         let opts = options(&archive);
         let mut prog = crate::status_center::archive_progress_pub(&t);

@@ -77,7 +77,7 @@ pub(crate) fn failed_message(failed: &[(String, String)]) -> Option<String> {
 
 /// Runs `work` as a Status Center job titled `title`. A failed file is said as for the pictures; what could not be kept is logged.
 fn job(cx: &mut App, title: String, work: impl FnOnce(&Arc<rf_linux::fileops::Tracker>) -> anyhow::Result<Report> + Send + 'static) {
-    crate::status_center::start(cx, title.clone(), move |t| {
+    crate::status_center::start_logo(cx, title.clone(), crate::status_center::CardLogo::Convert, move |t| {
         let report = work(&t)?;
         for n in &report.notes {
             log::info!("{title}: {n}");

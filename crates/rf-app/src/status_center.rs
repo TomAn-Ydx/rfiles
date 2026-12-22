@@ -36,6 +36,9 @@ pub enum CardLogo {
     DirCopy,
     FileMove,
     DirMove,
+    Archive,
+    Delete,
+    Convert,
 }
 
 pub struct OpState {
@@ -279,6 +282,11 @@ pub fn start_with(
     on_done: Option<OnDone>,
 ) {
     start_with_logo(cx, title, work, on_done, None)
+}
+
+/// Like [`start`], but the card wears the given logo.
+pub fn start_logo(cx: &mut App, title: String, logo: CardLogo, work: impl FnOnce(Arc<Tracker>) -> anyhow::Result<bool> + Send + 'static) {
+    start_with_logo(cx, title, work, None, Some(logo))
 }
 
 /// Like [`start_with`], but the card wears the logo of its kind of work.
@@ -1007,13 +1015,13 @@ fn extract_now(cx: &mut App, archive: std::path::PathBuf, to: ExtractTo) {
             crate::workspace::route_ipc(dir.to_string_lossy().into_owned(), cx);
         }
     });
-    start_with(cx, title, work, Some(done));
+    start_with_logo(cx, title, work, Some(done), Some(CardLogo::Archive));
 }
 
 /// Creates an archive with options: a password, a 7z dictionary size, parts of a given size.
 pub fn compress_opts(cx: &mut App, sources: Vec<std::path::PathBuf>, dest: std::path::PathBuf, format: rf_archive::Format, level: u32, opts: rf_archive::CompressOptions) {
     let title = format!("{} {} → {}", t!("Compressing:"), crate::i18n::items(sources.len()), short(&dest));
-    start(cx, title, move |t| {
+    start_logo(cx, title, CardLogo::Archive, move |t| {
         let cancel = t.cancel.clone();
         let mut prog = archive_progress(&t);
         match rf_archive::compress_with(&sources, &dest, format, level, &opts, &mut prog, &|| cancel.load(Ordering::Relaxed)) {
@@ -1027,7 +1035,7 @@ pub fn compress_opts(cx: &mut App, sources: Vec<std::path::PathBuf>, dest: std::
 /// RAR through WinRAR's Rar.exe (`level` 0…9).
 pub fn compress_rar(cx: &mut App, sources: Vec<std::path::PathBuf>, dest: std::path::PathBuf, level: u32, password: Option<String>) {
     let title = format!("{} {} → {}", t!("Compressing:"), crate::i18n::items(sources.len()), short(&dest));
-    start(cx, title, move |t| {
+    start_logo(cx, title, CardLogo::Archive, move |t| {
         let cancel = t.cancel.clone();
         let mut prog = archive_progress(&t);
         match rf_archive::compress_rar(&sources, &dest, level, password.as_deref(), &mut prog, &|| cancel.load(Ordering::Relaxed)) {
@@ -1045,7 +1053,7 @@ pub fn compress(cx: &mut App, sources: Vec<std::path::PathBuf>, dest: std::path:
 /// `level`: 0 store … 9 smallest.
 pub fn compress_level(cx: &mut App, sources: Vec<std::path::PathBuf>, dest: std::path::PathBuf, format: rf_archive::Format, level: u32) {
     let title = format!("{} {} → {}", t!("Compressing:"), crate::i18n::items(sources.len()), short(&dest));
-    start(cx, title, move |t| {
+    start_logo(cx, title, CardLogo::Archive, move |t| {
         let cancel = t.cancel.clone();
         let mut prog = archive_progress(&t);
         match rf_archive::compress(&sources, &dest, format, level, &mut prog, &|| cancel.load(Ordering::Relaxed)) {
@@ -1060,7 +1068,7 @@ pub fn compress_level(cx: &mut App, sources: Vec<std::path::PathBuf>, dest: std:
 /// the files that could not be converted are said at the end.
 pub fn convert_archives(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_archive::Format) {
     let title = format!("{} {} → {}", t!("Converting:"), crate::i18n::items(sources.len()), format.extension());
-    start(cx, title, move |t| {
+    start_logo(cx, title, CardLogo::Convert, move |t| {
         let cancel = t.cancel.clone();
         let mut failed: Vec<(String, String)> = Vec::new();
         let n = sources.len() as u64;
@@ -1118,7 +1126,7 @@ fn failures(outcomes: &[rf_linux::convert::Outcome], to: &str) -> Vec<(String, S
 /// number. The files run a few at a time; one that cannot be read is named when the work ends, and the others are still made.
 pub fn convert_pictures(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_convert::PictureFormat, options: rf_convert::PictureOptions) {
     let title = format!("{} {} → {}", t!("Converting:"), crate::convert_documents::named(&sources), format.label());
-    start(cx, title, move |t| {
+    start_logo(cx, title, CardLogo::Convert, move |t| {
         let progress = |done: u32, total: u32, name: &str| {
             (t.on_progress)(total, done, Some(name.to_string()));
             t.report_work(done as u64, total as u64, WorkUnit::Item);
@@ -1135,7 +1143,7 @@ pub fn convert_pictures(cx: &mut App, sources: Vec<std::path::PathBuf>, format: 
 /// Text files (plain text, Markdown, HTML) into one another, each beside itself.
 pub fn convert_texts(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_convert::TextFormat) {
     let title = format!("{} {} → {}", t!("Converting:"), crate::convert_documents::named(&sources), format.label());
-    start(cx, title, move |t| {
+    start_logo(cx, title, CardLogo::Convert, move |t| {
         let mut failed: Vec<(String, String)> = Vec::new();
         let n = sources.len() as u32;
         for (i, source) in sources.iter().enumerate() {
@@ -1160,7 +1168,7 @@ pub fn convert_texts(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_
 /// (`convert_audio`), the bar moving with the time of the file in work. A cancel ends the helper and removes the half-written file.
 pub fn convert_audio(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_convert::AudioFormat, options: rf_convert::AudioOptions) {
     let title = format!("{} {} → {}", t!("Converting:"), crate::convert_documents::named(&sources), format.label());
-    start(cx, title, move |t| {
+    start_logo(cx, title, CardLogo::Convert, move |t| {
         let mut progress = |overall: f32, name: &str| {
             (t.on_progress)(1000, (overall.clamp(0.0, 1.0) * 1000.0) as u32, Some(name.to_string()));
             // (files done: the helper reports the whole's fraction, one file at a time)
@@ -1179,7 +1187,7 @@ pub fn convert_audio(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_
 /// Tables (CSV, XLSX, ODS, JSON…) into one another, each beside itself, each in a helper process (`convert_table`).
 pub fn convert_tables(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_convert::TableFormat, options: rf_convert::TableOptions) {
     let title = format!("{} {} → {}", t!("Converting:"), crate::convert_documents::named(&sources), format.label());
-    start(cx, title, move |t| {
+    start_logo(cx, title, CardLogo::Convert, move |t| {
         let mut failed: Vec<(String, String)> = Vec::new();
         let n = sources.len() as u32;
         for (i, source) in sources.iter().enumerate() {
@@ -1215,7 +1223,7 @@ pub fn delete_ex(cx: &mut App, paths: Vec<std::path::PathBuf>, permanent: bool, 
         format!("{} {}", t!("Moving to Trash:"), crate::i18n::items(paths.len()))
     };
     let fast = cx.global::<crate::settings::Settings>().fast_file_ops;
-    start(cx, title, move |t| {
+    start_logo(cx, title, CardLogo::Delete, move |t| {
         // permanent: our parallel delete (the shell takes what it can't); recycle bin: the shell
         let r = if permanent && fast {
             rf_linux::fastdelete::delete_permanent(&paths, t.clone(), rf_linux::fastdelete::threads_for(&paths))
@@ -1540,6 +1548,9 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette) -> AnyElement {
         Some(CardLogo::DirCopy) => Icon::new(L::Folders).size(px(16.)).text_color(icon_color).into_any_element(),
         Some(CardLogo::FileMove) => move_logo("file", FILE_MOVE_PNG),
         Some(CardLogo::DirMove) => move_logo("dir", DIR_MOVE_PNG),
+        Some(CardLogo::Archive) => Icon::new(L::FileArchive).size(px(16.)).text_color(icon_color).into_any_element(),
+        Some(CardLogo::Delete) => Icon::new(L::Trash).size(px(16.)).text_color(icon_color).into_any_element(),
+        Some(CardLogo::Convert) => Icon::new(L::FilePen).size(px(16.)).text_color(icon_color).into_any_element(),
         None => Icon::new(icon).size(px(16.)).text_color(icon_color).into_any_element(),
     };
     let row = h_flex()
