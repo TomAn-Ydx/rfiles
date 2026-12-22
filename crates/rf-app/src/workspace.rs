@@ -190,6 +190,11 @@ pub struct Workspace {
     tabbar_focus: FocusHandle,
     tabbar_cursor: usize,
     tabbar_ring: Option<usize>,
+    /// The icon picker's modal blocker: while the picker's window is open, this handle holds
+    /// the main window's focus, so element-level keys (type-ahead) never reach the folder list;
+    /// the app-wide keystroke interceptor takes the shortcut actions.
+    picker_block: FocusHandle,
+    picker_block_active: bool,
     /// The same for the sidebar's rows (the places, the pins, the folder tree's rows): its keyboard focus, the row Up and Down
     /// have come to, the places in the order the last drawing of the sidebar made their rows, and the row the ring is on.
     sidebar_focus: FocusHandle,
@@ -794,6 +799,8 @@ impl Workspace {
             sidebar_scroll: ScrollHandle::new(),
             tabs_vertical: false,
             tabbar_focus: cx.focus_handle(),
+            picker_block: cx.focus_handle(),
+            picker_block_active: false,
             tabbar_cursor: 0,
             tabbar_ring: None,
             sidebar_focus: cx.focus_handle(),
@@ -5287,10 +5294,22 @@ impl Render for Workspace {
             static FIRST: std::sync::Once = std::sync::Once::new();
             FIRST.call_once(|| crate::start_mark("first render"));
         }
+        // The icon picker is modal: while its window is open, this window takes no input. The
+        // keyboard focus moves onto a blocker layer (over the content, below) that swallows
+        // clicks, scrolls and keys; when the picker goes, the folder list takes focus back.
+        let picker_open = crate::icon_picker::PICKER_OPEN.load(std::sync::atomic::Ordering::Relaxed);
+        if picker_open != self.picker_block_active {
+            self.picker_block_active = picker_open;
+            if picker_open {
+                window.focus(&self.picker_block, cx);
+            } else {
+                self.focus_active(window, cx);
+            }
+        }
         // Shortcuts (Ctrl+T, Ctrl+W, …) only reach elements on the focus path: with nothing
         // focused (a window opened from a desktop icon, a closed popup took focus with it) they
         // would do nothing. The current folder takes focus back.
-        if window.focused(cx).is_none() && !self.tabs.is_empty() {
+        if !picker_open && window.focused(cx).is_none() && !self.tabs.is_empty() {
             self.focus_active(window, cx);
         }
         let p = Palette::for_window(window);
@@ -6059,6 +6078,27 @@ impl Render for Workspace {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(br)
             }))
+            // last of all: the icon picker's modal blocker — a faint dim over everything that
+            // eats every click, scroll and key while the picker's window lives
+            .when(self.picker_block_active, |d| {
+                d.child(
+                    div()
+                        .id("picker-blocker")
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .bg(hsla(0., 0., 0., 0.3))
+                        .track_focus(&self.picker_block)
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                        .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
+                        .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+                        .on_key_down(|_, _, cx| cx.stop_propagation())
+                        .on_key_up(|_, _, cx| cx.stop_propagation()),
+                )
+            })
     }
 }
 

@@ -26,6 +26,28 @@ fn pic_cache() -> &'static Mutex<std::collections::HashMap<String, Option<Arc<Re
     C.get_or_init(Default::default)
 }
 
+/// Blocks the keyboard for every window but the picker's own while it is open: the main
+/// windows' shortcuts (Ctrl+T, Delete, …) are taken before their bindings resolve, so a stray
+/// keystroke after alt-tabbing to the main window cannot act on the folder list. The picker's
+/// window (search box, arrows, …) keeps its keys. Registered once at startup.
+pub fn intercept(cx: &mut App) {
+    cx.intercept_keystrokes(|_ev, window, cx| {
+        if !PICKER_OPEN.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
+        let in_picker = window.root::<Picker>().map(|r| r.is_some()).unwrap_or(false);
+        if !in_picker {
+            cx.stop_propagation();
+        }
+    })
+    .detach();
+}
+
+/// While the picker's window lives, every main window blocks input (modality): the workspace
+/// paints a blocker over its content and parks the keyboard focus on it. Cleared on every way
+/// out — OK, Cancel, the title bar's close — and by the view's Drop as a backstop.
+pub static PICKER_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn open(folder: PathBuf, current: Option<String>, cx: &mut App) {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::centered(size(px(880.), px(640.)), cx)),
@@ -36,7 +58,19 @@ pub fn open(folder: PathBuf, current: Option<String>, cx: &mut App) {
         kind: WindowKind::Dialog,
         ..TitleBar::window_options()
     };
-    let _ = gpui_kit::open_window(options, cx, move |window, cx| cx.new(|cx| Picker::new(folder, current, window, cx)));
+    if PICKER_OPEN.load(std::sync::atomic::Ordering::Relaxed) {
+        // a picker is already up (its window blocks the others); no second one
+        return;
+    }
+    PICKER_OPEN.store(true, std::sync::atomic::Ordering::Relaxed);
+    // the main windows repaint their blocker now, not at some later frame
+    crate::folder_view::refresh_windows(cx);
+    let res = gpui_kit::open_window(options, cx, move |window, cx| cx.new(|cx| Picker::new(folder, current, window, cx)));
+    if res.is_err() {
+        // no window came up: don't leave the main windows blocked
+        PICKER_OPEN.store(false, std::sync::atomic::Ordering::Relaxed);
+        crate::folder_view::refresh_windows(cx);
+    }
 }
 
 pub struct Picker {
@@ -74,6 +108,12 @@ impl Picker {
             }
         })
         .detach();
+        // the title bar's close button: wake the blocked windows up before the picker goes
+        window.on_window_should_close(cx, |_window, cx| {
+            PICKER_OPEN.store(false, std::sync::atomic::Ordering::Relaxed);
+            crate::folder_view::refresh_windows(cx);
+            true
+        });
         let mut this = Self {
             folder,
             themes,
@@ -106,7 +146,7 @@ impl Picker {
         let check = theme.clone();
         cx.spawn(async move |this, cx| {
             let names = cx.background_spawn(async move { rf_linux::xdg_icons::list_icon_names(&theme) }).await;
-            this.update(cx, |this, cx| {
+            let _ = this.update(cx, |this, cx| {
                 if this.names_for != check {
                     return;
                 }
@@ -172,7 +212,7 @@ impl Picker {
                     cache.insert(name, pic);
                 }
             }
-            this.update(cx, |this, cx| {
+            let _ = this.update(cx, |this, cx| {
                 this.decoding = false;
                 cx.notify();
             });
@@ -290,7 +330,7 @@ impl Picker {
     fn browse(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let picked = cx.background_spawn(async move { rf_linux::shell::choose_file() }).await;
-            this.update(cx, |this, cx| {
+            let _ = this.update(cx, |this, cx| {
                 let ok = picked.as_ref().is_some_and(|p| {
                     p.extension().is_some_and(|e| {
                         matches!(
@@ -314,9 +354,19 @@ impl Picker {
             log::warn!("write .directory: {e}");
             return;
         }
-        // every window (folder list, properties, tab strip) repaints with the new picture
+        // every window (folder list, properties, tab strip) repaints with the new picture,
+        // and the main windows stop blocking (the picker has returned)
+        PICKER_OPEN.store(false, std::sync::atomic::Ordering::Relaxed);
         crate::folder_view::refresh_windows(cx);
         window.remove_window();
+    }
+}
+
+/// However the picker's window ends — OK, Cancel, the close button, the app quitting — the
+/// flag cannot outlive the view, so the main windows never stay blocked by a ghost picker.
+impl Drop for Picker {
+    fn drop(&mut self) {
+        PICKER_OPEN.store(false, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -409,9 +459,17 @@ impl Render for Picker {
                     .bg(p.card_bg)
                     .text_color(p.text)
                     .hover(|s| s.opacity(0.9))
-                    .on_click(cx.listener(|this: &mut Picker, _, _, cx| {
-                        this.menu = 0;
-                        cx.notify();
+                    .on_click(cx.listener(|this: &mut Picker, _, window, cx| {
+                        if this.menu != 0 {
+                            // the first click only dismisses an open dropdown
+                            this.menu = 0;
+                            cx.notify();
+                        } else {
+                            // Cancel: the picker returns nothing and the main windows wake up
+                            PICKER_OPEN.store(false, std::sync::atomic::Ordering::Relaxed);
+                            crate::folder_view::refresh_windows(cx);
+                            window.remove_window();
+                        }
                     }))
                     .child(div().child(crate::t!("Cancel"))),
             )

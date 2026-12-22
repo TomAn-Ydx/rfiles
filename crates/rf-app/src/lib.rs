@@ -443,6 +443,8 @@ pub fn main() {
         terminal_pane::intercept(cx);
         ops::rename_keys(cx);
         ops::tc_keys(cx);
+        // while the icon picker's window is open, no other window takes a keystroke
+        icon_picker::intercept(cx);
         keymap_editor::init(cx);
         if let Some(page) = &settings_arg {
             settings_view::open_page(
