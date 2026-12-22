@@ -81,7 +81,8 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   slowest predictable card sets — paused cards step out of the numbers.
 - **Cards carry their kind's logo**: a file copy shows Lucide's files, a
   folder copy its folders, and the two moves their arrow pictures — kept in
-  the project's assets at icon size (128 px on disk, drawn at 16); extraction
+  the project's assets at icon size (128 px on disk, drawn at 16, cropped to
+  the artwork and centred, with a lightened variant for dark cards); extraction
   and zip wear the file-archive, deletes the trash, and the converters the
   file-pen.
 - **A speed graph in every card**: the chevron on a card opens its details —

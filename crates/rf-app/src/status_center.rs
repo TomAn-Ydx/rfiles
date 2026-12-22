@@ -1340,6 +1340,9 @@ fn logo_for(moving: bool, is_dir: bool) -> CardLogo {
 
 const FILE_MOVE_PNG: &[u8] = include_bytes!("../assets/icons/file-move.png");
 const DIR_MOVE_PNG: &[u8] = include_bytes!("../assets/icons/folder-move.png");
+// the same shapes lightened, for dark cards where the navy art would vanish
+const FILE_MOVE_PNG_DARK: &[u8] = include_bytes!("../assets/icons/file-move-on-dark.png");
+const DIR_MOVE_PNG_DARK: &[u8] = include_bytes!("../assets/icons/folder-move-on-dark.png");
 
 /// The move logos, decoded once per process (128 px on disk, drawn at 16).
 fn move_logo(name: &'static str, bytes: &'static [u8]) -> AnyElement {
@@ -1546,8 +1549,12 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette) -> AnyElement {
     let logo_el: AnyElement = match op.logo {
         Some(CardLogo::FileCopy) => Icon::new(L::Files).size(px(16.)).text_color(icon_color).into_any_element(),
         Some(CardLogo::DirCopy) => Icon::new(L::Folders).size(px(16.)).text_color(icon_color).into_any_element(),
-        Some(CardLogo::FileMove) => move_logo("file", FILE_MOVE_PNG),
-        Some(CardLogo::DirMove) => move_logo("dir", DIR_MOVE_PNG),
+        Some(CardLogo::FileMove) => {
+            if p.dark { move_logo("file-dark", FILE_MOVE_PNG_DARK) } else { move_logo("file", FILE_MOVE_PNG) }
+        }
+        Some(CardLogo::DirMove) => {
+            if p.dark { move_logo("dir-dark", DIR_MOVE_PNG_DARK) } else { move_logo("dir", DIR_MOVE_PNG) }
+        }
         Some(CardLogo::Archive) => Icon::new(L::FileArchive).size(px(16.)).text_color(icon_color).into_any_element(),
         Some(CardLogo::Delete) => Icon::new(L::Trash).size(px(16.)).text_color(icon_color).into_any_element(),
         Some(CardLogo::Convert) => Icon::new(L::FilePen).size(px(16.)).text_color(icon_color).into_any_element(),
