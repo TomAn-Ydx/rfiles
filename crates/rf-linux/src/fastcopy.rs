@@ -482,6 +482,14 @@ impl Run<'_> {
         c.0 += from.elapsed();
     }
 
+    /// Blocks while this source's own card is paused (or the whole operation): one
+    /// file's pause waits only its own bytes, the other workers run on.
+    fn wait_src(&self, top: &Path) {
+        while self.tracker.src_paused(top) && !self.cancelled() {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
     fn add(&self, top: &Path, bytes: u64, name: Option<&Path>) {
         self.done.fetch_add(bytes, Ordering::Relaxed);
         self.per_src[self.ix(top)].fetch_add(bytes, Ordering::Relaxed);
@@ -544,7 +552,7 @@ fn copy_bytes(from: &File, to: &mut File, top: &Path, name: &Path, run: &Run, at
     let mut kernel = true;
     let mut buf = Vec::new();
     loop {
-        run.wait_if_paused();
+        run.wait_src(top);
         if run.cancelled() {
             return Err(cancelled_err());
         }
@@ -803,6 +811,11 @@ fn run_jobs(mut p: Plan, tracker: &Tracker, threads: usize, journal: Option<(&Jr
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some(j) = jobs.get(i) else { return };
                     let six = run.ix(&j.src_top);
+                    // this job's source paused: its worker waits, the others run on
+                    run.wait_src(&j.src_top);
+                    if run.cancelled() {
+                        return;
+                    }
                     *run.src_cur[six].lock().unwrap() = j.src.file_name().map(|n| n.to_string_lossy().into_owned());
                     run.src_active[six].store(true, Ordering::Relaxed);
                     let jindex = journal.as_ref().map(|(_, jix)| jix[i]);
@@ -2041,6 +2054,42 @@ mod tests {
         t.paused.store(false, Ordering::Relaxed);
         assert_eq!(h.join().unwrap(), 1);
         assert!(base.join("hedef2/2mb.bin").exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn one_cards_pause_holds_only_its_own_source() {
+        let base = base("pause-src");
+        let src = base.join("kaynak");
+        std::fs::create_dir_all(src.join("a")).unwrap();
+        std::fs::create_dir_all(src.join("b")).unwrap();
+        std::fs::create_dir_all(base.join("hedef")).unwrap();
+        std::fs::write(src.join("a/1.bin"), vec![1u8; 4 << 20]).unwrap();
+        std::fs::write(src.join("b/1.bin"), vec![2u8; 4 << 20]).unwrap();
+        let mut t = tracker();
+        let pause_a = Arc::new(AtomicBool::new(true));
+        t.src_pause = vec![(src.join("a"), pause_a.clone())];
+        let t = Arc::new(t);
+        let t2 = t.clone();
+        let (s2, d2) = (src.clone(), base.join("hedef"));
+        let d2m = d2.clone();
+        std::thread::spawn(move || {
+            copy(&[s2.join("a"), s2.join("b")], &d2, &t2, 2);
+        });
+        // b runs to the end while a waits…
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !d2m.join("b/1.bin").exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(d2m.join("b/1.bin").exists(), "the other source runs while one card is paused");
+        assert!(!d2m.join("a/1.bin").exists(), "the paused source copies nothing");
+        // …and resumes when its card does
+        pause_a.store(false, Ordering::Relaxed);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !d2m.join("a/1.bin").exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(d2m.join("a/1.bin").exists(), "the paused source runs once resumed");
         let _ = std::fs::remove_dir_all(&base);
     }
 

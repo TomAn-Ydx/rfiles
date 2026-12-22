@@ -248,6 +248,9 @@ pub struct Tracker {
     pub results: std::sync::Mutex<Vec<(PathBuf, PathBuf)>>,
     /// The engines wait while this is set.
     pub paused: Arc<AtomicBool>,
+    /// Per-source pause, for the Status Center's one-card-per-file view: pausing one
+    /// card waits only its own items, the rest of the batch runs on.
+    pub src_pause: Vec<(PathBuf, Arc<AtomicBool>)>,
     /// Copy speed limit in bytes per second; 0 = none (fast engine only).
     pub limit: std::sync::atomic::AtomicU64,
     /// Check copies after writing them (fast engine only); see [`Tracker::set_verify`].
@@ -285,12 +288,18 @@ impl Tracker {
             cancel,
             results: Default::default(),
             paused: Default::default(),
+            src_pause: Default::default(),
             limit: Default::default(),
             verify: Default::default(),
             ask: None,
             on_source: None,
             on_work: None,
         }
+    }
+
+    /// True when the whole operation is paused, or this source's own card is.
+    pub fn src_paused(&self, top: &Path) -> bool {
+        self.paused.load(Ordering::Relaxed) || self.src_pause.iter().any(|(p, f)| p == top && f.load(Ordering::Relaxed))
     }
 
     /// Reports work in real units, when somebody listens (the speed graph does).
@@ -536,6 +545,10 @@ pub fn transfer_tracked(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tr
     for (i, (src, dst)) in plan.iter().enumerate() {
         if skip[i] {
             continue;
+        }
+        // this engine walks the batch in order: the source's own pause waits here
+        while tracker.src_paused(src) && !tracker.cancel.load(Ordering::Relaxed) {
+            std::thread::sleep(std::time::Duration::from_millis(100));
         }
         if tracker.cancelled() {
             return Ok(false);

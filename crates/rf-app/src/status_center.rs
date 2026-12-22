@@ -438,13 +438,16 @@ fn start_group(
 ) {
     let Some(entity) = cx.try_global::<OpsGlobal>().map(|g| g.0.clone()) else { return };
     let cancel = Arc::new(AtomicBool::new(false));
-    let paused = Arc::new(AtomicBool::new(false));
+    // every card pauses on its own: the engine waits only the paused source's items
+    let mut src_pause: Vec<(std::path::PathBuf, Arc<AtomicBool>)> = Vec::new();
     // questions about the operation go to the window it was started from
     let origin = cx.active_window();
     let (tx, mut rx) = mpsc::unbounded::<Ev>();
     let ids: Vec<u64> = entity.update(cx, |ops, cx| {
         let mut ids = Vec::new();
         for (title, src) in cards {
+            let paused = Arc::new(AtomicBool::new(false));
+            src_pause.push((src.clone(), paused.clone()));
             let id = ops.next;
             ops.next += 1;
             ids.push(id);
@@ -456,7 +459,7 @@ fn start_group(
                 current: None,
                 phase: OpPhase::Pending,
                 cancel: cancel.clone(),
-                paused: paused.clone(),
+                paused,
                 started: Instant::now(),
                 src: Some(src),
                 moving,
@@ -489,7 +492,7 @@ fn start_group(
         }),
         cancel,
     );
-    tracker.paused = paused;
+    tracker.src_pause = src_pause;
     tracker.on_source = Some(Box::new(move |tick| {
         let _ = stx.unbounded_send(Ev::Source(tick));
     }));

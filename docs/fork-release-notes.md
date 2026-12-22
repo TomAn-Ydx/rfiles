@@ -74,6 +74,8 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   come yet wait at 0 % as "Copy Pending" / "Move Pending" (a clock, an empty
   track) and start on their own when the engine reaches them. A single file
   keeps its one card, and extraction already had one card per archive.
+  Pause applies per card: pausing one pauses that file alone — the rest of
+  the batch runs on, and resuming brings just that card back.
 - **A speed graph in every card**: the chevron on a card opens its details —
   the current and the average speed, how much of the work is done, and a
   smooth curve of the speed: it fills the plot from the left for the first
@@ -274,5 +276,5 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   Back and Forward inside Disk usage, the locale's date format offered first
   as a preset, close tabs to the right/left in the command palette, the
   Xwayland fallback, and converter, 7z, date, tag, sort and dropdown fixes.
-- 272 rf-app + 3 ui_strings, 227 rf-linux and 109 rf-core (+ 4 property)
+- 272 rf-app + 3 ui_strings, 228 rf-linux and 109 rf-core (+ 4 property)
   tests pass.
