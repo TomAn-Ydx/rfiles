@@ -69,12 +69,13 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   picture up at once. Pressing Cancel instead closes the window and leaves
   everything exactly as it was. Folders only — Linux has no standard
   per-file picture. The picker is a proper OS-native modal window: the
-  desktop blocks the window it was launched from — its owner, usually the
+  desktop blocks the window it was launched from — its owner, the
   Properties window — while the picker is open, and lets that window work
-  again the moment the picker closes; other windows, the main window
-  included, are not its owner and stay fully usable. The picker wears the
-  eyedropper (pipette) icon in the taskbar and window switcher. Cancel (or
-  the close button) returns without changing anything.
+  again the moment the picker closes. The Properties window is modal in the
+  same way: while it is open the desktop blocks the main window it was
+  opened from, and lets it work again when Properties closes. The picker
+  wears the eyedropper (pipette) icon in the taskbar and window switcher.
+  Cancel (or the close button) returns without changing anything.
 - **The taskbar icon follows the folder**: Plasma and friends show a grouped
   window's launcher icon instead of the window's own, hiding the per-folder
   picture rfiles paints as it navigates; the main window now carries an app

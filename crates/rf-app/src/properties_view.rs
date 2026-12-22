@@ -48,6 +48,10 @@ pub fn open(paths: Vec<PathBuf>, images: Entity<ImageCache>, cx: &mut App) {
         window_min_size: Some(size(px(420.), px(460.))),
         window_background: cx.global::<crate::settings::Settings>().backdrop.appearance(),
         app_id: crate::sys::app_id("rfiles"),
+        // a modal window, like the icon picker: the OS blocks the window it was launched from (the
+        // main window) while this one is up, and lifts the block when it closes. A dialog of a
+        // dialog still works — the picker this window opens is parented to it the same way.
+        kind: WindowKind::Dialog,
         ..TitleBar::window_options()
     };
     if let Err(e) = gpui_kit::open_window(options, cx, move |window, cx| cx.new(|cx| PropsView::new(paths, images, window, cx))) {
