@@ -642,11 +642,12 @@ impl Workspace {
                 if let Some(loc) = parse_location(&text) {
                     let path = match &loc { Location::Path(p) => Some(p.clone()), _ => None };
                     match path {
-                        // a pasted file path: open the file with its associated app and
-                        // show the folder that contains it
+                        // a pasted file path: open it exactly like a double-click (the
+                        // "Opening …" chip, the busy cursor, the failure alert) and show
+                        // the folder that contains it
                         Some(p) if p.is_file() => {
                             let dir = p.parent().map(Path::to_path_buf);
-                            cx.background_spawn(async move { rf_linux::shell::open(&p) }).detach();
+                            crate::folder_view::open_in_background(p, cx);
                             if let Some(dir) = dir {
                                 this.navigate(Location::Path(dir), window, cx);
                             }
