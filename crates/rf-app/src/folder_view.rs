@@ -1048,6 +1048,24 @@ impl FolderView {
         }
     }
 
+    /// The tab strip's and the window's own names: the folder's customized picture
+    /// (its `.directory` entry, the freedesktop way) first, then the kind-of-place
+    /// list. The file list draws folders the same way.
+    pub fn theme_icon_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        if let Location::Path(p) = self.location() {
+            if let Some(custom) = rf_linux::xdg_icons::directory_entry(p) {
+                names.push(custom);
+            }
+        }
+        for n in self.theme_icon() {
+            if !names.iter().any(|have| have == n) {
+                names.push((*n).to_string());
+            }
+        }
+        names
+    }
+
     // ---------- navigation ----------
 
     pub fn navigate(&mut self, to: Location, cx: &mut Context<Self>) {

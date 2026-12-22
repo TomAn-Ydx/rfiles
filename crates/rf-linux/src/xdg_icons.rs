@@ -363,10 +363,24 @@ fn user_dirs() -> &'static Vec<(PathBuf, &'static [&'static str])> {
 
 /// The `Icon=` a folder's own `.directory` file asks for. This is the freedesktop way of giving
 /// one folder a picture of its own, and what makes a "Scripts" folder look unlike the next.
+pub fn directory_entry(path: &Path) -> Option<String> {
+    directory_entry_icon(path)
+}
+
 fn directory_entry_icon(path: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(path.join(".directory")).ok()?;
-    let icon = text.lines().map(str::trim).find_map(|l| l.strip_prefix("Icon="))?.trim();
-    (!icon.is_empty()).then(|| icon.to_string())
+    // the tab strip and the window icon ask every frame; read each folder's
+    // `.directory` once and answer from memory after that
+    static ENTRIES: OnceLock<Mutex<HashMap<std::path::PathBuf, Option<String>>>> = OnceLock::new();
+    let cache = ENTRIES.get_or_init(Default::default);
+    if let Some(hit) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(path) {
+        return hit.clone();
+    }
+    let found = std::fs::read_to_string(path.join(".directory")).ok().and_then(|text| {
+        let icon = text.lines().map(str::trim).find_map(|l| l.strip_prefix("Icon="))?.trim();
+        (!icon.is_empty()).then(|| icon.to_string())
+    });
+    cache.lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_path_buf(), found.clone());
+    found
 }
 
 /// The theme names a folder may be drawn with, most specific first: its own `.directory`

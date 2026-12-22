@@ -37,7 +37,7 @@ pub fn tint(accent: Hsla) -> u32 {
 /// its own theme instead of using these pixels. Whether anything is accepted at all is up to the
 /// window manager (one without `xdg_toplevel_icon_v1` on Wayland, or without a window handle,
 /// says no), so the caller carries on either way.
-pub fn apply(window: &Window, names: &[&'static str], glyph: L, accent: Hsla) {
+pub fn apply(window: &Window, names: &[String], glyph: L, accent: Hsla) {
     let color = tint(accent);
     let key = format!("{}|{}|{color:06x}", names.join(","), glyph.path());
     let images = {
@@ -52,14 +52,14 @@ pub fn apply(window: &Window, names: &[&'static str], glyph: L, accent: Hsla) {
     }
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     {
-        gpui_linux::set_window_icon(window, names.first().copied(), &images);
+        gpui_linux::set_window_icon(window, names.first().map(String::as_str), &images);
     }
     #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
     let _ = window;
 }
 
-fn rasterize(names: &[&'static str], glyph: L, color: u32) -> Bitmaps {
-    let wanted: Vec<String> = names.iter().map(|n| (*n).to_string()).collect();
+fn rasterize(names: &[String], glyph: L, color: u32) -> Bitmaps {
+    let wanted: Vec<String> = names.to_vec();
     let mut drawn: HashMap<u32, Arc<[u8]>> = HashMap::new();
     let mut images = Vec::with_capacity(LAYOUT.len());
     for (size, scale) in LAYOUT {
@@ -136,7 +136,7 @@ mod tests {
     /// square premultiplied RGBA — a compositor rejects anything else.
     #[test]
     fn rasterized_icons_are_square_rgba() {
-        let icons = rasterize(&["folder"], L::Folder, 0xf2b33d);
+        let icons = rasterize(&["folder".to_string()], L::Folder, 0xf2b33d);
         assert!(!icons.is_empty(), "no icon at all: theme lookup and Lucide fallback both empty");
         for (size, _scale, pixels) in &icons {
             assert_eq!(pixels.len(), (*size as usize).pow(2) * 4, "{size}px image is not square RGBA");

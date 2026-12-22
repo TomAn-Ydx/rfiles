@@ -2495,7 +2495,7 @@ impl Workspace {
             let custom = tab.name.clone();
             let title: SharedString = custom.clone().map(SharedString::from).unwrap_or_else(|| v.title(cx).into());
             let icon = v.tab_icon();
-            let themed = v.theme_icon();
+            let themed = v.theme_icon_names();
             let tab_dir = v.location().path().map(Path::to_path_buf);
             let tab_w = if pinned { TAB_PINNED_W } else { unpinned_w };
             // a pinned tab shows no name, so its tooltip is the name (and the folder beside a name of its own)
@@ -2512,7 +2512,7 @@ impl Workspace {
             // the desktop's icon while it loads, and whenever the setting is off
             let mut glyph = Icon::new(icon).size(px(14.)).flex_shrink_0().text_color(if active { p.accent } else { p.text_secondary }).into_any_element();
             if themed_icons {
-                if let Some(im) = self.images.update(cx, |c, cx| c.theme_icon(themed, TAB_ICON_PX, cx)) {
+                if let Some(im) = self.images.update(cx, |c, cx| c.theme_icon_named(&themed, TAB_ICON_PX, cx)) {
                     glyph = img(im).size(px(16.)).flex_shrink_0().into_any_element();
                 }
             }
@@ -5355,11 +5355,15 @@ impl Render for Workspace {
         // a window manager without runtime icon support says no every time, and asking again on
         // every frame would never settle.
         let glyph = self.active_tab().read(cx).tab_icon();
-        let themed = cx.global::<crate::settings::Settings>().desktop_icons.then(|| self.active_tab().read(cx).theme_icon()).unwrap_or(&[]);
+        let themed: Vec<String> = cx
+            .global::<crate::settings::Settings>()
+            .desktop_icons
+            .then(|| self.active_tab().read(cx).theme_icon_names())
+            .unwrap_or_default();
         let tint = crate::window_icon::tint(p.accent);
         let key = format!("{}|{tint:06x}", themed.join(","));
         if self.last_icon.as_deref() != Some(key.as_str()) {
-            crate::window_icon::apply(window, themed, glyph, p.accent);
+            crate::window_icon::apply(window, &themed, glyph, p.accent);
             self.last_icon = Some(key);
         }
         // Keep the saved session current (so it survives a crash or forced shutdown).

@@ -136,6 +136,12 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   shares and recent files carry the desktop's own pictures (the same pipeline
   the file list uses, with its caching); rfiles' glyphs stand in while an icon
   loads or when the setting is off.
+- **A folder's own picture now carries into its tab and the window icon**: a
+  folder that customized its icon (its `.directory` entry, the freedesktop way)
+  shows it in the tab strip and as the window/taskbar icon too, with the
+  Desktop-icons setting on — the same pipeline and caching the rows use; a
+  folder without its own entry keeps its kind's picture (house for home,
+  server for a network share, …).
 - **Appearance → Terminal background**: the integrated terminal's screen can
   follow the app's theme (System) or be fixed to Dark, Light, Green (retro CRT)
   or Orange (retro CRT). The retro screens draw every colour in shades of
