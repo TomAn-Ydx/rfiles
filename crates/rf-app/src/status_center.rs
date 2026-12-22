@@ -1338,40 +1338,18 @@ fn logo_for(moving: bool, is_dir: bool) -> CardLogo {
     }
 }
 
-const FILE_MOVE_PNG: &[u8] = include_bytes!("../assets/icons/file-move.png");
-const DIR_MOVE_PNG: &[u8] = include_bytes!("../assets/icons/folder-move.png");
+const FILE_MOVE_SVG: &[u8] = include_bytes!("../assets/icons/file-move.svg");
+const DIR_MOVE_SVG: &[u8] = include_bytes!("../assets/icons/folder-move.svg");
 
-/// The move logos: the original artwork, tinted to the same colour the Lucide glyphs wear
-/// (`window_icon::tint`), decoded once per (name, colour) — 128 px on disk, drawn at 16.
-fn move_logo(name: &'static str, bytes: &'static [u8], rgb: u32) -> AnyElement {
-    static CACHE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<(&'static str, u32), Option<Arc<gpui_kit::RenderImage>>>>> =
-        std::sync::LazyLock::new(Default::default);
-    let decoded = {
-        let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        match cache.get(&(name, rgb)) {
-            Some(hit) => hit.clone(),
-            None => {
-                let d = image::load_from_memory(bytes)
-                    .ok()
-                    .map(|d| {
-                        let mut img = d.to_rgba8();
-                        // keep the shape's alpha, wear the palette colour
-                        for q in img.pixels_mut() {
-                            if q[3] > 0 {
-                                q[0] = ((rgb >> 16) & 0xFF) as u8;
-                                q[1] = ((rgb >> 8) & 0xFF) as u8;
-                                q[2] = (rgb & 0xFF) as u8;
-                            }
-                        }
-                        Arc::new(gpui_kit::RenderImage::new(vec![image::Frame::new(img)]))
-                    });
-                cache.insert((name, rgb), d.clone());
-                d
-            }
-        }
-    };
-    decoded.map(|im| img(im).size(px(16.)).flex_shrink_0().into_any_element())
-        .unwrap_or_else(|| Icon::new(L::Folder).size(px(16.)).into_any_element())
+/// The move logos: vector traces of the original pictures, drawn like the Lucide glyphs —
+/// `currentColor` tinted with the same colour, so they match the copy icons in every theme.
+fn move_logo(source: &'static [u8], color: gpui_kit::Hsla) -> AnyElement {
+    svg()
+        .data(source)
+        .size(px(16.))
+        .flex_shrink_0()
+        .text_color(color)
+        .into_any_element()
 }
 
 /// The Status Center flyout under the title-bar button, with a click-away layer behind it.
@@ -1554,12 +1532,11 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette) -> AnyElement {
         _ => color,
     };
     // the card's logo: the kind of work at a glance; other operations keep their phase glyph
-    let tint = crate::window_icon::tint(icon_color);
     let logo_el: AnyElement = match op.logo {
         Some(CardLogo::FileCopy) => Icon::new(L::Files).size(px(16.)).text_color(icon_color).into_any_element(),
         Some(CardLogo::DirCopy) => Icon::new(L::Folders).size(px(16.)).text_color(icon_color).into_any_element(),
-        Some(CardLogo::FileMove) => move_logo("file", FILE_MOVE_PNG, tint),
-        Some(CardLogo::DirMove) => move_logo("dir", DIR_MOVE_PNG, tint),
+        Some(CardLogo::FileMove) => move_logo(FILE_MOVE_SVG, icon_color),
+        Some(CardLogo::DirMove) => move_logo(DIR_MOVE_SVG, icon_color),
         Some(CardLogo::Archive) => Icon::new(L::FileArchive).size(px(16.)).text_color(icon_color).into_any_element(),
         Some(CardLogo::Delete) => Icon::new(L::Trash).size(px(16.)).text_color(icon_color).into_any_element(),
         Some(CardLogo::Convert) => Icon::new(L::FilePen).size(px(16.)).text_color(icon_color).into_any_element(),

@@ -75,7 +75,7 @@ mod quick_search;
 mod recycle_view;
 mod theme;
 mod workspace;
-pub mod window_icon;
+mod window_icon;
 mod sys;
 mod search_filters;
 
