@@ -92,6 +92,9 @@ pub struct Picker {
     decoding: bool,
     /// the grid's scroll position, for the overlay scrollbar
     scroll: ScrollHandle,
+    /// the two dropdown lists' scroll positions, for their overlay scrollbars
+    dd_scroll1: ScrollHandle,
+    dd_scroll2: ScrollHandle,
 }
 
 impl Picker {
@@ -129,6 +132,8 @@ impl Picker {
             menu: 0,
             decoding: false,
             scroll: ScrollHandle::new(),
+            dd_scroll1: ScrollHandle::new(),
+            dd_scroll2: ScrollHandle::new(),
         };
         this.load_theme(cx);
         this
@@ -271,6 +276,8 @@ impl Picker {
             .child(Icon::new(L::ChevronDown).size(px(14.)).text_color(p.text_secondary))
             .on_click(cx.listener(move |this: &mut Picker, _, _, cx| {
                 this.menu = if this.menu == which { 0 } else { which };
+                // the root's click-away must not see this click and close what it just opened
+                cx.stop_propagation();
                 cx.notify();
             }))
             .into_any_element()
@@ -278,7 +285,15 @@ impl Picker {
 
     /// The open dropdown's list, hanging under its button (the button's wrapper is `relative`)
     /// and painted over everything through `deferred`.
-    fn dropdown_list(&self, which: u8, items: Vec<String>, selected: usize, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn dropdown_list(
+        &self,
+        which: u8,
+        items: Vec<String>,
+        selected: usize,
+        p: &Palette,
+        scroll: &ScrollHandle,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mut list = v_flex()
             .id("picker-ddlist")
             .absolute()
@@ -287,6 +302,7 @@ impl Picker {
             .w(px(260.))
             .max_h(px(340.))
             .overflow_y_scroll()
+            .track_scroll(scroll)
             .py_1()
             .rounded(theme::RADIUS_SM)
             .border_1()
@@ -324,6 +340,10 @@ impl Picker {
                     })),
             );
         }
+        // the overlay scrollbar, like the icon grid's: last child, painted over the list
+        list = list.child(
+            Scrollbar::vertical(scroll).id(("picker-ddscroll", which as usize)).mode(ScrollbarMode::Scrolling),
+        );
         list.into_any_element()
     }
 
@@ -392,13 +412,13 @@ impl Render for Picker {
         let mut dd1 = div().relative().child(self.dropdown_btn(1, self.theme.clone(), &p, cx));
         if self.menu == 1 {
             let sel = self.themes.iter().position(|t| *t == self.theme).unwrap_or(0);
-            dd1 = dd1.child(deferred(self.dropdown_list(1, self.themes.clone(), sel, &p, cx)).with_priority(2));
+            dd1 = dd1.child(deferred(self.dropdown_list(1, self.themes.clone(), sel, &p, &self.dd_scroll1, cx)).with_priority(2));
         }
         let cat_label =
             if self.cat == 0 { crate::t!("All").to_string() } else { self.cats.get(self.cat - 1).cloned().unwrap_or_default() };
         let mut dd2 = div().relative().child(self.dropdown_btn(2, cat_label, &p, cx));
         if self.menu == 2 {
-            dd2 = dd2.child(deferred(self.dropdown_list(2, cat_items, self.cat, &p, cx)).with_priority(2));
+            dd2 = dd2.child(deferred(self.dropdown_list(2, cat_items, self.cat, &p, &self.dd_scroll2, cx)).with_priority(2));
         }
 
         let header = h_flex()
@@ -505,9 +525,21 @@ impl Render for Picker {
                     .child(div().child(crate::t!("OK"))),
             );
 
-        // a solid surface: the picker floats over the desktop, it does not blur it
-        let mut root = v_flex().size_full().p_4().bg(p.card_bg);
-        root = root
+        // a solid surface: the picker floats over the desktop, it does not blur it. A click
+        // anywhere that is not a button or a list row bubbles to here and closes an open
+        // dropdown (the dropdown buttons stop propagation, so opening one survives its own
+        // click); the grid behind keeps scrolling, which a full-window layer used to disturb.
+        let root = v_flex()
+            .id("picker-root")
+            .size_full()
+            .p_4()
+            .bg(p.card_bg)
+            .on_click(cx.listener(|this: &mut Picker, _, _, cx| {
+                if this.menu != 0 {
+                    this.menu = 0;
+                    cx.notify();
+                }
+            }))
             .child(
                 v_flex()
                     .gap_1()
@@ -518,24 +550,6 @@ impl Render for Picker {
             .child(header)
             .child(body)
             .child(footer);
-        // a dropdown's list is painted over everything through `deferred`; this layer only
-        // catches the click-away that closes it
-        if self.menu != 0 {
-            let size = window.bounds().size;
-            root = root.child(
-                div()
-                    .id("picker-away")
-                    .absolute()
-                    .top(px(0.))
-                    .left(px(0.))
-                    .w(size.width)
-                    .h(size.height)
-                    .on_click(cx.listener(|this: &mut Picker, _, _, cx| {
-                        this.menu = 0;
-                        cx.notify();
-                    })),
-            );
-        }
         root
     }
 }
