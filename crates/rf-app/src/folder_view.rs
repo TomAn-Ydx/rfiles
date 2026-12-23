@@ -627,6 +627,9 @@ pub struct FolderView {
     hbar_grab: std::rc::Rc<std::cell::Cell<f32>>,
     col_live: Option<[f32; 15]>,
     col_save_gen: u64,
+    /// The other pane of a split tab: "same layout in both panes" mirrors a layout change through
+    /// it (wired by the workspace whenever the split changes).
+    pub(crate) sibling: Option<WeakEntity<FolderView>>,
     pub(crate) grid_style: GridStyle,
     content_width: Pixels,
     pub(crate) entries: Vec<Entry>,
@@ -871,6 +874,7 @@ impl FolderView {
             hbar_grab: std::rc::Rc::new(std::cell::Cell::new(0.)),
             col_live: None,
             col_save_gen: 0,
+            sibling: None,
             grid_style: GridStyle::Tiles,
             content_width: px(900.),
             entries: Vec::new(),
@@ -3380,31 +3384,47 @@ impl FolderView {
         self.set_layout(m, GridStyle::Tiles, cx)
     }
 
-    /// View + grid look (Cards and List are grid styles).
+    /// View + grid look (Cards and List are grid styles). With "same layout in both panes" on,
+    /// a split tab's other pane follows the change at once.
     pub fn set_layout(&mut self, m: ViewMode, style: GridStyle, cx: &mut Context<Self>) {
-        let style = if m == ViewMode::Grid { style } else { self.grid_style };
-        if self.view_mode != m || self.grid_style != style {
-            let was_photos = self.photos();
-            self.view_mode = m;
-            self.grid_style = style;
-            // Photos groups by month (the headers are its months); what it put on it takes off again on leaving, one the user chose stays
-            if self.photos() && self.group == GroupBy::None {
-                self.group = GroupBy::Month;
-                self.photo_group = true;
-                self.rebuild_visible();
-            } else if was_photos && !self.photos() && std::mem::take(&mut self.photo_group) && self.group == GroupBy::Month {
-                self.group = GroupBy::None;
-                self.rebuild_visible();
+        let sync = cx.global::<crate::settings::Settings>().dual_pane_same_layout;
+        if self.apply_layout(m, style, cx) && sync {
+            if let Some(sib) = self.sibling.clone().and_then(|w| w.upgrade()) {
+                sib.update(cx, |v, cx| {
+                    v.apply_layout(m, style, cx);
+                });
             }
-            // (folding is the details list's and the grid's: every item is back in Columns)
-            if !self.collapsed.is_empty() && m == ViewMode::Columns {
-                self.collapsed.clear();
-                self.rebuild_visible();
-            }
-            self.scroll.scroll_to_item(0, ScrollStrategy::Top);
-            self.remember_layout(cx);
-            cx.notify();
         }
+    }
+
+    /// The change itself, on this pane alone: `true` when the view or grid look differed and was
+    /// applied (and remembered for the folder).
+    fn apply_layout(&mut self, m: ViewMode, style: GridStyle, cx: &mut Context<Self>) -> bool {
+        let style = if m == ViewMode::Grid { style } else { self.grid_style };
+        if self.view_mode == m && self.grid_style == style {
+            return false;
+        }
+        let was_photos = self.photos();
+        self.view_mode = m;
+        self.grid_style = style;
+        // Photos groups by month (the headers are its months); what it put on it takes off again on leaving, one the user chose stays
+        if self.photos() && self.group == GroupBy::None {
+            self.group = GroupBy::Month;
+            self.photo_group = true;
+            self.rebuild_visible();
+        } else if was_photos && !self.photos() && std::mem::take(&mut self.photo_group) && self.group == GroupBy::Month {
+            self.group = GroupBy::None;
+            self.rebuild_visible();
+        }
+        // (folding is the details list's and the grid's: every item is back in Columns)
+        if !self.collapsed.is_empty() && m == ViewMode::Columns {
+            self.collapsed.clear();
+            self.rebuild_visible();
+        }
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.remember_layout(cx);
+        cx.notify();
+        true
     }
 
     /// A group's header line of the grouped Grid (and of Photos), `height` high; a click selects the group, its arrow folds it.

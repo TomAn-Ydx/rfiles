@@ -698,6 +698,9 @@ pub struct Settings {
     pub pane_nav_buttons: bool,
     /// The first pane's share of a split tab (drag the divider; a double click halves it).
     pub dual_pane_split: f32,
+    /// In dual pane, changing the layout in one pane changes it in the other at once. Off: every
+    /// pane keeps its own.
+    pub dual_pane_same_layout: bool,
     pub menu: MenuPrefs,
     pub smooth_scroll: bool,
     /// How far the wheel scrolls (Settings → Scrolling).
@@ -932,6 +935,7 @@ impl Default for Settings {
             dual_pane_paths: true,
             pane_nav_buttons: false,
             dual_pane_split: 0.5,
+            dual_pane_same_layout: true,
             menu: MenuPrefs::default(),
             smooth_scroll: true,
             scroll_speed: ScrollSpeed::Normal,

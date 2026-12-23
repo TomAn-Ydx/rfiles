@@ -269,6 +269,10 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   you left them. (Before, only the left pane's folder was saved, so a dual pane
   was forgotten between launches.) Settings files from before this change load
   fine; their sessions come back single-pane, as before.
+- **Same layout in both panes** (Settings → Dual pane, on by default): changing
+  the layout in one pane of a split tab — Details, Grid, Cards, List, Photos or
+  Columns — changes it in the other at once; switched off, every pane keeps its
+  own.
 - **Copies to network and FUSE mounts no longer die on the fast path**: copying a file whose
   `copy_file_range` the kernel path can't do (an SMB mount through kio-fuse answers *Inappropriate
   ioctl for device*, for one) now falls back to plain reads and writes instead of failing — the

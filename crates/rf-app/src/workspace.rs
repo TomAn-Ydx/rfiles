@@ -1161,6 +1161,7 @@ impl Workspace {
             self.tabs[ix].right = Some(view);
             self.tabs[ix].right_active = true;
         }
+        self.wire_siblings(ix, cx);
         self.focus_active(window, cx);
         cx.notify();
     }
@@ -1177,7 +1178,21 @@ impl Workspace {
         self.tabs[ix].left.update(cx, |v, _| v.dual = true);
         self.tabs[ix].right = Some(view);
         self.tabs[ix].right_active = false;
+        self.wire_siblings(ix, cx);
         cx.notify();
+    }
+
+    /// Points each pane of a split tab at the other one, so "same layout in both panes" can
+    /// mirror a layout change across them; a single pane carries no sibling.
+    fn wire_siblings(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let left = self.tabs[ix].left.clone();
+        let right = self.tabs[ix].right.clone();
+        let right_w = right.as_ref().map(|r| r.downgrade());
+        let left_w = left.downgrade();
+        left.update(cx, |v, _| v.sibling = right_w);
+        if let Some(r) = right {
+            r.update(cx, |v, _| v.sibling = Some(left_w));
+        }
     }
 
     /// The pane next to `view` when its tab is split.
@@ -1911,13 +1926,17 @@ impl Workspace {
 
     /// Closes the focused pane of a split tab; the other one stays.
     fn close_active_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let t = &mut self.tabs[self.active];
-        let Some(right) = t.right.take() else { return };
-        if !t.right_active {
-            t.left = right;
+        let ix = self.active;
+        {
+            let t = &mut self.tabs[ix];
+            let Some(right) = t.right.take() else { return };
+            if !t.right_active {
+                t.left = right;
+            }
+            t.right_active = false;
+            t.left.update(cx, |v, _| v.leave_split());
         }
-        t.right_active = false;
-        t.left.update(cx, |v, _| v.leave_split());
+        self.wire_siblings(ix, cx);
         self.focus_active(window, cx);
         cx.notify();
     }

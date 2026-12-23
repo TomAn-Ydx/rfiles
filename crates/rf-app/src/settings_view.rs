@@ -1065,6 +1065,13 @@ fn general(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<
 
     v.push(section(p, t!("Dual pane")));
     v.push(card(p, L::Columns2, t!("Open new tabs in dual pane"), None, sw("dual-new", p, s.dual_pane_new_tabs, |s, v| s.dual_pane_new_tabs = v)));
+    v.push(card(
+        p,
+        L::LayoutGrid,
+        t!("Same layout in both panes"),
+        Some(t!("Changing the layout in one pane changes it in the other; off, every pane keeps its own.")),
+        sw("dual-same-layout", p, s.dual_pane_same_layout, |s, v| s.dual_pane_same_layout = v),
+    ));
     {
         use crate::settings::DualPaneClose as C;
         v.push(card(

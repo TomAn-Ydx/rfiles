@@ -7057,5 +7057,15 @@
   "id": "b355c54b",
   "en": "Hide terminal",
   "new": true
+ },
+ {
+  "id": "3ac5713e",
+  "en": "Same layout in both panes",
+  "new": true
+ },
+ {
+  "id": "168da7b9",
+  "en": "Changing the layout in one pane changes it in the other; off, every pane keeps its own.",
+  "new": true
  }
 ]
