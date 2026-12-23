@@ -147,6 +147,7 @@ pub struct Workspace {
     applied_backdrop: Option<crate::settings::BackdropPref>,
     /// Address-bar folder completions for the typed text, and the highlighted one.
     addr_suggest: Vec<PathBuf>,
+    addr_scroll: ScrollHandle,
     addr_sel: Option<usize>,
     _addr_task: Option<Task<()>>,
     search: Entity<InputState>,
@@ -768,6 +769,7 @@ impl Workspace {
             frame_dark: None,
             applied_backdrop: None,
             addr_suggest: Vec::new(),
+            addr_scroll: ScrollHandle::new(),
             addr_sel: None,
             _addr_task: None,
             search,
@@ -2013,8 +2015,9 @@ impl Workspace {
         // "@pro": the matching folder aliases
         if text.trim_start().starts_with(crate::aliases::PREFIX) && !text.contains(['\\', '/']) {
             self._addr_task = None;
-            self.addr_suggest = crate::aliases::matches(&text).into_iter().map(|(_, p)| p).take(8).collect();
+            self.addr_suggest = crate::aliases::matches(&text).into_iter().map(|(_, p)| p).collect();
             self.addr_sel = None;
+            self.addr_scroll.scroll_to_item(0);
             cx.notify();
             return;
         }
@@ -2028,13 +2031,17 @@ impl Workspace {
         // items" says: typing a name is asking for it, hidden or not
         let s = cx.global::<crate::settings::Settings>();
         let hidden = s.show_hidden || s.addr_show_dot_files;
-        let work = cx.background_spawn(async move { rf_linux::complete::complete_dirs(&expanded, 8, hidden) });
+        let work = cx.background_spawn(async move {
+            // no cap on the list: every matching folder, however many; the dropdown scrolls
+            rf_linux::complete::complete_dirs(&expanded, usize::MAX / 4, hidden)
+        });
         self._addr_task = Some(cx.spawn(async move |this, cx| {
             let list = work.await;
             let _ = this.update(cx, |ws, cx| {
                 if ws.editing_address {
                     ws.addr_suggest = list;
                     ws.addr_sel = None;
+                    ws.addr_scroll.scroll_to_item(0);
                     cx.notify();
                 }
             });
@@ -2070,12 +2077,17 @@ impl Workspace {
         let n = self.addr_suggest.len();
         match ev.keystroke.key.as_str() {
             "down" => {
-                self.addr_sel = Some(self.addr_sel.map_or(0, |i| (i + 1) % n));
+                let ix = self.addr_sel.map_or(0, |i| (i + 1) % n);
+                self.addr_sel = Some(ix);
+                // keep the highlight in sight once the list outgrows the dropdown
+                self.addr_scroll.scroll_to_item(ix);
                 cx.stop_propagation();
                 cx.notify();
             }
             "up" => {
-                self.addr_sel = Some(self.addr_sel.map_or(n - 1, |i| (i + n - 1) % n));
+                let ix = self.addr_sel.map_or(n - 1, |i| (i + n - 1) % n);
+                self.addr_sel = Some(ix);
+                self.addr_scroll.scroll_to_item(ix);
                 cx.stop_propagation();
                 cx.notify();
             }
@@ -2087,29 +2099,16 @@ impl Workspace {
         }
     }
 
-    fn render_suggestions(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn render_suggestions(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.editing_address || self.addr_suggest.is_empty() {
             return None;
         }
         let alias_mode = self.address.read(cx).value().trim_start().starts_with(crate::aliases::PREFIX);
-        let mut list = v_flex()
-            .absolute()
-            .top(px(38.))
-            .left_0()
-            .right_0()
-            .py_1()
-            // hover and clicks stay on the list: the rows behind it must not light up, get
-            // tooltips or be selected while the suggestions are up
-            .occlude()
-            .rounded(theme::RADIUS)
-            .bg(p.card_bg)
-            .border_1()
-            .border_color(p.border)
-            .shadow_lg();
+        let mut rows: Vec<Stateful<Div>> = Vec::new();
         for (i, path) in self.addr_suggest.iter().enumerate() {
             let sel = self.addr_sel == Some(i);
             let target = path.clone();
-            list = list.child(
+            rows.push(
                 h_flex()
                     .id(("addr-sug", i))
                     .mx_1()
@@ -2140,7 +2139,39 @@ impl Workspace {
                     ),
             );
         }
-        Some(deferred(list).with_priority(2).into_any_element())
+        // the dropdown grows to half the window and no further; a list that outgrows it scrolls,
+        // and the scrollbar stays in sight for as long as there is something left to see
+        let max_px = (f32::from(window.viewport_size().height) * 0.5).min(344.0);
+        let mut card = v_flex()
+            .absolute()
+            .top(px(38.))
+            .left_0()
+            .right_0()
+            // hover and clicks stay on the list: the rows behind it must not light up, get
+            // tooltips or be selected while the suggestions are up
+            .occlude()
+            .rounded(theme::RADIUS)
+            .bg(p.card_bg)
+            .border_1()
+            .border_color(p.border)
+            .shadow_lg()
+            .child(
+                v_flex()
+                    .id("addr-sug-scroll")
+                    .py_1()
+                    .max_h(px(max_px))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.addr_scroll)
+                    .children(rows),
+            );
+        if self.addr_suggest.len() as f32 * 28.0 + 8.0 > max_px {
+            card = card.child(
+                Scrollbar::vertical(&self.addr_scroll)
+                    .id("addr-sug-scrollbar")
+                    .mode(ScrollbarMode::Always),
+            );
+        }
+        Some(deferred(card).with_priority(2).into_any_element())
     }
 
     /// F4: shows the active tab's terminal pane (starting a shell the first time) or hides it.
@@ -3255,7 +3286,7 @@ impl Workspace {
 
     /// Navigation row: back / forward / up / refresh, the Omnibar (one box for path, search and
     /// commands, like Files) and the Status Center button.
-    fn render_toolbar(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_toolbar(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let popups_open = self.popups_open(cx);
         let tab = self.active_tab().read(cx);
         let can_back = tab.can_back(cx);
@@ -3271,7 +3302,7 @@ impl Workspace {
             _ => (!live_query.is_empty()).then_some(live_query),
         };
 
-        let suggestions = self.render_suggestions(p, cx);
+        let suggestions = self.render_suggestions(p, window, cx);
         let field: AnyElement = if searching {
             Input::new(&self.search).appearance(false).cleanable(true).into_any_element()
         } else if self.editing_address {
@@ -5401,7 +5432,7 @@ impl Render for Workspace {
         self.sidebar_kb_ring = (cycle && self.sidebar_focus.is_focused(window)).then_some(self.sidebar_kb);
         let vertical_rail = vertical_tabs.then(|| self.render_vertical_tabs(&p, cx));
         let titlebar = self.render_titlebar(&p, cx);
-        let toolbar = self.render_toolbar(&p, cx);
+        let toolbar = self.render_toolbar(&p, window, cx);
         let commandbar = self.render_commandbar(&p, cx);
         let filter_strip = self.render_filter_bar(&p, window, cx);
         // the command bar acts on folder contents: not on Home, Settings, the Recycle Bin…

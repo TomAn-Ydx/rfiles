@@ -94,6 +94,10 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   the like join the suggestion list even while hidden items stay off, so
   typing `.` after a `/` brings up every dot folder in one; switched off, the
   list follows "Show hidden items" again.
+- **The address bar's suggestion list has no eight-entry cap**: it completes
+  every matching folder, and a list that outgrows the dropdown scrolls — the
+  scrollbar stays in sight for as long as there is something left to see, and
+  the Up/Down keys keep the highlighted entry in view.
 - **The Status Center button animates while jobs run**: its icon becomes a
   loader circle spinning one turn per 0.9 s (the progress bar underneath is
   gone — progress is one click away in the panel). The loader stands still
