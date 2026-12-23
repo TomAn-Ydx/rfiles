@@ -677,7 +677,18 @@ impl Workspace {
                 this.addr_sel = None;
                 if this.editing_address {
                     let text = input.read(cx).value().to_string();
-                    this.update_suggestions(text, cx);
+                    // a run of slashes cannot be typed outside the two exceptions (a leading
+                    // "//" and a leading "scheme://"): the box is kept in tidy form and the
+                    // suggestions follow it; a ">command" is left alone, slashes and all
+                    let tidy = if text.trim_start().starts_with('>') {
+                        text.clone()
+                    } else {
+                        tidy_slashes(&text)
+                    };
+                    if tidy != text {
+                        input.update(cx, |i, cx| i.set_value(tidy.clone(), window, cx));
+                    }
+                    this.update_suggestions(tidy, cx);
                 }
             }
             _ => {}
@@ -2070,8 +2081,29 @@ impl Workspace {
         }
     }
 
-    /// Up/Down move the highlight; Escape closes the list.
+    /// Up/Down move the highlight; Escape closes the list; a "/" that would land inside a run
+    /// of slashes never reaches the box at all.
     fn address_key(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        // the address bar allows runs of slashes in two places only — a leading "//" (UNC) and
+        // a leading "scheme://" — and a typed run would only be corrected away afterwards;
+        // dropping the key here keeps the caret and the undo history out of it. A ">command"
+        // or a "shell:" link is exempt, slashes and all.
+        if self.editing_address && ev.keystroke.key == "/" && !ev.keystroke.modifiers.modified() {
+            let value = self.address.read(cx).value().to_string();
+            let exempt = value.trim_start().starts_with('>')
+                || value.trim_start().to_lowercase().starts_with("shell:");
+            if !exempt {
+                let range = self.address.read(cx).selected_range();
+                let mut typed = String::with_capacity(value.len() + 1);
+                typed.push_str(&value[..range.start.min(value.len())]);
+                typed.push('/');
+                typed.push_str(&value[range.end.min(value.len())..]);
+                if tidy_slashes(&typed) != typed {
+                    cx.stop_propagation();
+                }
+            }
+            return;
+        }
         if !self.editing_address || self.addr_suggest.is_empty() {
             return;
         }
