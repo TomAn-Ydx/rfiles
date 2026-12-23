@@ -1434,6 +1434,9 @@ pub fn render_flyout(ops: &Entity<Ops>, p: &Palette, top: Pixels, cx: &App) -> O
                     .id("sc-away")
                     .absolute()
                     .inset_0()
+                    // swallow hover and clicks so the file list behind stays inert while the
+                    // flyout is up; once it closes the layer is gone and the list reacts again
+                    .occlude()
                     .on_mouse_down(MouseButton::Left, move |_, _, cx| close_e.update(cx, |o, cx| o.close(cx)))
                     .on_mouse_down(MouseButton::Right, {
                         let e = ops.clone();
