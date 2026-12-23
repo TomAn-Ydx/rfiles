@@ -114,6 +114,19 @@ pub fn custom_keys(action: &str, cx: &App) -> Option<String> {
         .map(|(k, _)| k.clone())
 }
 
+/// The keys a command answers to right now, shown as a hint: the user's custom binding when
+/// they set one, otherwise the command's built-in keys — the same as Settings → Keyboard
+/// shortcuts displays. `None` when the command has no built-in keys of its own.
+pub fn active_keys(action: &str, cx: &App) -> Option<String> {
+    if let Some(k) = custom_keys(action, cx) {
+        return Some(pretty(&k));
+    }
+    crate::command_palette::shortcut_entries()
+        .into_iter()
+        .find(|(_, _, a)| a == action)
+        .and_then(|(_, keys, _)| (!keys.is_empty()).then(|| keys.to_string()))
+}
+
 /// A shortcut as compared between commands: "Ctrl+Shift+K" and "ctrl-shift-k" are the same,
 /// as are the arrows and Del of the built-in list and the names GPUI gives those keys.
 pub fn canon(shown: &str) -> String {

@@ -164,6 +164,10 @@ v0.17.0 merges are recorded below. Everything below describes the state of
 - The single selected file's name and size; `Calculating…` while a copy or
   move scans the batch; an `Opening …` chip while an app launch is in flight,
   with the theme's busy cursor, like Dolphin.
+- **The terminal button's key hint follows Settings**: the status bar's
+  terminal button and the terminal pane's hide button now show the key the
+  terminal is bound to — your custom binding from Settings → Keyboard
+  shortcuts, or the built-in F4 — instead of a hardcoded hint.
 
 ## Settings
 

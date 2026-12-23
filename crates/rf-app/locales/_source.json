@@ -7052,5 +7052,10 @@
   "id": "421cf536",
   "en": "Select Icon",
   "new": true
+ },
+ {
+  "id": "b355c54b",
+  "en": "Hide terminal",
+  "new": true
  }
 ]

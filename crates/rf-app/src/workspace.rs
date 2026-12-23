@@ -3634,7 +3634,14 @@ impl Workspace {
                 .items_center()
                 .justify_center()
                 .rounded(theme::RADIUS_SM)
-                .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Open terminal")).build(w, cx))
+                .tooltip(|w, cx| {
+                    // the key hint follows the binding set in Settings → Keyboard shortcuts
+                    let tip = match crate::keymap_editor::active_keys("ToggleTerminal", cx) {
+                        Some(k) => format!("{}  ({k})", t!("Open terminal")),
+                        None => t!("Open terminal").to_string(),
+                    };
+                    gpui_kit::component::tooltip::Tooltip::new(tip).build(w, cx)
+                })
                 .when(f.term_open, |d| d.bg(p.selection).text_color(p.accent))
                 .when(!f.term_open, |d| d.hover(|s| s.bg(p.hover)))
                 .child(Icon::new(L::SquareTerminal).size(isz))
@@ -5619,7 +5626,14 @@ impl Render for Workspace {
                             .justify_center()
                             .rounded(theme::RADIUS_SM)
                             .hover(|s| s.bg(p.hover).text_color(p.text))
-                            .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Hide terminal  (F4)")).build(w, cx))
+                            .tooltip(|w, cx| {
+                                // the key hint follows the binding set in Settings → Keyboard shortcuts
+                                let tip = match crate::keymap_editor::active_keys("ToggleTerminal", cx) {
+                                    Some(k) => format!("{}  ({k})", t!("Hide terminal")),
+                                    None => t!("Hide terminal").to_string(),
+                                };
+                                gpui_kit::component::tooltip::Tooltip::new(tip).build(w, cx)
+                            })
                             .on_click(cx.listener(|this, _, window, cx| this.toggle_terminal(window, cx)))
                             .child(Icon::new(L::X).size(px(14.))),
                     );
