@@ -754,6 +754,9 @@ pub struct Settings {
     pub show_system_files: bool,
     /// Names starting with "." count as hidden when off.
     pub show_dot_files: bool,
+    /// The address bar's completion list includes names starting with a dot (".config", …) even
+    /// while hidden items are off.
+    pub addr_show_dot_files: bool,
     /// Linux: how drives are named.
     pub drive_names: DriveNames,
     /// Linux: the address bar shows a network folder as its address (`smb://nas/media`)
@@ -964,6 +967,7 @@ impl Default for Settings {
             columns: ColumnPrefs::default(),
             show_system_files: false,
             show_dot_files: true,
+            addr_show_dot_files: true,
             drive_names: DriveNames::Auto,
             address_shows_url: true,
             show_thumbnails: true,

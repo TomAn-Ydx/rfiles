@@ -2024,7 +2024,10 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let hidden = cx.global::<crate::settings::Settings>().show_hidden;
+        // dot entries join the list whenever the address-bar option is on, whatever "Show hidden
+        // items" says: typing a name is asking for it, hidden or not
+        let s = cx.global::<crate::settings::Settings>();
+        let hidden = s.show_hidden || s.addr_show_dot_files;
         let work = cx.background_spawn(async move { rf_linux::complete::complete_dirs(&expanded, 8, hidden) });
         self._addr_task = Some(cx.spawn(async move |this, cx| {
             let list = work.await;

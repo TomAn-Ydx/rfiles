@@ -2073,7 +2073,7 @@ pub fn group_ix(g: &str) -> usize {
 
 fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     let mut v = vec![section(p, t!("Appearance"))];
-    let (h, dot) = (s.show_hidden, s.show_dot_files);
+    let (h, dot, addr) = (s.show_hidden, s.show_dot_files, s.addr_show_dot_files);
     let pp = *p;
     v.push(expander(
         "hidden",
@@ -2090,6 +2090,12 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                     t!("Show files that start with a dot"),
                     Some(t!("When off, items such as .git and .config are treated as hidden")),
                     switch("h3", &pp, dot, move |_, cx| settings::update(cx, |s| s.show_dot_files = !dot)),
+                ),
+                sub(
+                    &pp,
+                    t!("Show files that start with a dot in the address bar"),
+                    Some(t!("The address bar's list includes names starting with a dot, like .config, even while hidden items stay off.")),
+                    switch("h4", &pp, addr, move |_, cx| settings::update(cx, |s| s.addr_show_dot_files = !addr)),
                 ),
             ]
         },

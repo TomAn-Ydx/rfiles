@@ -7067,5 +7067,15 @@
   "id": "168da7b9",
   "en": "Changing the layout in one pane changes it in the other; off, every pane keeps its own.",
   "new": true
+ },
+ {
+  "id": "1bafeca9",
+  "en": "Show files that start with a dot in the address bar",
+  "new": true
+ },
+ {
+  "id": "b420c136",
+  "en": "The address bar's list includes names starting with a dot, like .config, even while hidden items stay off.",
+  "new": true
  }
 ]
