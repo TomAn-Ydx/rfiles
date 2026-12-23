@@ -126,6 +126,9 @@ pub fn current(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
             .id("flyout-layer")
             .absolute()
             .inset_0()
+            // swallow hover and clicks so the file list behind stays inert while the panel is up;
+            // once it closes the layer is gone and the list reacts again
+            .occlude()
             .on_mouse_down(MouseButton::Left, move |_, _, cx| dismiss(cx))
             .on_mouse_down(MouseButton::Right, move |_, _, cx| dismiss(cx))
             .child(

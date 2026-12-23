@@ -152,6 +152,10 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   while their menu is open.
 - The expandable-folders toggle lives in the command bar.
 - The breadcrumb collapses only when the bar really runs out of room.
+- **Flyouts and menus occlude the file list behind them**: while the Layout
+  panel or a toolbar menu is up, its full-window layer swallows hover and
+  clicks — no row lights up under the pointer; closing the panel or menu
+  hands the pointer back.
 
 ## Status bar
 

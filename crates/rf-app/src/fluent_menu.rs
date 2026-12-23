@@ -614,6 +614,9 @@ impl Render for MenuView {
             .id("menu-layer")
             .absolute()
             .inset_0()
+            // swallow hover and clicks so the file list behind stays inert while the menu is up;
+            // once it closes the layer is gone and the list reacts again
+            .occlude()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|m, ev: &KeyDownEvent, window, cx| m.on_key(ev, window, cx)))
             // click-away
