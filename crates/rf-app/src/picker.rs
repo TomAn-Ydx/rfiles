@@ -47,7 +47,7 @@ pub(crate) fn serve(cx: &mut App) {
         use futures::StreamExt;
         while let Some((req, reply, close)) = rx.next().await {
             let (images, places) = (images.clone(), places.clone());
-            cx.update(|cx| open(req, reply, close, places, images, cx));
+            let _ = cx.update(|cx| open(req, reply, close, places, images, cx));
         }
     })
     .detach();
@@ -67,7 +67,70 @@ pub(crate) fn serve(cx: &mut App) {
     .detach();
 }
 
-fn open(req: Request, reply: oneshot::Sender<Outcome>, close: oneshot::Receiver<()>, places: Entity<Places>, images: Entity<ImageCache>, cx: &mut App) {
+/// What the command line asks for (`rfiles --pick-file` and friends).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    /// One existing file.
+    File,
+    /// One folder.
+    Folder,
+    /// Several existing files.
+    Files,
+}
+
+/// The standalone picker — `rfiles --pick-file`, `--pick-folder`, `--pick-files`: the Open
+/// dialog a script would reach for zenity or kdialog, in rfiles' own look. The chosen paths
+/// go to stdout, one per line, and the process exits — 0 with a choice, 1 when the window is
+/// closed or cancelled. No portal, no D-Bus: the request is built here, and the outcome never
+/// leaves the process but the printer.
+pub(crate) fn pick_cli(ask: Ask, title: String, start: Option<PathBuf>, cx: &mut App) {
+    let (current_folder, current_file) = match start {
+        Some(p) if p.is_dir() => (Some(p), None),
+        Some(p) => (p.parent().map(Path::to_path_buf), Some(p)),
+        None => (None, None),
+    };
+    let req = Request {
+        kind: Kind::Open,
+        app_id: "rfiles-pick".into(),
+        parent_window: String::new(),
+        title,
+        accept_label: None,
+        multiple: ask == Ask::Files,
+        directory: ask == Ask::Folder,
+        filters: Vec::new(),
+        current_filter: None,
+        current_name: None,
+        current_folder,
+        current_file,
+        files: Vec::new(),
+        choices: Vec::new(),
+    };
+    let (reply, got) = oneshot::channel();
+    // nothing takes the request back outside the portal, so the close receiver never fires
+    let (close_tx, close_rx) = oneshot::channel::<()>();
+    drop(close_tx);
+    let images = cx.new(ImageCache::new);
+    let places = cx.new(Places::new);
+    if open(req, reply, close_rx, places, images, cx).is_err() {
+        std::process::exit(1);
+    }
+    cx.spawn(async move |_cx| {
+        let paths = match got.await.ok() {
+            Some(Outcome::Picked { paths, .. }) if !paths.is_empty() => paths,
+            _ => std::process::exit(1),
+        };
+        use std::io::Write;
+        let mut out = std::io::stdout().lock();
+        for p in &paths {
+            let _ = writeln!(out, "{}", p.display());
+        }
+        let _ = out.flush();
+        std::process::exit(0);
+    })
+    .detach();
+}
+
+fn open(req: Request, reply: oneshot::Sender<Outcome>, close: oneshot::Receiver<()>, places: Entity<Places>, images: Entity<ImageCache>, cx: &mut App) -> anyhow::Result<()> {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::centered(size(px(960.), px(620.)), cx)),
         window_min_size: Some(size(px(560.), px(380.))),
@@ -89,8 +152,12 @@ fn open(req: Request, reply: oneshot::Sender<Outcome>, close: oneshot::Receiver<
                 }
             })
             .detach();
+            Ok(())
         }
-        Err(e) => log::error!("file chooser window: {e:#}"),
+        Err(e) => {
+            log::error!("file chooser window: {e:#}");
+            Err(e)
+        }
     }
 }
 

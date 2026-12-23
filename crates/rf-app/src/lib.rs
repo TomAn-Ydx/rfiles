@@ -279,8 +279,26 @@ pub fn main() {
     // D-Bus started us as other apps' Open/Save dialog (see rf-linux file_chooser): no main
     // window, a picker per call, and its own process (never handed to a running rfiles)
     let chooser = std::env::args().nth(1).as_deref() == Some(rf_linux::file_chooser::SERVICE_ARG);
-    if chooser {
+    // `--pick-file` / `--pick-folder` / `--pick-files`: the standalone picker — a script's
+    // Open dialog, the paths printed on stdout, exit 0 (1 when cancelled); its own process too
+    let pick = match std::env::args().nth(1).as_deref() {
+        Some("--pick-file") => Some(picker::Ask::File),
+        Some("--pick-folder") => Some(picker::Ask::Folder),
+        Some("--pick-files") => Some(picker::Ask::Files),
+        _ => None,
+    };
+    if chooser || pick.is_some() {
         PICKER_SERVICE.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    // `--title=…` and an optional starting folder, in any order after the flag
+    let mut pick_title = String::new();
+    let mut pick_start: Option<std::path::PathBuf> = None;
+    for a in std::env::args().skip(2) {
+        if let Some(t) = a.strip_prefix("--title=") {
+            pick_title = t.to_string();
+        } else if !a.starts_with('-') && pick_start.is_none() {
+            pick_start = Some(std::path::PathBuf::from(a));
+        }
     }
 
     // `--settings=directlook`: DirectLook'un simge menüsünden "DirectLook ayarları"
@@ -295,7 +313,7 @@ pub fn main() {
         Some(p) => p.to_string_lossy().into_owned(),
         None => a,
     });
-    let arg = arg.filter(|_| !open_look_settings && !quick_search && !chooser);
+    let arg = arg.filter(|_| !open_look_settings && !quick_search && !chooser && pick.is_none());
     // the launcher's "New window" action
     let new_window = arg.as_deref() == Some(workspace::NEW_WINDOW_ARG);
     let arg = arg.filter(|_| !new_window);
@@ -395,7 +413,7 @@ pub fn main() {
     // running one — the remembered session and placement belong to whichever
     // instance closes last. The quick search is the exception: it toggles the
     // running instance's window, so it still goes there when one answers.
-    let env_multi = std::env::var_os("RFILES_MULTI_INSTANCE").is_some() || chooser;
+    let env_multi = std::env::var_os("RFILES_MULTI_INSTANCE").is_some() || chooser || pick.is_some();
     let own_window = !env_multi && settings::multi_instance_enabled() && !quick_search;
     let _instance = if env_multi {
         None
@@ -468,6 +486,13 @@ pub fn main() {
         let bounds = restored_bounds(cx);
         if chooser {
             picker::serve(cx);
+            cx.set_quit_mode(gpui_kit::QuitMode::Explicit);
+            cx.activate(true);
+            return;
+        }
+        if let Some(ask) = pick {
+            // the standalone picker: one window, the paths on stdout, then the process exits
+            picker::pick_cli(ask, pick_title, pick_start, cx);
             cx.set_quit_mode(gpui_kit::QuitMode::Explicit);
             cx.activate(true);
             return;

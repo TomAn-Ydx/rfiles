@@ -296,6 +296,12 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   the layout in one pane of a split tab — Details, Grid, Cards, List, Photos or
   Columns — changes it in the other at once; switched off, every pane keeps its
   own.
+- **rfiles can pick a file for scripts**: `rfiles --pick-file`,
+  `--pick-folder` and `--pick-files` open the Open dialog on its own — the
+  same picker the portal backend uses — and print the chosen paths on
+  stdout, one per line; the exit status is 0 when something was picked, 1
+  when the window was closed. `--title=…` names the window, and a folder or
+  file as the second argument opens the picker there.
 - **Copies to network and FUSE mounts no longer die on the fast path**: copying a file whose
   `copy_file_range` the kernel path can't do (an SMB mount through kio-fuse answers *Inappropriate
   ioctl for device*, for one) now falls back to plain reads and writes instead of failing — the
