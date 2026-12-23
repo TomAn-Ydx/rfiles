@@ -243,6 +243,8 @@ struct Loaded {
     pe: Option<rf_linux::pe::PeInfo>,
     /// Apps that can open the file's type, the default first: (desktop entry id, name).
     apps: Vec<(String, String)>,
+    /// Where a symbolic link points (resolved against its folder).
+    link_to: Option<String>,
 }
 
 pub struct PropsView {
@@ -266,6 +268,7 @@ pub struct PropsView {
     pe: Option<rf_linux::pe::PeInfo>,
     /// Apps for "Opens with" (see `Loaded::apps`).
     apps: Vec<(String, String)>,
+    link_to: Option<String>,
     hash: Option<Entity<crate::hash_panel::HashPanel>>,
     share: ShareEdit,
     error: Option<SharedString>,
@@ -336,6 +339,7 @@ impl PropsView {
             drive: None,
             pe: None,
             apps: Vec::new(),
+            link_to: None,
             hash: None,
             share: ShareEdit::default(),
             error: None,
@@ -368,6 +372,7 @@ impl PropsView {
                     v.drive = l.drive;
                     v.pe = l.pe;
                     v.apps = l.apps;
+                    v.link_to = l.link_to;
                     if let Some(p) = &l.perms {
                         let mut fold = Fold::default();
                         fold.add(p);
@@ -828,6 +833,9 @@ impl PropsView {
                     }
                     let loc = path.parent().map(|d| breakable(&d.to_string_lossy())).unwrap_or_default();
                     card1.push(row(p, t!("Location"), loc));
+                    if let Some(link) = &self.link_to {
+                        card1.push(row(p, t!("Link To"), breakable(link)));
+                    }
                     if i.is_dir {
                         let (size, contents) = match &self.folder {
                             Some(Some(fs)) => (
@@ -1154,6 +1162,9 @@ impl PropsView {
 /// Everything the window shows about one item, read on a background thread.
 fn load_one(p: &Path) -> Loaded {
     let mut l = Loaded::default();
+    if std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()) {
+        l.link_to = crate::sys::link_target(p).map(|t| t.to_string_lossy().into_owned());
+    }
     let info = rf_linux::fileinfo::info(p).map_err(|e| e.to_string());
     let is_dir = info.as_ref().is_ok_and(|i| i.is_dir);
     let is_file = info.as_ref().is_ok_and(|i| !i.is_dir);

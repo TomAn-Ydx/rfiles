@@ -97,6 +97,9 @@ pub struct Preview {
     /// Archive top level / shortcut target for the current target.
     extra: Option<(PathBuf, Extra)>,
     _extra_task: Option<Task<()>>,
+    /// Where the selected symbolic link points (read on a background thread).
+    link_to: Option<String>,
+    _link_task: Option<Task<()>>,
     /// The last thumbnail shown, and when the target last changed: while the next file's
     /// thumbnail loads, the previous one stays up briefly instead of flashing the type icon.
     last_thumb: Option<std::sync::Arc<RenderImage>>,
@@ -193,6 +196,8 @@ impl Preview {
             ql_box: Default::default(),
             extra: None,
             _extra_task: None,
+            link_to: None,
+            _link_task: None,
             last_thumb: None,
             archive_copy: None,
             _archive_task: None,
@@ -420,6 +425,25 @@ impl Preview {
         self._media_task = None;
         self.extra = None;
         self._extra_task = None;
+        self.link_to = None;
+        self._link_task = None;
+        if let Some((path, e)) = &self.target {
+            if e.is_symlink() {
+                let p = path.clone();
+                let wp = path.clone();
+                let work = cx.background_spawn(async move { crate::sys::link_target(&wp).map(|t| t.to_string_lossy().into_owned()) });
+                self._link_task = Some(cx.spawn(async move |this, cx| {
+                    if let Some(target) = work.await {
+                        let _ = this.update(cx, |v, cx| {
+                            if v.target.as_ref().is_some_and(|(tp, _)| *tp == p) {
+                                v.link_to = Some(target);
+                                cx.notify();
+                            }
+                        });
+                    }
+                }));
+            }
+        }
         if let Some((path, e)) = &self.target {
             let p = path.clone();
             let work: Option<Task<Option<Extra>>> = if e.is_dir() || e.is_cloud_placeholder() {
@@ -761,6 +785,9 @@ impl Preview {
             .child(prop_row(&p, t!("Created"), format::datetime(e.created_ms)))
             // zero-width space after each separator: long paths wrap at folder boundaries
             .child(prop_row(&p, t!("Location"), crate::sys::wrap_path(&dir.to_string_lossy())));
+        if let Some(link_to) = &self.link_to {
+            props = props.child(prop_row(&p, t!("Link To"), crate::sys::wrap_path(link_to)));
+        }
         let mut flags = Vec::new();
         if e.is_hidden() {
             flags.push(t!("Hidden"));

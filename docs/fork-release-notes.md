@@ -247,6 +247,9 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   folder holding the target with the target selected in it; hide it under
   Settings → Context menu. The target resolution lives in one shared helper,
   used by the "Link To" rows below, too.
+- **Preview pane and Properties: "Link To"**: both show where a symbolic link
+  points, right under Location — the target as stored, or resolved against
+  the link's own folder when it is relative.
 
 ## Apps, startup and stability
 
