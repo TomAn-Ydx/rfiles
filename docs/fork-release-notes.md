@@ -160,7 +160,9 @@ v0.17.0 merges are recorded below. Everything below describes the state of
 - **Flyouts and menus occlude the file list behind them**: while the Layout
   panel, a toolbar menu or the Status Center flyout is up, its full-window
   layer swallows hover and clicks — no row lights up under the pointer;
-  closing the panel, menu or flyout hands the pointer back.
+  closing the panel, menu or flyout hands the pointer back. The address
+  bar's suggestion list likewise no longer passes hover and clicks through
+  to the rows behind it.
 
 ## Status bar
 

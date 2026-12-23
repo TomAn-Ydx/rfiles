@@ -2098,6 +2098,9 @@ impl Workspace {
             .left_0()
             .right_0()
             .py_1()
+            // hover and clicks stay on the list: the rows behind it must not light up, get
+            // tooltips or be selected while the suggestions are up
+            .occlude()
             .rounded(theme::RADIUS)
             .bg(p.card_bg)
             .border_1()
