@@ -99,6 +99,10 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   every matching folder, and a list that outgrows the dropdown scrolls — the
   scrollbar stays in sight for as long as there is something left to see, and
   the Up/Down keys keep the highlighted entry in view.
+- **Repeated slashes in the address bar are tidied**: the kernel reads `/home//tim` as
+  `/home/tim`, and the address bar agrees now — runs of slashes collapse to one when
+  Enter is pressed. A leading `//` (a UNC share, `//server/share`) and a leading
+  `file://` or `smb://` keep their slashes, as they must.
 - **The Status Center button animates while jobs run**: its icon becomes a
   loader circle spinning one turn per 0.9 s (the progress bar underneath is
   gone — progress is one click away in the panel). The loader stands still

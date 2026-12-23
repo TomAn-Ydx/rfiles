@@ -640,7 +640,7 @@ impl Workspace {
                     cx.notify();
                     return;
                 }
-                if let Some(loc) = parse_location(&text) {
+                if let Some(loc) = parse_location(&tidy_slashes(&text)) {
                     let path = match &loc { Location::Path(p) => Some(p.clone()), _ => None };
                     match path {
                         // a pasted file path: open it exactly like a double-click (the
@@ -5322,6 +5322,42 @@ fn parse_location(text: &str) -> Option<Location> {
     Some(Location::Path(p))
 }
 
+/// Collapse runs of "/" to a single one: the kernel reads `/home//tim///x` as `/home/tim/x`,
+/// and the doubles only confuse the suggestions and the display. Two forms keep their slashes
+/// as they are: a leading "//" — the UNC way of writing `\\server\share` (see
+/// `rf_linux::remote::to_url`) — and a leading "scheme://" (`file://`, `smb://`, …).
+/// Backslashes are never touched.
+fn tidy_slashes(text: &str) -> String {
+    let t = text.trim_start();
+    if t.starts_with("//") {
+        return text.to_string();
+    }
+    // a scheme at the very beginning: letters, digits, "+" "-" "." then "://"
+    let head = t.split_once(':').map_or("", |(s, _)| s);
+    let scheme = !head.is_empty()
+        && head
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'-' || b == b'.')
+        && t[head.len()..].starts_with("://");
+    if scheme {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut slash = false;
+    for c in text.chars() {
+        if c == '/' {
+            if !slash {
+                out.push(c);
+            }
+            slash = true;
+        } else {
+            slash = false;
+            out.push(c);
+        }
+    }
+    out
+}
+
 fn expand_env(s: &str) -> String {
     if let Some(r) = crate::aliases::resolve(s) {
         return r;
@@ -6141,7 +6177,7 @@ impl Render for Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{breadcrumbs, look_pair, nearest_existing_folder, parse_location};
+    use super::{breadcrumbs, look_pair, nearest_existing_folder, parse_location, tidy_slashes};
     use rf_core::Location;
     use std::path::{Path, PathBuf};
 
@@ -6162,6 +6198,21 @@ mod tests {
             parse_location("file:///home/tim/100%.txt"),
             Some(Location::Path(p)) if p == Path::new("/home/tim/100%.txt")
         ));
+    }
+
+    #[test]
+    fn tidy_slashes_collapses_runs_but_keeps_unc_and_urls() {
+        // the kernel reads the doubles as single slashes; the address bar agrees
+        assert_eq!(tidy_slashes("/home//tim///code"), "/home/tim/code");
+        assert_eq!(tidy_slashes("/home/tim/"), "/home/tim/");
+        // a leading "//" is the UNC way of writing \\server\share — it keeps its form
+        assert_eq!(tidy_slashes("//server//share"), "//server//share");
+        assert_eq!(tidy_slashes(r"\\server\share"), r"\\server\share");
+        // so does a leading "scheme://"
+        assert_eq!(tidy_slashes("file:///home//x"), "file:///home//x");
+        assert_eq!(tidy_slashes("smb://nas/media//x"), "smb://nas/media//x");
+        // a scheme without "://" is no exception
+        assert_eq!(tidy_slashes("file:/home//x"), "file:/home/x");
     }
 
     #[test]
