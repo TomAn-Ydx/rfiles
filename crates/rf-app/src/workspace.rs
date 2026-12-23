@@ -4032,6 +4032,9 @@ impl Workspace {
         };
         let kb_ringed = self.sidebar_kb_ring == Some(kb_ix);
         let a11y_label = label.clone();
+        // the real path behind the label — what the tooltip says, where "Home", a pin or a
+        // drive's name stands in for it (the rail shows no label at all)
+        let tip = target.path().map(|p| p.display().to_string());
         h_flex()
             .id(id)
             // (a place the screen reader reads by its name, the open one selected)
@@ -4084,6 +4087,9 @@ impl Workspace {
                     }),
             )
             .when(update_dot, |d| d.tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Update available")).build(w, cx)))
+            .when_some(tip, |d, tip| {
+                d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
+            })
             .when(!rail, |d| {
                 d.child(
                     v_flex()

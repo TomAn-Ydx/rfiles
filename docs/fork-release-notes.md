@@ -261,6 +261,9 @@ v0.17.0 merges are recorded below. Everything below describes the state of
 - **Hover tooltips in the list views**: resting the pointer on a row or a
   tile shows the item's full name in Details, Columns and every grid style,
   so a truncated label can always be read in full.
+- **Sidebar items show their real path on hover**: the tooltip names the path
+  behind a place's label — Home, a pin, a drive, a share — so a place can be
+  told from where it is; the rail, which shows no label at all, most of all.
 
 ## Apps, startup and stability
 
