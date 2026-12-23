@@ -209,6 +209,9 @@ v0.17.0 merges are recorded below. Everything below describes the state of
 - **Scrollbars**: the sidebar and the Overview page get scrollbars when their
   contents outgrow the window; Settings pages scroll horizontally below 500 px
   content width with the vertical scrollbar always reachable, DPI-aware.
+- **Scrolling at the fast settings is 30% faster**: "Fast" and "Faster" in
+  Settings → Scrolling now move the lists, previews and menus 2.6 and 3.9
+  times as far as the system does, where they moved 2 and 3.
 
 ## File list, columns and Trash
 

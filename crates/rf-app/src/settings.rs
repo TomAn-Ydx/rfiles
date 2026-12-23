@@ -186,9 +186,9 @@ pub enum ScrollSpeed {
     /// What the system does.
     #[default]
     Normal,
-    /// Twice as much.
+    /// Two and a half times as much.
     Fast,
-    /// Three times as much.
+    /// About four times as much.
     Faster,
 }
 
@@ -201,8 +201,8 @@ impl ScrollSpeed {
         match self {
             ScrollSpeed::Slow => 0.7,
             ScrollSpeed::Normal => 1.0,
-            ScrollSpeed::Fast => 2.0,
-            ScrollSpeed::Faster => 3.0,
+            ScrollSpeed::Fast => 2.6,
+            ScrollSpeed::Faster => 3.9,
         }
     }
 }
