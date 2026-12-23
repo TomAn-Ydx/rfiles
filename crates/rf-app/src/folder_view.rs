@@ -1474,6 +1474,8 @@ impl FolderView {
                         MouseButton::Right,
                         cx.listener(move |this, _: &MouseUpEvent, window, cx| this.on_row_right_up(window, cx)),
                     );
+            let tip = e.shown().to_string();
+            let row = row.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx));
             // the status bar names the hovered file while nothing is selected
             let row = row.on_hover(cx.listener(move |this, on: &bool, _, cx| this.set_hover(ei, *on, cx)));
             let row = self.draggable(row, ei, Look::Row { icon_px: px(16.) }, cx);
@@ -3800,6 +3802,8 @@ impl FolderView {
                         }
                     }))
             });
+        let tip = e.shown().to_string();
+        let cell = cell.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx));
         // the status bar names the hovered file while nothing is selected
         let cell = cell.on_hover(cx.listener(move |this, on: &bool, _, cx| this.set_hover(ei, *on, cx)));
         let cell = self.draggable(cell, ei, Look::Tile { style, tile_w, visual_px, thumb_px }, cx);
@@ -5821,6 +5825,8 @@ impl FolderView {
                         }
                     }))
                 });
+            let tip = e.shown().to_string();
+            let row = row.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx));
             // the status bar names the hovered file while nothing is selected
             let row = row.on_hover(cx.listener(move |this, on: &bool, _, cx| this.set_hover(ei, *on, cx)));
             let row = self.draggable(row, ei, Look::Row { icon_px: px(16.) }, cx);

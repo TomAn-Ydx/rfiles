@@ -250,6 +250,9 @@ v0.17.0 merges are recorded below. Everything below describes the state of
 - **Preview pane and Properties: "Link To"**: both show where a symbolic link
   points, right under Location — the target as stored, or resolved against
   the link's own folder when it is relative.
+- **Hover tooltips in the list views**: resting the pointer on a row or a
+  tile shows the item's full name in Details, Columns and every grid style,
+  so a truncated label can always be read in full.
 
 ## Apps, startup and stability
 
