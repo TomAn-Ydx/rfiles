@@ -2094,7 +2094,7 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 sub(
                     &pp,
                     t!("Show files that start with a dot in the address bar"),
-                    Some(t!("The address bar's list includes names starting with a dot, like .config, even while hidden items stay off.")),
+                    Some(t!("Typing a dot after a slash brings up names starting with a dot, like .config, even while hidden items stay off.")),
                     switch("h4", &pp, addr, move |_, cx| settings::update(cx, |s| s.addr_show_dot_files = !addr)),
                 ),
             ]

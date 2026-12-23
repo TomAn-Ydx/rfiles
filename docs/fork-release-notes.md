@@ -89,11 +89,12 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   contains the file. A path that does not exist no longer errors: the
   address bar quietly falls back to the nearest folder above it and shows
   that. An existing folder still opens as usual.
-- **The address bar lists names starting with a dot** (Settings → Files and
-  Folders → Appearance → Hidden items, on by default): `.config`, `.git` and
-  the like join the suggestion list even while hidden items stay off, so
-  typing `.` after a `/` brings up every dot folder in one; switched off, the
-  list follows "Show hidden items" again.
+- **A typed dot in the address bar brings up the dot folders** (Settings →
+  Files and Folders → Appearance → Hidden items, on by default): typing `.`
+  after a `/` includes names starting with a dot — `.config`, `.git` and the
+  like — in the suggestion list even while hidden items stay off; a plain
+  prefix like `/co` never mixes them in. Switched off, the list follows
+  "Show hidden items" again.
 - **The address bar's suggestion list has no eight-entry cap**: it completes
   every matching folder, and a list that outgrows the dropdown scrolls — the
   scrollbar stays in sight for as long as there is something left to see, and

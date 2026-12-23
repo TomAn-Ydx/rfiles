@@ -7077,5 +7077,10 @@
   "id": "b420c136",
   "en": "The address bar's list includes names starting with a dot, like .config, even while hidden items stay off.",
   "new": true
+ },
+ {
+  "id": "3bf9f8e0",
+  "en": "Typing a dot after a slash brings up names starting with a dot, like .config, even while hidden items stay off.",
+  "new": true
  }
 ]

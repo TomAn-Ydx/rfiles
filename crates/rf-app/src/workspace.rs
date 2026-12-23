@@ -2027,10 +2027,11 @@ impl Workspace {
             cx.notify();
             return;
         }
-        // dot entries join the list whenever the address-bar option is on, whatever "Show hidden
-        // items" says: typing a name is asking for it, hidden or not
+        // a typed dot asks for the dot names: with the address-bar option on they join the list
+        // even while "Show hidden items" is off; a plain prefix never mixes them in
         let s = cx.global::<crate::settings::Settings>();
-        let hidden = s.show_hidden || s.addr_show_dot_files;
+        let typed_dot = expanded.rsplit(['/', '\\']).next().is_some_and(|t| t.starts_with('.'));
+        let hidden = s.show_hidden || (s.addr_show_dot_files && typed_dot);
         let work = cx.background_spawn(async move {
             // no cap on the list: every matching folder, however many; the dropdown scrolls
             rf_linux::complete::complete_dirs(&expanded, usize::MAX / 4, hidden)
