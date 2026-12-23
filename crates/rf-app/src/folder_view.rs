@@ -10,6 +10,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
+use serde::{Deserialize, Serialize};
+
 use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui_kit::assets::IconName as L;
@@ -38,7 +40,7 @@ use crate::image_cache::ImageCache;
 use crate::places::{self, Places};
 use crate::theme::{self, Palette};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ViewMode {
     Details,
     Grid,
@@ -47,7 +49,7 @@ pub enum ViewMode {
 }
 
 /// Look of the grid view (Files: Grid, Cards, List).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum GridStyle {
     #[default]
     Tiles,
@@ -63,7 +65,7 @@ pub enum GridStyle {
 /// and the known shapes.
 type PhotoKey = (u64, usize, usize, i32, i32, u32);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GroupBy {
     None,
     Type,
@@ -591,6 +593,8 @@ pub struct FolderView {
     places: Entity<Places>,
     pub(crate) images: Entity<ImageCache>,
     pub view_mode: ViewMode,
+    /// Expandable folders while in picker mode (the browser reads the setting itself).
+    pub picker_expand: bool,
     grid_cols: usize,
     /// Index into the size table of the current grid style (Tiles/Cards/List) or the
     /// Columns width: the Layout flyout's "Size" slider there.
@@ -876,6 +880,7 @@ impl FolderView {
             col_save_gen: 0,
             sibling: None,
             grid_style: GridStyle::Tiles,
+            picker_expand: true,
             content_width: px(900.),
             entries: Vec::new(),
             sorted_cache: None,
@@ -2691,8 +2696,34 @@ impl FolderView {
         });
     }
 
+    /// The picker's startup: its own toolbar state — layout, sort, grouping, expandable
+    /// folders — applied once, before any listing lands (nothing remembered per folder).
+    pub(crate) fn apply_picker_prefs(&mut self, prefs: &crate::settings::PickerPrefs, cx: &mut Context<Self>) {
+        self.picker_expand = prefs.expand_folders;
+        self.sort = prefs.sort;
+        self.group = prefs.group;
+        if prefs.view_mode == ViewMode::Grid {
+            self.grid_style = prefs.grid_style;
+        }
+        self.view_mode = prefs.view_mode;
+        self.rebuild_visible();
+        cx.notify();
+    }
+
     /// Per-folder memory: the user changed the view, sort or grouping of this folder.
     fn remember_layout(&mut self, cx: &mut Context<Self>) {
+        // the picker keeps its state in its own prefs, apart from the browser's
+        if self.picker {
+            let prefs = crate::settings::PickerPrefs {
+                view_mode: self.view_mode,
+                grid_style: self.grid_style,
+                sort: self.sort,
+                group: self.group,
+                expand_folders: self.picker_expand,
+            };
+            crate::settings::update(cx, |s| s.picker = prefs);
+            return;
+        }
         self.adaptive_pending = false;
         if cx.global::<crate::settings::Settings>().sync_layout {
             return;
@@ -2706,6 +2737,10 @@ impl FolderView {
     /// On entering a folder: its remembered layout, else the defaults from Settings (and the
     /// adaptive choice once the listing is in). With "sync layout" on the tab keeps its own.
     fn apply_folder_layout(&mut self, cx: &mut Context<Self>) {
+        // the picker applies its own prefs once, at startup, and keeps them after
+        if self.picker {
+            return;
+        }
         let s = cx.global::<crate::settings::Settings>().clone();
         if s.sync_layout {
             return;

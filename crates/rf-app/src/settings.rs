@@ -207,6 +207,30 @@ impl ScrollSpeed {
     }
 }
 
+/// The picker's own toolbar state — the Open dialog's sort, group, layout and expandable
+/// folders, kept apart from the browser's: a change in one never reaches the other.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PickerPrefs {
+    pub view_mode: crate::folder_view::ViewMode,
+    pub grid_style: crate::folder_view::GridStyle,
+    pub sort: rf_core::SortSpec,
+    pub group: crate::folder_view::GroupBy,
+    pub expand_folders: bool,
+}
+
+impl Default for PickerPrefs {
+    fn default() -> Self {
+        Self {
+            view_mode: crate::folder_view::ViewMode::Details,
+            grid_style: crate::folder_view::GridStyle::default(),
+            sort: rf_core::SortSpec::default(),
+            group: crate::folder_view::GroupBy::None,
+            expand_folders: true,
+        }
+    }
+}
+
 impl BackdropPref {
     /// The window material for this setting (shared by the main and the Properties window).
     pub fn appearance(self) -> gpui_kit::WindowBackgroundAppearance {
@@ -757,6 +781,10 @@ pub struct Settings {
     /// The address bar's completion list includes names starting with a dot (".config", …) even
     /// while hidden items are off.
     pub addr_show_dot_files: bool,
+    /// The picker's own toolbar state — sort, group, layout and expandable folders of the
+    /// Open dialog, kept apart from the browser's: a change in one never reaches the other.
+    #[serde(default)]
+    pub picker: PickerPrefs,
     /// Linux: how drives are named.
     pub drive_names: DriveNames,
     /// Linux: the address bar shows a network folder as its address (`smb://nas/media`)
@@ -968,6 +996,7 @@ impl Default for Settings {
             show_system_files: false,
             show_dot_files: true,
             addr_show_dot_files: true,
+            picker: PickerPrefs::default(),
             drive_names: DriveNames::Auto,
             address_shows_url: true,
             show_thumbnails: true,

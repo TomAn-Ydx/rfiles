@@ -4,6 +4,7 @@
 //! the file name (saving), the file type and the buttons.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -16,7 +17,7 @@ use gpui_kit::*;
 use rf_core::history::Location;
 use rf_linux::file_chooser::{Kind, Outcome, Request};
 
-use crate::folder_view::{FolderEvent, FolderView};
+use crate::folder_view::{FolderEvent, FolderView, GridStyle, ViewMode};
 use crate::image_cache::ImageCache;
 use crate::places::Places;
 use crate::select_box::{Choice, select_box};
@@ -263,7 +264,6 @@ impl PickerView {
                 this.clear_addr_suggestions();
                 cx.notify();
             }
-            _ => {}
         }));
         let mut this = Self {
             req,
@@ -285,6 +285,9 @@ impl PickerView {
         };
         this.filter = this.req.current_filter.or((!this.req.filters.is_empty()).then_some(0));
         this.apply_filter(cx);
+        // the picker's own toolbar state, kept apart from the browser's
+        let prefs = cx.global::<crate::settings::Settings>().picker.clone();
+        this.view.update(cx, |v, cx| v.apply_picker_prefs(&prefs, cx));
         if this.req.kind == Kind::Save {
             // the name, without its extension, ready to type over
             this.name.update(cx, |s, cx| s.focus(window, cx));
@@ -299,6 +302,47 @@ impl PickerView {
         let spec = self.filter.and_then(|i| self.req.filters.get(i)).map(|f| f.glob_spec()).unwrap_or_default();
         let folders_only = self.req.directory;
         self.view.update(cx, |v, cx| v.set_picker(spec, folders_only, cx));
+    }
+
+    /// A toolbar button of the picker's own strip, with the browser's "on" look.
+    fn tool_button(
+        &self,
+        id: &'static str,
+        icon: L,
+        tip: &'static str,
+        on: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+        f: impl Fn(&mut PickerView, &mut Window, &mut Context<Self>) + 'static,
+    ) -> Stateful<Div> {
+        div()
+            .id(id)
+            .size(px(28.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(theme::RADIUS_SM)
+            .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip).build(w, cx))
+            .when(on, |d| d.bg(p.selection).text_color(p.accent))
+            .when(!on, |d| d.hover(|s| s.bg(p.hover)).cursor_pointer())
+            .child(Icon::new(icon).size(px(16.)))
+            .on_click(cx.listener(move |this, _, window, cx| f(this, window, cx)))
+    }
+
+    /// The toolbar's state to the picker's own prefs (sort, group and layout get there by
+    /// themselves through `FolderView::remember_layout`).
+    fn save_picker_prefs(&mut self, cx: &mut Context<Self>) {
+        let prefs = {
+            let v = self.view.read(cx);
+            crate::settings::PickerPrefs {
+                view_mode: v.view_mode,
+                grid_style: v.grid_style,
+                sort: v.sort,
+                group: v.group,
+                expand_folders: v.picker_expand,
+            }
+        };
+        crate::settings::update(cx, |s| s.picker = prefs);
     }
 
     fn dir(&self, cx: &App) -> Option<PathBuf> {
@@ -455,8 +499,8 @@ impl PickerView {
         let max_px = (f32::from(window.viewport_size().height) * 0.5).min(344.0);
         let mut list = v_flex()
             .absolute()
-            // below the title bar and the header row
-            .top(px(f32::from(theme::TITLEBAR_H) + 44.))
+            // below the toolbar strip and the address row
+            .top(px(34. + 44.))
             .left_0()
             .right_0()
             // hover and clicks stay on the list: nothing behind lights up while it is up
@@ -696,7 +740,65 @@ impl Render for PickerView {
                 .when(!enabled, |d| d.opacity(0.4))
                 .child(Icon::new(icon).size(px(16.)))
         };
-        let header = h_flex()
+        let header = v_flex()
+            .child(
+                // the picker's own toolbar, right-aligned above the address box: its settings
+                // are the picker's alone, kept apart from the browser's
+                h_flex()
+                    .h(px(34.))
+                    .px_3()
+                    .gap_1()
+                    .justify_end()
+                    .items_center()
+                    .border_b_1()
+                    .border_color(p.divider)
+                    .child(self.tool_button(
+                        "pick-tb-tree",
+                        L::FolderTree,
+                        t!("Expandable folders"),
+                        self.view.read(cx).picker_expand,
+                        &p,
+                        cx,
+                        |this: &mut PickerView, _: &mut Window, cx: &mut Context<Self>| {
+                            let on = !this.view.read(cx).picker_expand;
+                            this.view.update(cx, |v, cx| {
+                                v.picker_expand = on;
+                                cx.notify();
+                            });
+                            this.save_picker_prefs(cx);
+                        },
+                    ))
+                    .child(self.tool_button(
+                        "pick-tb-sort",
+                        L::ArrowUpDown,
+                        t!("Sort and group"),
+                        false,
+                        &p,
+                        cx,
+                        |this: &mut PickerView, window: &mut Window, cx: &mut Context<Self>| {
+                            let pos = window.mouse_position();
+                            this.view.update(cx, |v, cx| v.show_bar_menu(crate::ctx_menu::BarMenu::Sort, pos, window, cx));
+                        },
+                    ))
+                    .child(self.tool_button(
+                        "pick-tb-view",
+                        L::LayoutGrid,
+                        t!("Layout"),
+                        false,
+                        &p,
+                        cx,
+                        |this: &mut PickerView, window: &mut Window, cx: &mut Context<Self>| {
+                            let pos = window.mouse_position();
+                            let vw = this.view.downgrade();
+                            let body: crate::flyout::Body = Rc::new(move |p, window, cx| {
+                                let Some(v) = vw.upgrade() else { return div().into_any_element() };
+                                picker_layout_body(&v, p, window, cx).into_any_element()
+                            });
+                            crate::flyout::toggle("pick-view", pos, 400., body, window, cx);
+                        },
+                    )),
+            )
+            .child(h_flex()
             .h(px(44.))
             .px_3()
             .gap_1()
@@ -706,7 +808,8 @@ impl Render for PickerView {
             .child(nav("pick-back", L::ArrowLeft, can_back).on_click(cx.listener(|this, _, _, cx| this.view.update(cx, |v, cx| v.back(cx)))))
             .child(nav("pick-up", L::ArrowUp, can_up).on_click(cx.listener(|this, _, _, cx| this.view.update(cx, |v, cx| v.up(cx)))))
             // the editable address box, as in the browser
-            .child(div().flex_1().min_w_0().child(Input::new(&self.address)));
+            .child(div().flex_1().min_w_0().child(Input::new(&self.address))))
+            ;
         let filters: Vec<(usize, String)> = self.req.filters.iter().enumerate().map(|(i, f)| (i, f.name.clone())).collect();
         let filter_box = (!filters.is_empty()).then(|| {
             let current = self.filter;
@@ -771,13 +874,6 @@ impl Render for PickerView {
                     this.cancel(window);
                 }
             }))
-            .child(
-                TitleBar::new()
-                    .h(theme::TITLEBAR_H)
-                    .bg(p.titlebar_bg)
-                    .border_color(gpui_kit::transparent_black())
-                    .child(h_flex().gap_2().items_center().text_xs().child(Icon::new(L::FolderOpen).size(px(14.))).child(title)),
-            )
             .child(header)
             .child(
                 h_flex()
@@ -797,4 +893,58 @@ impl Render for PickerView {
             .children(crate::flyout::current(window, cx))
             .children(crate::select_box::current(window, cx))
     }
+}
+
+/// The picker's own layout flyout: the view tiles, each applying to the picker's list alone
+/// (the browser's flyout writes to the shared Settings; this one does not).
+fn picker_layout_body(v: &Entity<FolderView>, p: &Palette, _window: &mut Window, cx: &mut App) -> Div {
+    let (mode, style) = {
+        let g = v.read(cx);
+        (g.view_mode, g.grid_style)
+    };
+    let tile = |id: &'static str, icon: L, label: &'static str, m: ViewMode, st: GridStyle| {
+        let on = mode == m && (m != ViewMode::Grid || style == st);
+        let w = v.downgrade();
+        v_flex()
+            .id(id)
+            .w(px(60.))
+            .h(px(60.))
+            .gap_1()
+            .items_center()
+            .justify_center()
+            .rounded(theme::RADIUS)
+            .text_xs()
+            .when(on, |d| d.bg(p.accent).text_color(p.accent_text))
+            .when(!on, |d| d.bg(p.hover).hover(|s| s.bg(p.pressed)))
+            .child(Icon::new(icon).size(px(18.)))
+            .child(label)
+            .on_click(move |_, window, cx| {
+                let _ = w.update(cx, |v, cx| v.set_layout(m, st, cx));
+                window.refresh();
+            })
+    };
+    v_flex()
+        .w_full()
+        .pb_2()
+        .child(
+            div()
+                .px_4()
+                .pt_3()
+                .pb_2()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text)
+                .child(t!("Layout").to_string()),
+        )
+        .child(
+            h_flex()
+                .px_3()
+                .gap_2()
+                .justify_between()
+                .child(tile("pk-details", L::List, t!("Details"), ViewMode::Details, GridStyle::Tiles))
+                .child(tile("pk-grid", L::LayoutGrid, t!("Grid"), ViewMode::Grid, GridStyle::Tiles))
+                .child(tile("pk-cards", L::LayoutList, t!("Cards"), ViewMode::Grid, GridStyle::Cards))
+                .child(tile("pk-list", L::TextAlignJustify, t!("List"), ViewMode::Grid, GridStyle::List))
+                .child(tile("pk-cols", L::Columns3, t!("Columns"), ViewMode::Columns, GridStyle::Tiles)),
+        )
 }

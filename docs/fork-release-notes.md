@@ -304,6 +304,11 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   file as the second argument opens the picker there. Its address bar is the
   browser's own, editable: type a path with completions under it, Enter to go
   there.
+- **The picker carries a toolbar of its own**: right-aligned above the address
+  bar — expandable folders, sort and group, layout. These settings belong to
+  the picker alone: what changes there never reaches the browser, and what
+  changes in the browser never reaches there. The row that repeated the window
+  title inside the window is gone.
 - **Copies to network and FUSE mounts no longer die on the fast path**: copying a file whose
   `copy_file_range` the kernel path can't do (an SMB mount through kio-fuse answers *Inappropriate
   ioctl for device*, for one) now falls back to plain reads and writes instead of failing — the

@@ -80,10 +80,11 @@ fn splice(visible: &[u32], rows: &[Row], kids_of: &mut dyn FnMut(u32) -> Option<
 }
 
 impl FolderView {
-    /// Whether folders open in place here: Details of a real folder, the setting on.
+    /// Whether folders open in place here: Details of a real folder, the setting on (the
+    /// picker keeps its own flag).
     pub(super) fn tree_on(&self, cx: &App) -> bool {
         self.view_mode == ViewMode::Details
-            && cx.global::<crate::settings::Settings>().expand_folders
+            && if self.picker { self.picker_expand } else { cx.global::<crate::settings::Settings>().expand_folders }
             && matches!(self.location(), Location::Path(p) if Self::tree_can_list(p))
     }
 
