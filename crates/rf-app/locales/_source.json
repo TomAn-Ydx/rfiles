@@ -468,6 +468,11 @@
   "en": "Open file location"
  },
  {
+  "id": "cf2bba9d",
+  "en": "Show target",
+  "new": true
+ },
+ {
   "id": "691bd191",
   "en": "Open in new tab"
  },

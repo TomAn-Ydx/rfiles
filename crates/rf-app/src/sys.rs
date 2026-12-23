@@ -122,6 +122,21 @@ fn fc_family(pattern: &str) -> Option<String> {
     (!first.is_empty()).then(|| first.to_string())
 }
 
+/// Where a symbolic link points: its target made absolute against the link's folder and
+/// tidied. `None` when `link` is not a readable symbolic link.
+pub fn link_target(link: &std::path::Path) -> Option<std::path::PathBuf> {
+    let target = std::fs::read_link(link).ok()?;
+    let full = if target.is_absolute() {
+        target
+    } else {
+        match link.parent() {
+            Some(dir) => dir.join(target),
+            None => target,
+        }
+    };
+    Some(rf_core::history::clean_path(&full))
+}
+
 /// Inserts a zero-width space after every path separator, so a long path can wrap there.
 pub fn wrap_path(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 16);

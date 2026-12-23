@@ -179,6 +179,28 @@ impl FolderView {
                 }
             })));
         }
+        // a symbolic link: open the folder the link points into, with the target selected
+        if mp.show_target && items.len() == 1 && crate::archive_view::split(dir).is_none() {
+            if std::fs::symlink_metadata(&items[0]).is_ok_and(|m| m.file_type().is_symlink()) {
+                let link = items[0].clone();
+                v.push(Item::action(t!("Show target"), icon(L::Link), act(me, move |v, _, cx| {
+                    let Some(target) = crate::sys::link_target(&link) else { return };
+                    if let (Some(parent), Some(name)) = (target.parent(), target.file_name()) {
+                        let name = name.to_string_lossy().into_owned();
+                        let parent_path = parent.to_path_buf();
+                        // same folder: just select the target, no navigation (and no history entry)
+                        if v.location().path().map_or(false, |p| p == parent_path) {
+                            v.select_now(name, cx);
+                        } else {
+                            // different folder: navigate there (registers history so Back works),
+                            // then apply_reselect selects and scrolls to the target once listed
+                            v.set_reselect(name);
+                            v.navigate(Location::Path(parent_path), cx);
+                        }
+                    }
+                })));
+            }
+        }
         v.push(Item::Separator);
         if mp.copy_path {
             v.push(Item::action(t!("Copy item path"), icon(L::ClipboardCopy), act(me, |v, _, cx| v.copy_path(cx))).hint("Ctrl+Shift+C"));

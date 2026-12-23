@@ -1149,6 +1149,7 @@ fn general(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<
             cap(&mut rows, t!("Selection").into());
             row(&mut rows, t!("Copy item path"), m.copy_path, |s, v| s.menu.copy_path = v);
             row(&mut rows, t!("Open file location"), m.open_file_location, |s, v| s.menu.open_file_location = v);
+            row(&mut rows, t!("Show target"), m.show_target, |s, v| s.menu.show_target = v);
             row(&mut rows, t!("Compress / Extract"), m.compress, |s, v| s.menu.compress = v);
             row(&mut rows, t!("Convert"), m.convert, |s, v| s.menu.convert = v);
             row(&mut rows, t!("Tags"), m.tags, |s, v| s.menu.tags = v);

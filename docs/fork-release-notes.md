@@ -243,6 +243,10 @@ v0.17.0 merges are recorded below. Everything below describes the state of
 - **Properties header**: the item's icon is larger (44 px) and sits in its own
   roomy box with a wider gap before the name field, inside a taller header row
   (64 px); the name field is slightly taller with more padding.
+- **Context menu: "Show target"**: for a symbolic link, the entry opens the
+  folder holding the target with the target selected in it; hide it under
+  Settings → Context menu. The target resolution lives in one shared helper,
+  used by the "Link To" rows below, too.
 
 ## Apps, startup and stability
 

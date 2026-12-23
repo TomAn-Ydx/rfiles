@@ -344,6 +344,8 @@ pub struct MenuPrefs {
     pub mount: bool,
     /// "Open file location" for a search result
     pub open_file_location: bool,
+    /// "Show target" for a symbolic link: opens the target's folder with the target selected
+    pub show_target: bool,
     /// "Create link" (and "Paste as link" on the background)
     pub create_link: bool,
     pub duplicate: bool,
@@ -407,6 +409,7 @@ impl Default for MenuPrefs {
             other_pane: true,
             mount: true,
             open_file_location: true,
+            show_target: true,
             create_link: true,
             duplicate: true,
             new_folder_with_selection: true,
