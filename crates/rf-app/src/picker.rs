@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use futures::channel::oneshot;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::{Icon, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -173,6 +174,13 @@ pub(crate) struct PickerView {
     error: Option<String>,
     /// A name to put in the box at the next render (a file picked in the list).
     pending_name: Option<String>,
+    /// The address box: the folder in view, editable, with the browser's completion.
+    address: Entity<InputState>,
+    editing_address: bool,
+    addr_suggest: Vec<PathBuf>,
+    addr_sel: Option<usize>,
+    addr_scroll: ScrollHandle,
+    _addr_task: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
 
@@ -188,6 +196,7 @@ impl PickerView {
             .filter(|d| d.is_dir())
             .or_else(dirs::home_dir)
             .unwrap_or_else(|| PathBuf::from("/"));
+        let start_text = start.to_string_lossy().into_owned();
         let view = cx.new(|cx| FolderView::new(Location::Path(start), places.clone(), images, cx));
         let suggested = req.current_name.clone().or_else(|| req.current_file.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
         let name = cx.new(|cx| {
@@ -225,7 +234,55 @@ impl PickerView {
             }
             cx.notify();
         }));
-        let mut this = Self { req, reply: Some(reply), view, places, name, filter: None, confirm_replace: None, error: None, _subs: subs, pending_name: None };
+        // the address box, as in the browser: the folder in view, editable, with completions
+        let address = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Enter a path")));
+        address.update(cx, |s, cx| s.set_value(start_text, window, cx));
+        subs.push(cx.subscribe_in(&address, window, |this, _, ev: &InputEvent, window, cx| match ev {
+            InputEvent::PressEnter { .. } => {
+                this.editing_address = false;
+                this.clear_addr_suggestions();
+                this.accept_addr(window, cx);
+            }
+            InputEvent::Change => {
+                this.editing_address = true;
+                this.addr_sel = None;
+                let text = this.address.read(cx).value().to_string();
+                // the browser's rule: a slash that would start a run never lands in the box
+                let tidy = crate::workspace::tidy_slashes(&text);
+                if tidy != text {
+                    this.address.update(cx, |i, cx| i.set_value(tidy.clone(), window, cx));
+                }
+                this.update_addr_suggestions(tidy, cx);
+            }
+            InputEvent::Focus => {
+                this.editing_address = true;
+                cx.notify();
+            }
+            InputEvent::Blur => {
+                this.editing_address = false;
+                this.clear_addr_suggestions();
+                cx.notify();
+            }
+            _ => {}
+        }));
+        let mut this = Self {
+            req,
+            reply: Some(reply),
+            view,
+            places,
+            name,
+            filter: None,
+            confirm_replace: None,
+            error: None,
+            address,
+            editing_address: false,
+            addr_suggest: Vec::new(),
+            addr_sel: None,
+            addr_scroll: ScrollHandle::new(),
+            _addr_task: None,
+            _subs: subs,
+            pending_name: None,
+        };
         this.filter = this.req.current_filter.or((!this.req.filters.is_empty()).then_some(0));
         this.apply_filter(cx);
         if this.req.kind == Kind::Save {
@@ -246,6 +303,186 @@ impl PickerView {
 
     fn dir(&self, cx: &App) -> Option<PathBuf> {
         self.view.read(cx).location().path().map(Path::to_path_buf)
+    }
+
+    fn clear_addr_suggestions(&mut self) {
+        self.addr_suggest.clear();
+        self.addr_sel = None;
+        self._addr_task = None;
+    }
+
+    /// The browser's completion: every matching folder, computed off the UI thread, stale
+    /// answers dropped with the task.
+    fn update_addr_suggestions(&mut self, text: String, cx: &mut Context<Self>) {
+        let expanded = crate::workspace::expand_env(text.trim());
+        if !rf_linux::complete::completable(&expanded) {
+            self.clear_addr_suggestions();
+            cx.notify();
+            return;
+        }
+        let s = cx.global::<crate::settings::Settings>();
+        let typed_dot = expanded.rsplit(['/', '\\']).next().is_some_and(|t| t.starts_with('.'));
+        let hidden = s.show_hidden || (s.addr_show_dot_files && typed_dot);
+        let work = cx.background_spawn(async move { rf_linux::complete::complete_dirs(&expanded, usize::MAX / 4, hidden) });
+        self._addr_task = Some(cx.spawn(async move |this, cx| {
+            let list = work.await;
+            let _ = this.update(cx, |p, cx| {
+                if p.editing_address {
+                    p.addr_suggest = list;
+                    p.addr_sel = None;
+                    p.addr_scroll.scroll_to_item(0);
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// Enter, or a clicked suggestion: go where the box says — a folder as it is, a file to
+    /// the folder holding it, a missing path to the nearest folder above it.
+    fn accept_addr(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let target = match self.addr_sel.and_then(|i| self.addr_suggest.get(i)) {
+            Some(p) => p.clone(),
+            None => {
+                let text = self.address.read(cx).value().to_string();
+                let expanded = crate::workspace::expand_env(crate::workspace::tidy_slashes(&text).trim().trim_matches('"'));
+                let mut p = PathBuf::from(&expanded);
+                if let Some(rest) = expanded.strip_prefix('~')
+                    && let Some(h) = dirs::home_dir()
+                {
+                    p = PathBuf::from(format!("{}{rest}", h.display()));
+                }
+                if p.is_dir() {
+                    p
+                } else if p.is_file() {
+                    match p.parent() {
+                        Some(d) => d.to_path_buf(),
+                        None => return,
+                    }
+                } else {
+                    match crate::workspace::nearest_existing_folder(&p) {
+                        Some(d) => d,
+                        None => return,
+                    }
+                }
+            }
+        };
+        self.clear_addr_suggestions();
+        self.view.update(cx, |v, cx| v.navigate(Location::Path(target), cx));
+    }
+
+    /// The browser's address keys: the slash rule, Up/Down through the suggestions, and
+    /// Escape closing the list before the window's own Escape cancels the picker. True when
+    /// the key was handled and must not go on.
+    fn address_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        if !self.editing_address {
+            return false;
+        }
+        match ev.keystroke.key.as_str() {
+            "/" if !ev.keystroke.modifiers.modified() => {
+                let value = self.address.read(cx).value().to_string();
+                let range = self.address.read(cx).selected_range();
+                let mut typed = String::with_capacity(value.len() + 1);
+                typed.push_str(&value[..range.start.min(value.len())]);
+                typed.push('/');
+                typed.push_str(&value[range.end.min(value.len())..]);
+                if crate::workspace::tidy_slashes(&typed) != typed {
+                    cx.stop_propagation();
+                    return true;
+                }
+                false
+            }
+            "down" | "up" if !self.addr_suggest.is_empty() => {
+                let n = self.addr_suggest.len();
+                let ix = if ev.keystroke.key == "down" {
+                    self.addr_sel.map_or(0, |i| (i + 1) % n)
+                } else {
+                    self.addr_sel.map_or(n - 1, |i| (i + n - 1) % n)
+                };
+                self.addr_sel = Some(ix);
+                self.addr_scroll.scroll_to_item(ix);
+                cx.stop_propagation();
+                true
+            }
+            "escape" if !self.addr_suggest.is_empty() => {
+                self.clear_addr_suggestions();
+                cx.stop_propagation();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The completion list under the address box — the browser's, with its rules: occluding,
+    /// scrolling, and the scrollbar in sight once the list outgrows the box.
+    fn render_addr_suggestions(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let mut rows: Vec<Stateful<Div>> = Vec::new();
+        for (i, path) in self.addr_suggest.iter().enumerate() {
+            let sel = self.addr_sel == Some(i);
+            let target = path.clone();
+            rows.push(
+                h_flex()
+                    .id(("pick-addr-sug", i))
+                    .mx_1()
+                    .px_2()
+                    .h(px(28.))
+                    .gap_2()
+                    .items_center()
+                    .rounded(theme::RADIUS_SM)
+                    .text_sm()
+                    .when(sel, |d| d.bg(p.selection))
+                    .hover(|s| s.bg(p.hover))
+                    .cursor_pointer()
+                    .child(Icon::new(L::Folder).size(px(14.)).text_color(p.accent))
+                    .child(
+                        div()
+                            .overflow_hidden()
+                            .text_overflow(crate::theme::ellipsis())
+                            .whitespace_nowrap()
+                            .child(path.to_string_lossy().into_owned()),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.editing_address = false;
+                            this.clear_addr_suggestions();
+                            this.view.update(cx, |v, cx| v.navigate(Location::Path(target.clone()), cx));
+                            cx.notify();
+                        }),
+                    ),
+            );
+        }
+        let max_px = (f32::from(window.viewport_size().height) * 0.5).min(344.0);
+        let mut list = v_flex()
+            .absolute()
+            // below the title bar and the header row
+            .top(px(f32::from(theme::TITLEBAR_H) + 44.))
+            .left_0()
+            .right_0()
+            // hover and clicks stay on the list: nothing behind lights up while it is up
+            .occlude()
+            .rounded(theme::RADIUS)
+            .bg(p.card_bg)
+            .border_1()
+            .border_color(p.border)
+            .shadow_lg()
+            .child(
+                v_flex()
+                    .id("pick-addr-sug-scroll")
+                    .py_1()
+                    .max_h(px(max_px))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.addr_scroll)
+                    .children(rows),
+            );
+        if self.addr_suggest.len() as f32 * 28.0 + 8.0 > max_px {
+            list = list.child(
+                Scrollbar::vertical(&self.addr_scroll)
+                    .id("pick-addr-sug-scrollbar")
+                    .mode(ScrollbarMode::Always),
+            );
+        }
+        list
     }
 
     fn finish(&mut self, outcome: Outcome, window: &mut Window) {
@@ -429,6 +666,15 @@ fn button(id: &'static str, label: String, primary: bool, p: &Palette) -> Statef
 impl Render for PickerView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::for_window(window);
+        // the box follows the list while the user is not typing in it
+        if !self.editing_address
+            && let Some(here) = self.dir(cx)
+        {
+            let here = here.to_string_lossy().into_owned();
+            if self.address.read(cx).value().to_string() != here {
+                self.address.update(cx, |s, cx| s.set_value(here, window, cx));
+            }
+        }
         if let Some(n) = self.pending_name.take() {
             self.name.update(cx, |s, cx| s.set_value(n, window, cx));
         }
@@ -450,7 +696,6 @@ impl Render for PickerView {
                 .when(!enabled, |d| d.opacity(0.4))
                 .child(Icon::new(icon).size(px(16.)))
         };
-        let path_text = here.as_ref().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
         let header = h_flex()
             .h(px(44.))
             .px_3()
@@ -460,8 +705,8 @@ impl Render for PickerView {
             .border_color(p.divider)
             .child(nav("pick-back", L::ArrowLeft, can_back).on_click(cx.listener(|this, _, _, cx| this.view.update(cx, |v, cx| v.back(cx)))))
             .child(nav("pick-up", L::ArrowUp, can_up).on_click(cx.listener(|this, _, _, cx| this.view.update(cx, |v, cx| v.up(cx)))))
-            .child(div().flex_1().min_w_0().px_2().text_sm().truncate().child(path_text));
-
+            // the editable address box, as in the browser
+            .child(div().flex_1().min_w_0().child(Input::new(&self.address)));
         let filters: Vec<(usize, String)> = self.req.filters.iter().enumerate().map(|(i, f)| (i, f.name.clone())).collect();
         let filter_box = (!filters.is_empty()).then(|| {
             let current = self.filter;
@@ -513,9 +758,15 @@ impl Render for PickerView {
 
         v_flex()
             .size_full()
+            .relative()
             .bg(p.window_bg)
             .text_color(p.text)
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                // the address box's keys first (slash rule, Up/Down, Escape-closes-list),
+                // then the window's own Escape
+                if this.address_key(ev, cx) {
+                    return;
+                }
                 if ev.keystroke.key == "escape" && !crate::fluent_menu::is_open(cx) {
                     this.cancel(window);
                 }
@@ -536,6 +787,9 @@ impl Render for PickerView {
                     .child(div().flex_1().min_w_0().h_full().mr_2().rounded(theme::RADIUS).overflow_hidden().bg(p.content_bg).child(self.view.clone())),
             )
             .child(bottom)
+            .when(self.editing_address && !self.addr_suggest.is_empty(), |d| {
+                d.child(self.render_addr_suggestions(&p, window, cx))
+            })
             // last children = painted on top
             .children(crate::fluent_menu::current(window, cx))
             .children(crate::prompt::current(window, cx))

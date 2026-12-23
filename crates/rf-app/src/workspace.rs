@@ -5289,7 +5289,7 @@ fn breadcrumbs(path: &Path) -> Vec<(String, Location)> {
 
 /// The nearest folder that exists at or above a path: for a pasted path that does
 /// not exist, the first existing ancestor. `None` when nothing above exists.
-fn nearest_existing_folder(p: &Path) -> Option<PathBuf> {
+pub(crate) fn nearest_existing_folder(p: &Path) -> Option<PathBuf> {
     let mut cur = p.parent()?;
     loop {
         if cur.exists() {
@@ -5359,7 +5359,7 @@ fn parse_location(text: &str) -> Option<Location> {
 /// as they are: a leading "//" — the UNC way of writing `\\server\share` (see
 /// `rf_linux::remote::to_url`) — and a leading "scheme://" (`file://`, `smb://`, …).
 /// Backslashes are never touched.
-fn tidy_slashes(text: &str) -> String {
+pub(crate) fn tidy_slashes(text: &str) -> String {
     let t = text.trim_start();
     if t.starts_with("//") {
         return text.to_string();
@@ -5390,7 +5390,7 @@ fn tidy_slashes(text: &str) -> String {
     out
 }
 
-fn expand_env(s: &str) -> String {
+pub(crate) fn expand_env(s: &str) -> String {
     if let Some(r) = crate::aliases::resolve(s) {
         return r;
     }
