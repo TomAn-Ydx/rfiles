@@ -251,7 +251,7 @@ impl Picker {
                 cx.notify();
             }))
             .child(icon)
-            .child(div().w_full().text_xs().text_color(p.text_secondary).truncate().child(label))
+            .child(div().w_full().text_xs().text_center().text_color(p.text_secondary).truncate().child(label))
             .into_any_element()
     }
 
