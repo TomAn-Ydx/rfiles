@@ -4544,6 +4544,17 @@ impl FolderView {
         self.is_search() || matches!(self.location(), Location::Recent { .. })
     }
 
+    /// The order the columns show in: the saved one, with the place column pulled to the
+    /// front in search and the recent list — it belongs right after the Name.
+    fn col_order_for(&self, order: Vec<ColKey>) -> Vec<ColKey> {
+        if !self.location_column() {
+            return order;
+        }
+        let mut o: Vec<ColKey> = order.into_iter().filter(|k| *k != ColKey::Kind).collect();
+        o.insert(0, ColKey::Kind);
+        o
+    }
+
     /// Folder containing entry `ei` (differs per entry in search results).
     pub(crate) fn parent_of(&self, ei: u32) -> Option<&std::path::Path> {
         if let Some(k) = (ei as usize).checked_sub(self.tree.top).filter(|_| !self.tree.parent.is_empty()) {
@@ -5105,7 +5116,7 @@ impl FolderView {
     fn render_header(&mut self, _p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let w = self.col_widths(cx);
         let loc = self.location_column();
-        let order = col_order(&cx.global::<crate::settings::Settings>().columns.order);
+        let order = self.col_order_for(col_order(&cx.global::<crate::settings::Settings>().columns.order));
         let vis = self.visible_cols(cx);
         let (show_tags, show_git, show_sync) = (vis.tags, vis.git, vis.sync);
         // one cell's spec: the label, what it sorts by (None: a plain label), its width…
@@ -5160,7 +5171,8 @@ impl FolderView {
                     width: f32::from(self.type_col_w(cx)),
                     right: false,
                     resize: !loc,
-                    reorderable: true,
+                    // pinned right after the Name here: dragging it would fight the pin
+                    reorderable: !loc,
                     ix: 2,
                 },
             ));
@@ -5483,7 +5495,7 @@ impl FolderView {
         let measurable = !self.location().path().is_some_and(crate::archive_view::is_browsable_path);
         let folder_sizes = prefs.calculate_folder_sizes;
         let on_disk = prefs.folder_size_on_disk;
-        let order = col_order(&prefs.columns.order);
+        let order = self.col_order_for(col_order(&prefs.columns.order));
         let vis = self.visible_cols(cx);
         let show_date = vis.modified;
         let show_created = vis.created;
