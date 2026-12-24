@@ -225,9 +225,11 @@ impl PickerView {
         }));
         // a file picked in the list while saving: its name, to save over it
         subs.push(cx.observe(&view, |this, view, cx| {
-            if this.req.kind == Kind::Save
+            // the name box takes what is selected, as in the GTK dialog: a file for saving,
+            // anything for opening (a folder's name to go there or type over)
+            if this.req.kind != Kind::SaveFiles
                 && let [p] = view.read(cx).selection_paths().as_slice()
-                && !p.is_dir()
+                && (this.req.kind == Kind::Open || !p.is_dir())
                 && let Some(n) = p.file_name()
             {
                 let n = n.to_string_lossy().into_owned();
@@ -578,6 +580,15 @@ impl PickerView {
                     self.view.update(cx, |v, cx| v.navigate(Location::Path(p), cx));
                     return;
                 }
+                // a name typed in the box: taken when it is a file in the folder in view
+                let typed = self.name.read(cx).value().trim().to_string();
+                if !typed.is_empty() {
+                    let target = if typed.starts_with('/') { PathBuf::from(&typed) } else { dir.join(&typed) };
+                    if target.is_file() {
+                        self.accept_paths(vec![target], window, cx);
+                        return;
+                    }
+                }
                 let files: Vec<PathBuf> = selected.into_iter().filter(|p| !p.is_dir()).collect();
                 if !files.is_empty() {
                     self.accept_paths(files, window, cx);
@@ -830,7 +841,7 @@ impl Render for PickerView {
                     .collect()
             })
         });
-        let saving = self.req.kind == Kind::Save;
+        let show_name = self.req.kind == Kind::Save || (self.req.kind == Kind::Open && !self.req.directory);
         let replace = self.confirm_replace.as_ref().and_then(|t| t.file_name()).map(|n| n.to_string_lossy().into_owned());
         let bottom = v_flex()
             .px_4()
@@ -845,16 +856,25 @@ impl Render for PickerView {
             .children((self.req.kind == Kind::SaveFiles && !self.req.files.is_empty()).then(|| {
                 div().text_sm().text_color(p.text_secondary).child(format!("{}: {}", t!("Files to save"), self.req.files.join(", ")))
             }))
+            .children(show_name.then(|| {
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(div().text_sm().child(t!("Name")))
+                    .child(div().flex_1().min_w_0().child(Input::new(&self.name)))
+            }))
+            .children(filter_box.map(|b| {
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(div().text_sm().child(t!("File type")))
+                    .child(div().flex_1().min_w_0().child(b))
+            }))
             .child(
                 h_flex()
                     .gap_2()
                     .items_center()
-                    .when(saving, |d| {
-                        d.child(div().text_sm().child(t!("Name")))
-                            .child(div().flex_1().min_w_0().child(Input::new(&self.name)))
-                    })
-                    .when(!saving, |d| d.child(div().flex_1()))
-                    .children(filter_box)
+                    .child(div().flex_1())
                     .child(button("pick-cancel", t!("Cancel").to_string(), false, &p).on_click(cx.listener(|this, _, window, _| this.cancel(window))))
                     .child(button("pick-accept", self.accept_label(), true, &p).on_click(cx.listener(|this, _, window, cx| this.accept(window, cx)))),
             );

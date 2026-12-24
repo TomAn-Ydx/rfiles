@@ -309,6 +309,10 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   the picker alone: what changes there never reaches the browser, and what
   changes in the browser never reaches there. The row that repeated the window
   title inside the window is gone.
+- **The picker carries the dialog's two boxes**: Name — filled with whatever
+  is selected, and on opening a name typed in it is taken when it is a file in
+  the folder in view — and File type: the types the calling window passed, of
+  which the chosen one filters the files while the folders stay for navigating.
 - **Copies to network and FUSE mounts no longer die on the fast path**: copying a file whose
   `copy_file_range` the kernel path can't do (an SMB mount through kio-fuse answers *Inappropriate
   ioctl for device*, for one) now falls back to plain reads and writes instead of failing — the
