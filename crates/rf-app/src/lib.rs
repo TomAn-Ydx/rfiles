@@ -532,8 +532,6 @@ pub fn main() {
         global_keys::init(cx);
         // Settings lists the terminals: find them before it opens
         let _ = terminal::choices();
-        // updates from GitHub Releases (Settings → About)
-        about::spawn_checks(cx);
         // GPUI would quit by itself when the last window closes (QuitMode::Default on Windows):
         // that cut running copies in half and makes background mode impossible. We decide.
         cx.set_quit_mode(gpui_kit::QuitMode::Explicit);

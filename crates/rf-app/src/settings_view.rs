@@ -422,20 +422,53 @@ fn button(id: impl Into<ElementId>, p: &Palette, label: impl Into<SharedString>,
         .into_any_element()
 }
 
+/// A button shown inactive; clicking it does nothing.
+fn disabled_button(id: impl Into<ElementId>, p: &Palette, label: impl Into<SharedString>) -> AnyElement {
+    div()
+        .id(id)
+        .h(px(32.))
+        .px_4()
+        .flex()
+        .items_center()
+        .rounded(theme::RADIUS_SM)
+        .bg(p.hover)
+        .border_1()
+        .border_color(p.border)
+        .text_sm()
+        .text_color(p.text_secondary)
+        .opacity(0.6)
+        .child(label.into())
+        .into_any_element()
+}
+
+/// A switch shown inactive; clicking it does nothing.
+fn disabled_switch(id: impl Into<ElementId>, p: &Palette, on: bool) -> AnyElement {
+    let knob = if on { p.accent_text } else { p.text_secondary };
+    h_flex()
+        .gap_3()
+        .items_center()
+        .opacity(0.6)
+        .child(div().text_sm().text_color(p.text_secondary).child(if on { t!("On") } else { t!("Off") }))
+        .child(
+            h_flex()
+                .id(id)
+                .w(px(40.))
+                .h(px(20.))
+                .px(px(3.))
+                .items_center()
+                .rounded_full()
+                .border_1()
+                .when(on, |d| d.bg(p.accent).border_color(p.accent).justify_end())
+                .when(!on, |d| d.border_color(p.text_secondary))
+                .child(div().size(px(12.)).rounded_full().bg(knob)),
+        )
+        .into_any_element()
+}
+
 // ---------------------------------------------------------------- layout pieces
 
 fn card_body(p: &Palette, icon: L, title: SharedString, desc: Option<SharedString>, control: Option<AnyElement>) -> Div {
     card_body_with(p, Icon::new(icon).size(px(18.)).flex_shrink_0().text_color(p.text).into_any_element(), title, desc, control)
-}
-
-/// The small accent dot on an icon's corner that says an update is waiting.
-fn update_dot(p: &Palette) -> Div {
-    div().absolute().right(px(-3.)).top(px(-3.)).size(px(8.)).rounded_full().bg(p.accent)
-}
-
-/// `icon` with the update dot on it when `dot`.
-fn dotted(p: &Palette, icon: L, size: f32, color: Hsla, dot: bool) -> AnyElement {
-    div().relative().flex_shrink_0().child(Icon::new(icon).size(px(size)).text_color(color)).when(dot, |d| d.child(update_dot(p))).into_any_element()
 }
 
 fn card_body_with(p: &Palette, icon: AnyElement, title: SharedString, desc: Option<SharedString>, control: Option<AnyElement>) -> Div {
@@ -624,8 +657,7 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App) -> AnyElement {
                 .text_sm()
                 .when(on, |d| d.bg(p.selection).child(theme::selection_pill(p)))
                 .when(!on, |d| d.hover(|s| s.bg(p.hover)))
-                // About: a dot while an update waits (Settings in the sidebar has one too)
-                .child(dotted(p, icon, 16., if on { p.accent } else { p.text_secondary }, pg == Page::About && crate::about::update_waiting()))
+                .child(Icon::new(icon).size(px(16.)).flex_shrink_0().text_color(if on { p.accent } else { p.text_secondary }).into_any_element())
                 .child(crate::i18n::t(label))
                 .on_click({
                     let search = search.clone();
@@ -3203,57 +3235,11 @@ const RELEASES_URL: &str = "https://github.com/benjaminfenech/rfiles/releases";
 /// The project rfiles grew out of.
 const UPSTREAM_URL: &str = "https://github.com/gelenmedya/rustyfiles";
 
-/// How far the download is: a thin bar, filled up to `pct`.
-fn progress_bar(p: &Palette, pct: u8) -> AnyElement {
-    div()
-        .w(px(160.))
-        .h(px(6.))
-        .rounded_full()
-        .bg(p.pressed)
-        .child(div().h_full().rounded_full().bg(p.accent).w(relative(f32::from(pct.max(2)) / 100.)))
-        .into_any_element()
-}
-
-/// Updates from GitHub Releases: where things stand and the button that fits.
+/// Updates from GitHub Releases: shown, but disabled in this build.
 fn update_card(p: &Palette) -> AnyElement {
-    use crate::about::UpdateState as S;
-    let check = |p: &Palette| {
-        button("upd-check", p, "Check now", |window, cx| {
-            crate::about::run(cx, || crate::about::check(true));
-            window.refresh();
-        })
-    };
-    let (icon, text, control): (L, String, AnyElement) = match crate::about::update_state() {
-        S::Idle => (L::RefreshCw, "Updates come from rfiles' releases on GitHub.".into(), check(p)),
-        S::Checking => (L::RefreshCw, "Checking…".into(), div().into_any_element()),
-        S::UpToDate => (L::CircleCheck, format!("rfiles {} is the latest version.", crate::about::version()), check(p)),
-        S::Available(r) => {
-            let url = r.url.clone();
-            let notes = button("upd-notes", p, "Release notes", move |_, _| open_url(&url));
-            let action = if crate::about::installable() {
-                button("upd-install", p, "Install", |window, cx| {
-                    crate::about::start_install(cx);
-                    window.refresh();
-                })
-            } else {
-                // built from source: the release page has the packages
-                let url = r.url.clone();
-                button("upd-page", p, "Download", move |_, _| open_url(&url))
-            };
-            let how = if crate::about::installable() { "Your desktop may ask for your password to install it." } else { "This copy wasn't installed from a package: download it from the release page." };
-            (L::Download, format!("rfiles {} is available. {how}", r.version), h_flex().gap_2().child(notes).child(action).into_any_element())
-        }
-        S::Downloading(v, pct) => (L::Download, format!("Downloading rfiles {v}… {pct}%"), progress_bar(p, pct)),
-        S::Installing(v) => (L::Download, format!("Installing rfiles {v}…"), div().into_any_element()),
-        S::Installed(v) => (
-            L::CircleCheck,
-            format!("rfiles {v} is installed. Restart to use it."),
-            button("upd-restart", p, "Restart rfiles", |_, cx| crate::about::restart(cx)),
-        ),
-        S::Failed(e) => (L::TriangleAlert, format!("Update failed: {e}"), check(p)),
-    };
-    let dot = crate::about::update_waiting();
-    shell(p).child(card_body_with(p, dotted(p, icon, 18., p.text, dot), "Updates".into(), Some(text.into()), Some(control))).into_any_element()
+    let control = disabled_button("upd-check", p, "Check now");
+    let text = "Updates come from rfiles' releases on GitHub.";
+    shell(p).child(card_body(p, L::RefreshCw, "Updates".into(), Some(text.into()), Some(control))).into_any_element()
 }
 
 fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
@@ -3274,7 +3260,7 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
             L::RefreshCw,
             "Check for updates automatically",
             Some("Soon after rfiles starts, then once a day. Nothing is installed without asking."),
-            sw("auto-upd", p, cx.global::<Settings>().auto_update, |s, v| s.auto_update = v),
+            disabled_switch("auto-upd", p, false),
         ),
         section(p, "GitHub"),
         link_row(p, "gh-issue", L::MessageSquare, t!("Report a bug or suggest something"), None, |_, _| open_url(ISSUES_URL)),
