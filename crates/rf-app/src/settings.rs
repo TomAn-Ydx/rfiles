@@ -976,7 +976,7 @@ impl Default for Settings {
             notify_long_ops: true,
             sound_long_ops: false,
             duplicates_min_mb: 1,
-            auto_update: false,
+            auto_update: true,
             first_start_ms: 0,
             starts: 0,
             star_asked: false,
