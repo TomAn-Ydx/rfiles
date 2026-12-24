@@ -1493,7 +1493,7 @@ impl FolderView {
                         MouseButton::Right,
                         cx.listener(move |this, _: &MouseUpEvent, window, cx| this.on_row_right_up(window, cx)),
                     );
-            let tip = e.shown().to_string();
+            let tip = self.row_tip(ei);
             let row = row.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx));
             // the status bar names the hovered file while nothing is selected
             let row = row.on_hover(cx.listener(move |this, on: &bool, _, cx| this.set_hover(ei, *on, cx)));
@@ -3929,7 +3929,7 @@ impl FolderView {
                         }
                     }))
             });
-        let tip = e.shown().to_string();
+        let tip = self.row_tip(ei);
         let cell = cell.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx));
         // the status bar names the hovered file while nothing is selected
         let cell = cell.on_hover(cx.listener(move |this, on: &bool, _, cx| this.set_hover(ei, *on, cx)));
@@ -4711,6 +4711,17 @@ impl FolderView {
 
     pub(crate) fn path_of(&self, ei: u32) -> Option<PathBuf> {
         Some(self.parent_of(ei)?.join(&*self.entries.get(ei as usize)?.name))
+    }
+
+    /// A row's tooltip: its name — but in the recent list the complete path, as the name
+    /// alone doesn't say where the item lives.
+    fn row_tip(&self, ei: u32) -> String {
+        if matches!(self.location(), Location::Recent { .. }) {
+            if let Some(p) = self.path_of(ei) {
+                return p.display().to_string();
+            }
+        }
+        self.entries.get(ei as usize).map(|e| e.shown().to_string()).unwrap_or_default()
     }
 
     pub(crate) fn places_pinned_paths(&self, cx: &App) -> Vec<PathBuf> {
@@ -5971,7 +5982,7 @@ impl FolderView {
                         }
                     }))
                 });
-            let tip = e.shown().to_string();
+            let tip = self.row_tip(ei);
             let row = row.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx));
             // the status bar names the hovered file while nothing is selected
             let row = row.on_hover(cx.listener(move |this, on: &bool, _, cx| this.set_hover(ei, *on, cx)));
