@@ -163,7 +163,10 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   gives way to the folder's path in the capsule — read-only, a network folder
   as its URL — with the page's own name where there is no path. Ctrl+L and
   the command palette still turn the capsule into the typing field with folder
-  suggestions; the search magnifier moved beside it, right of the field.
+  suggestions; the search magnifier moved beside it, right of the field. The
+  Toolbars page previews the same row in its Address Bar card — nav buttons,
+  field and your buttons — and the page's one explanation sits under the
+  heading.
 - **The Toolbars chips explain themselves**: hovering a button chip shows its
   name and a one-line explanation of what it does — the rule and the spacer
   too.

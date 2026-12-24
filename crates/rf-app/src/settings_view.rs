@@ -712,7 +712,16 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App) -> AnyElement {
                         .pb_2()
                         .text_xl()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(title),
+                        .child(title)
+                        // the Toolbars page carries its one explanation under the heading, not in a card
+                        .children((page == Page::Toolbars).then(|| {
+                            div()
+                                .pt_1()
+                                .text_sm()
+                                .font_weight(FontWeight::NORMAL)
+                                .text_color(p.text_secondary)
+                                .child(t!("Drag buttons between the bar and the palette"))
+                        })),
                 )
                 .child(
                     // Below 500 px wide the content scrolls sideways instead of squeezing, so
@@ -1904,22 +1913,50 @@ fn addr_card(p: &Palette, items: &[String]) -> AnyElement {
             .child(Icon::new(L::GripHorizontal).size(px(18.)).text_color(p.text))
             .child(div().text_sm().child(t!("Address Bar")))
             .child(div().flex_1())
-            .child(div().text_xs().text_color(p.text_secondary).child(t!("Drag buttons between the bar and the palette")))
             .child(button("ab-reset", p, t!("Reset to default"), |_, cx| settings::update(cx, |s| s.reset_addrbar()))),
     );
-    // the bar row: every chip draggable and a drop target inserting before it, the free
-    // stretch at the end appending. Any command the palette knows can stand here — the
-    // palette of hidden buttons is the shared Command Palette card below.
+    // the bar row: the real bar's chrome as a picture — the nav buttons on the left, the
+    // lookalike address field in the middle — then your command buttons on the right, every
+    // chip draggable and a drop target inserting before it, the free stretch appending. Any
+    // command the palette knows can stand here — the palette of hidden buttons is the shared
+    // Command Palette card below.
     let n = items.len();
     let mut row = h_flex().gap_0p5().items_center().w_full().flex_wrap();
-    row = row.child(
-        div()
-            .id((SharedString::from("ab-tail"), 0))
-            .flex_1()
-            .h(px(32.))
-            .drag_over::<BarDrag>(move |s, _, _, _| s.bg(sel))
-            .on_drop(move |d: &BarDrag, _, cx| settings::update(cx, |s| commandbar::apply_move(s, &d.item, d.from, Zone::Addr, n))),
-    );
+    row = row
+        .child(
+            h_flex()
+                .gap_1p5()
+                .items_center()
+                .px_1()
+                .child(Icon::new(L::ArrowLeft).size(px(15.)).text_color(p.text_tertiary))
+                .child(Icon::new(L::ArrowRight).size(px(15.)).text_color(p.text_tertiary))
+                .child(Icon::new(L::ArrowUp).size(px(15.)).text_color(p.text_tertiary))
+                .child(Icon::new(L::RotateCw).size(px(15.)).text_color(p.text_tertiary)),
+        )
+        .child(
+            div()
+                .w(px(260.))
+                .flex_shrink_0()
+                .h(px(32.))
+                .px_2()
+                .flex()
+                .items_center()
+                .rounded_full()
+                .bg(p.window_bg)
+                .border_1()
+                .border_color(p.border)
+                .text_sm()
+                .text_color(p.text_tertiary)
+                .child(t!("Address")),
+        )
+        .child(
+            div()
+                .id((SharedString::from("ab-tail"), 0))
+                .flex_1()
+                .h(px(32.))
+                .drag_over::<BarDrag>(move |s, _, _, _| s.bg(sel))
+                .on_drop(move |d: &BarDrag, _, cx| settings::update(cx, |s| commandbar::apply_move(s, &d.item, d.from, Zone::Addr, n))),
+        );
     for (i, item) in items.iter().enumerate() {
         let drag = BarDrag { item: item.to_string(), from: Zone::Addr };
         row = row.child(
