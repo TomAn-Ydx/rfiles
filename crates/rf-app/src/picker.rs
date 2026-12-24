@@ -198,10 +198,6 @@ pub(crate) struct PickerView {
     /// The File type row's "Other": the patterns typed in the box beside the dropdown.
     other: Option<String>,
     type_input: Entity<InputState>,
-    /// The side panel's "Recent" entry: the content is the recently used list (files, or
-    /// folders when picking folders) instead of a folder's listing.
-    recent_on: bool,
-    recent_sel: Option<usize>,
     /// The icon cache, for the side panel's desktop pictures as in the browser.
     images: Entity<ImageCache>,
     /// The address box: the folder in view, editable, with the browser's completion.
@@ -226,8 +222,11 @@ impl PickerView {
             .filter(|d| d.is_dir())
             .or_else(dirs::home_dir)
             .unwrap_or_else(|| PathBuf::from("/"));
-        let start_text = start.to_string_lossy().into_owned();
-        let view = cx.new(|cx| FolderView::new(Location::Path(start), places.clone(), images.clone(), cx));
+        // with nothing saying where to start, the picker opens on the recent list
+        let start_free = req.kind == Kind::Open && req.current_folder.is_none() && req.current_file.is_none();
+        let start_text = if start_free { t!("Recent").to_string() } else { start.to_string_lossy().into_owned() };
+        let start_loc = if start_free { Location::Recent { files: !req.directory, dirs: req.directory } } else { Location::Path(start) };
+        let view = cx.new(|cx| FolderView::new(start_loc, places.clone(), images.clone(), cx));
         let suggested = req.current_name.clone().or_else(|| req.current_file.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
         let name = cx.new(|cx| {
             let mut s = InputState::new(window, cx).placeholder(t!("File name"));
@@ -298,8 +297,6 @@ impl PickerView {
         }));
         // the "Other" type's box: whatever is typed in it is the filter, live
         let type_input = cx.new(|cx| InputState::new(window, cx).placeholder("*.png;*.jpg"));
-        // with nothing saying where to start, the picker opens on the recent list
-        let start_free = req.kind == Kind::Open && req.current_folder.is_none() && req.current_file.is_none();
         subs.push(cx.subscribe_in(&type_input, window, |this, _, ev: &InputEvent, _, cx| {
             if let InputEvent::Change = ev {
                 let v = this.type_input.read(cx).value().to_string();
@@ -328,9 +325,6 @@ impl PickerView {
             pending_name: None,
             other: None,
             type_input,
-            // with nothing saying where to start, the picker opens on the recent list
-            recent_on: start_free,
-            recent_sel: None,
         };
         this.filter = this.req.current_filter.or((!this.req.filters.is_empty()).then_some(0));
         this.apply_filter(cx);
@@ -440,8 +434,6 @@ impl PickerView {
     /// Enter, or a clicked suggestion: go where the box says — a folder as it is, a file to
     /// the folder holding it, a missing path to the nearest folder above it.
     fn accept_addr(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        // going somewhere by hand leaves the recent list
-        self.recent_on = false;
         let target = match self.addr_sel.and_then(|i| self.addr_suggest.get(i)) {
             Some(p) => p.clone(),
             None => {
@@ -619,18 +611,32 @@ impl PickerView {
 
     /// The accept button (Open / Save / Select).
     fn accept(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // the recent list stands in for the folder: what is selected is what gets picked
-        if self.recent_on {
-            if let Some(i) = self.recent_sel
-                && let Some(r) = self.recent_items(cx).get(i)
-            {
-                let target = r.target.clone();
-                self.accept_paths(vec![target], window, cx);
+        let selected = self.view.read(cx).selection_paths();
+        // the recent list has no folder in view: what is selected is what gets picked
+        if matches!(self.view.read(cx).location(), Location::Recent { .. }) {
+            match self.req.kind {
+                Kind::Open if self.req.directory => {
+                    let dirs: Vec<PathBuf> = selected.into_iter().filter(|p| p.is_dir()).collect();
+                    if dirs.is_empty() {
+                        return;
+                    }
+                    let paths = if self.req.multiple { dirs } else { dirs.into_iter().take(1).collect() };
+                    self.finish(Outcome::Picked { paths, filter: self.filter }, window);
+                }
+                Kind::Open => {
+                    let files: Vec<PathBuf> = selected.into_iter().filter(|p| !p.is_dir()).collect();
+                    if files.is_empty() {
+                        return;
+                    }
+                    let paths = if self.req.multiple { files } else { files.into_iter().take(1).collect() };
+                    self.accept_paths(paths, window, cx);
+                }
+                // saving: the selection fills the Name box, there is no folder in view to save into
+                _ => {}
             }
             return;
         }
         let Some(dir) = self.dir(cx) else { return };
-        let selected = self.view.read(cx).selection_paths();
         match self.req.kind {
             Kind::Open if self.req.directory => {
                 let dirs: Vec<PathBuf> = selected.into_iter().filter(|p| p.is_dir()).collect();
@@ -756,6 +762,7 @@ impl PickerView {
                 .text_color(p.text_tertiary)
                 .child(t)
         };
+        let recent_active = matches!(self.view.read(cx).location(), Location::Recent { .. });
         let mut col = v_flex().id("pick-sidebar").w(px(200.)).flex_none().h_full().py_1().px_2().gap_0p5().overflow_y_scroll();
         // the picker's own first entry, in the place of the browser's overview: the recent list
         col = col.child(
@@ -764,18 +771,17 @@ impl PickerView {
                 icon_of(L::Clock, None, None, p.accent, cx),
                 t!("Recent").to_string().into(),
                 None,
-                self.recent_on,
+                recent_active,
                 None,
                 p,
             )
             .on_click(cx.listener(|this: &mut PickerView, _, _, cx| {
-                this.recent_on = true;
-                this.recent_sel = None;
-                cx.notify();
+                let (files, dirs) = (!this.req.directory, this.req.directory);
+                this.view.update(cx, |v, cx| v.navigate(Location::Recent { files, dirs }, cx));
             })),
         );
         if let Some(home) = dirs::home_dir() {
-            let active = !self.recent_on && here.as_deref() == Some(home.as_path());
+            let active = !recent_active && here.as_deref() == Some(home.as_path());
             col = col.child(
                 self.side_row(
                     "pick-sb-home".into(),
@@ -787,7 +793,6 @@ impl PickerView {
                     p,
                 )
                 .on_click(cx.listener(move |this: &mut PickerView, _, _, cx| {
-                    this.recent_on = false;
                     let path = home.clone();
                     this.view.update(cx, |v, cx| v.navigate(Location::Path(path), cx));
                 })),
@@ -796,7 +801,7 @@ impl PickerView {
         if !pinned.is_empty() {
             col = col.child(header(t!("Pinned")));
             for (i, f) in pinned.into_iter().enumerate() {
-                let active = !self.recent_on && here.as_deref() == Some(f.path.as_path());
+                let active = !recent_active && here.as_deref() == Some(f.path.as_path());
                 col = col.child(
                     self.side_row(
                         ("pick-sb-pin", i).into(),
@@ -808,7 +813,6 @@ impl PickerView {
                         p,
                     )
                     .on_click(cx.listener(move |this: &mut PickerView, _, _, cx| {
-                    this.recent_on = false;
                     let path = f.path.clone();
                     this.view.update(cx, |v, cx| v.navigate(Location::Path(path), cx));
                 })),
@@ -834,7 +838,7 @@ impl PickerView {
                     .child(div().h_full().rounded_full().bg(if frac > 0.9 { p.danger } else { p.accent }).w(relative(frac)))
                     .into_any_element()
             });
-            let active = !self.recent_on && here.as_deref() == Some(d.root.as_path());
+            let active = !recent_active && here.as_deref() == Some(d.root.as_path());
             let root = d.root.clone();
             col = col.child(
                 self.side_row(
@@ -853,7 +857,6 @@ impl PickerView {
                     p,
                 )
                 .on_click(cx.listener(move |this: &mut PickerView, _, _, cx| {
-                    this.recent_on = false;
                     let path = root.clone();
                     this.view.update(cx, |v, cx| v.navigate(Location::Path(path), cx));
                 })),
@@ -862,7 +865,7 @@ impl PickerView {
         for (i, d) in devices.into_iter().enumerate() {
             let d = &d;
             let url = PathBuf::from(&d.url);
-            let active = !self.recent_on && here.as_deref() == Some(url.as_path());
+            let active = !recent_active && here.as_deref() == Some(url.as_path());
             col = col.child(
                 self.side_row(
                     ("pick-sb-device", i).into(),
@@ -880,7 +883,6 @@ impl PickerView {
                     p,
                 )
                 .on_click(cx.listener(move |this: &mut PickerView, _, _, cx| {
-                    this.recent_on = false;
                     let path = url.clone();
                     this.view.update(cx, |v, cx| v.navigate(Location::Path(path), cx));
                 })),
@@ -889,7 +891,7 @@ impl PickerView {
         if !cloud.is_empty() && shown("cloud") {
             col = col.child(header(t!("Cloud and Linux")));
             for (i, c) in cloud.into_iter().enumerate() {
-                let active = !self.recent_on && here.as_deref() == Some(c.path.as_path());
+                let active = !recent_active && here.as_deref() == Some(c.path.as_path());
                 col = col.child(
                     self.side_row(
                         ("pick-sb-cloud", i).into(),
@@ -901,7 +903,6 @@ impl PickerView {
                         p,
                     )
                     .on_click(cx.listener(move |this: &mut PickerView, _, _, cx| {
-                    this.recent_on = false;
                     let path = c.path.clone();
                     this.view.update(cx, |v, cx| v.navigate(Location::Path(path), cx));
                 })),
@@ -920,7 +921,7 @@ impl PickerView {
             let d = &d;
                 let off = offline.contains_key(&d.root);
                 let note = off.then(|| div().text_xs().text_color(p.text_tertiary).child(t!("Offline")).into_any_element());
-                let active = !self.recent_on && here.as_deref() == Some(d.root.as_path());
+                let active = !recent_active && here.as_deref() == Some(d.root.as_path());
                 let root = d.root.clone();
                 col = col.child(
                     self.side_row(
@@ -939,14 +940,13 @@ impl PickerView {
                         p,
                     )
                     .on_click(cx.listener(move |this: &mut PickerView, _, _, cx| {
-                    this.recent_on = false;
                     let path = root.clone();
                     this.view.update(cx, |v, cx| v.navigate(Location::Path(path), cx));
                 })),
                 );
             }
             for (i, (name, target)) in network.into_iter().enumerate() {
-                let active = !self.recent_on && here.as_deref() == Some(target.as_path());
+                let active = !recent_active && here.as_deref() == Some(target.as_path());
                 col = col.child(
                     self.side_row(
                         ("pick-sb-net", i).into(),
@@ -958,7 +958,6 @@ impl PickerView {
                         p,
                     )
                     .on_click(cx.listener(move |this: &mut PickerView, _, _, cx| {
-                    this.recent_on = false;
                     let path = target.clone();
                     this.view.update(cx, |v, cx| v.navigate(Location::Path(path), cx));
                 })),
@@ -968,7 +967,7 @@ impl PickerView {
                 let url = PathBuf::from(&sv.url);
                 let scheme = sv.url.split_once("://").map_or("", |(s, _)| s).to_ascii_uppercase();
                 let tag = div().px(px(5.)).rounded(px(4.)).bg(p.sidebar_bg).text_size(px(10.)).text_color(p.text_tertiary).child(scheme).into_any_element();
-                let active = !self.recent_on && here.as_deref() == Some(url.as_path());
+                let active = !recent_active && here.as_deref() == Some(url.as_path());
                 col = col.child(
                     self.side_row(
                         ("pick-sb-server", i).into(),
@@ -980,7 +979,6 @@ impl PickerView {
                         p,
                     )
                     .on_click(cx.listener(move |this: &mut PickerView, _, _, cx| {
-                    this.recent_on = false;
                     let path = url.clone();
                     this.view.update(cx, |v, cx| v.navigate(Location::Path(path), cx));
                 })),
@@ -1026,64 +1024,6 @@ impl PickerView {
             )
     }
 
-    /// The recently used files (or folders, when picking folders), newest first — the side
-    /// panel's "Recent" entry, and what the picker opens on when nothing says where to start.
-    fn recent_items(&self, cx: &App) -> Vec<crate::places::Recent> {
-        self.places.read(cx).recent.iter().filter(|r| r.is_dir == self.req.directory).cloned().collect()
-    }
-
-    /// The recent list in the content's place: one row per recently used file (or folder),
-    /// a click selects, a double click opens it.
-    fn render_recent(&self, p: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
-        let items = self.recent_items(cx);
-        let sel = self.recent_sel;
-        let rows: Vec<AnyElement> = items
-            .iter()
-            .enumerate()
-            .map(|(i, r)| {
-                let target = r.target.clone();
-                let ext = r.name.rsplit_once('.').map_or("", |(e, _)| e);
-                let icon = if r.is_dir { L::Folder } else { crate::icons::icon_for(crate::icons::category_for_ext(ext)) };
-                let on = sel == Some(i);
-                let tip = r.target.display().to_string();
-                h_flex()
-                    .id(("pick-recent", i))
-                    .min_h(px(32.))
-                    .px_2()
-                    .py_1()
-                    .gap_2()
-                    .items_center()
-                    .rounded(theme::RADIUS_SM)
-                    .text_sm()
-                    .when(on, |d| d.bg(p.selection))
-                    .when(!on, |d| d.hover(|s| s.bg(p.hover)))
-                    .cursor_pointer()
-                    .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
-                    .child(Icon::new(icon).size(px(16.)).text_color(p.accent))
-                    .child(div().flex_1().min_w_0().overflow_hidden().child(div().whitespace_nowrap().overflow_hidden().text_overflow(crate::theme::ellipsis()).child(r.name.clone())))
-                    .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
-                        if ev.click_count() == 2 {
-                            this.recent_sel = Some(i);
-                            this.accept_paths(vec![target.clone()], window, cx);
-                        } else {
-                            this.recent_sel = Some(i);
-                            cx.notify();
-                        }
-                    }))
-                    .into_any_element()
-            })
-            .collect();
-        v_flex()
-            .id("pick-recent-list")
-            .size_full()
-            .p_2()
-            .gap_0p5()
-            .overflow_y_scroll()
-            .children(rows)
-            .when(items.is_empty(), |d| {
-                d.child(div().m_4().text_sm().text_color(p.text_tertiary).child(t!("Nothing recent yet")))
-            })
-    }
 }
 
 impl Drop for PickerView {
@@ -1116,11 +1056,14 @@ impl Render for PickerView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::for_window(window);
         // the box follows the list while the user is not typing in it
-        if !self.editing_address
-            && let Some(here) = self.dir(cx)
-        {
-            let here = here.to_string_lossy().into_owned();
-            if self.address.read(cx).value().to_string() != here {
+        if !self.editing_address {
+            let here = match self.view.read(cx).location() {
+                Location::Recent { .. } => Some(t!("Recent").to_string()),
+                _ => self.dir(cx).map(|d| d.to_string_lossy().into_owned()),
+            };
+            if let Some(here) = here
+                && self.address.read(cx).value().to_string() != here
+            {
                 self.address.update(cx, |s, cx| s.set_value(here, window, cx));
             }
         }
@@ -1267,7 +1210,8 @@ impl Render for PickerView {
         };
         let show_name = self.req.kind == Kind::Save || (self.req.kind == Kind::Open && !self.req.directory);
         // on the recent list with nothing selected there is nothing to open
-        let accept_on = self.req.kind != Kind::Open || !self.recent_on || self.recent_sel.is_some();
+        let recent_view = matches!(self.view.read(cx).location(), Location::Recent { .. });
+        let accept_on = self.req.kind != Kind::Open || !recent_view || !self.view.read(cx).selection_paths().is_empty();
         let replace = self.confirm_replace.as_ref().and_then(|t| t.file_name()).map(|n| n.to_string_lossy().into_owned());
         let bottom = v_flex()
             .px_4()
@@ -1336,11 +1280,7 @@ impl Render for PickerView {
                             .rounded(theme::RADIUS)
                             .overflow_hidden()
                             .bg(p.content_bg)
-                            .child(if self.recent_on {
-                                self.render_recent(&p, cx).into_any_element()
-                            } else {
-                                self.view.clone().into_any_element()
-                            }),
+                            .child(self.view.clone()),
                     ),
             )
             .child(bottom)

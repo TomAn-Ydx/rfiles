@@ -10,6 +10,9 @@ pub enum Location {
     Settings,
     /// All files carrying a tag (see `tags::TagStore`).
     Tag(u32),
+    /// The recently used list, newest first: the files and/or folders rfiles saw used last
+    /// (the picker's "Recent", the browser's Overview recent list grown into a full view).
+    Recent { files: bool, dirs: bool },
     /// Where the space goes under a folder or drive (the disk usage view).
     DiskUsage(PathBuf),
 }
@@ -93,7 +96,7 @@ impl Location {
             },
             Location::Search { root, .. } => Some(Location::Path(root.clone())),
             Location::DiskUsage(p) => Some(Location::Path(p.clone())),
-            Location::RecycleBin | Location::Settings | Location::Tag(_) => Some(Location::Home),
+            Location::RecycleBin | Location::Settings | Location::Tag(_) | Location::Recent { .. } => Some(Location::Home),
             Location::Home => None,
         }
     }
@@ -104,6 +107,7 @@ impl Location {
             Location::RecycleBin => "Trash".into(),
             Location::Settings => "Settings".into(),
             Location::Tag(_) => "Tag".into(),
+            Location::Recent { .. } => "Recent".into(),
             Location::Search { query, .. } => format!("Search: {query}"),
             Location::DiskUsage(p) => format!("Disk usage — {}", display_name(p)),
             Location::Path(p) => display_name(p),

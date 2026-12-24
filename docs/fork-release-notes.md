@@ -323,6 +323,12 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   picker shows **Recent**: the recently used files (folders, when picking a
   folder), newest first — and with nothing saying where to start, the picker
   opens on it.
+- **The recent list is a file browser of its own**: it opens as a proper folder
+  view — the toolbar's sort and group, layout, the details header (Name, Size,
+  Date) and the same rows with their icons, sizes and dates as any folder's
+  listing; what is selected is what Open takes, and a double click picks it
+  right there. In the browser, the Overview's **Recent** heading opens the same
+  view for the recently used files and folders.
 - **Copies to network and FUSE mounts no longer die on the fast path**: copying a file whose
   `copy_file_range` the kernel path can't do (an SMB mount through kio-fuse answers *Inappropriate
   ioctl for device*, for one) now falls back to plain reads and writes instead of failing — the

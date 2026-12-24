@@ -99,9 +99,23 @@ fn load_recent(limit: usize) -> Vec<Recent> {
     })
 }
 
-/// The local files in a `recently-used.xbel`, newest first, without duplicates, at most
-/// `limit`. `is_dir` says whether a path exists (None: gone, skipped) and is a folder.
-fn recent_from_xbel(xml: &str, limit: usize, is_dir: impl Fn(&Path) -> Option<bool>) -> Vec<Recent> {
+/// The recent list split by kind (newest files, newest folders), as [`load_recent`].
+fn load_recent_typed(limit: usize) -> (Vec<Recent>, Vec<Recent>) {
+    let Some(xml) = dirs::data_dir().and_then(|d| std::fs::read_to_string(d.join("recently-used.xbel")).ok()) else {
+        return (Vec::new(), Vec::new());
+    };
+    let asleep = rf_linux::drives::sleeping_automounts();
+    recent_typed_from_xbel(&xml, limit, |p| {
+        if asleep.iter().any(|a| p.starts_with(a)) {
+            return Some(false);
+        }
+        std::fs::metadata(p).ok().map(|m| m.is_dir())
+    })
+}
+
+/// The local file:// bookmarks of a `recently-used.xbel`, newest first (a path listed twice
+/// keeps its newest entry only when the caller dedups; here both stays).
+fn xbel_items(xml: &str) -> Vec<(PathBuf, i64)> {
     let mut items: Vec<(PathBuf, i64)> = xml
         .split("<bookmark")
         .skip(1)
@@ -123,8 +137,14 @@ fn recent_from_xbel(xml: &str, limit: usize, is_dir: impl Fn(&Path) -> Option<bo
         .collect();
     // newest first; for a path listed twice the newest entry stays
     items.sort_by(|a, b| b.1.cmp(&a.1));
+    items
+}
+
+/// The local files in a `recently-used.xbel`, newest first, without duplicates, at most
+/// `limit`. `is_dir` says whether a path exists (None: gone, skipped) and is a folder.
+fn recent_from_xbel(xml: &str, limit: usize, is_dir: impl Fn(&Path) -> Option<bool>) -> Vec<Recent> {
     let mut out: Vec<Recent> = Vec::new();
-    for (target, used_ms) in items {
+    for (target, used_ms) in xbel_items(xml) {
         if out.len() >= limit {
             break;
         }
@@ -140,6 +160,35 @@ fn recent_from_xbel(xml: &str, limit: usize, is_dir: impl Fn(&Path) -> Option<bo
         });
     }
     out
+}
+
+/// The recent list split by kind: the newest `limit` files and the newest `limit` folders,
+/// each newest first, without duplicates. `is_dir` as in [`recent_from_xbel`].
+fn recent_typed_from_xbel(xml: &str, limit: usize, is_dir: impl Fn(&Path) -> Option<bool>) -> (Vec<Recent>, Vec<Recent>) {
+    let (mut files, mut dirs): (Vec<Recent>, Vec<Recent>) = (Vec::new(), Vec::new());
+    for (target, used_ms) in xbel_items(xml) {
+        if files.len() >= limit && dirs.len() >= limit {
+            break;
+        }
+        if files.iter().chain(dirs.iter()).any(|r| r.target == target) {
+            continue;
+        }
+        let Some(is_dir) = is_dir(&target) else { continue };
+        let r = Recent {
+            name: target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            target,
+            used_ms,
+            is_dir,
+        };
+        if is_dir {
+            if dirs.len() < limit {
+                dirs.push(r);
+            }
+        } else if files.len() < limit {
+            files.push(r);
+        }
+    }
+    (files, dirs)
 }
 
 /// The value of attribute `name` in the inside of an XML start tag (`href="…" modified='…'`).
@@ -202,6 +251,11 @@ pub struct Places {
     pub cloud: Vec<Pinned>,
     pub pinned: Vec<Pinned>,
     pub recent: Vec<Recent>,
+    /// The recent list split by kind — the newest files and the newest folders, each newest
+    /// first: for pickers that show one kind at a time (a folder picker's recent list of
+    /// files would otherwise come up empty when the newest visits are all files).
+    pub recent_files: Vec<Recent>,
+    pub recent_dirs: Vec<Recent>,
     /// Network locations ("Add a network location" shortcuts): (name, target).
     pub network: Vec<(String, std::path::PathBuf)>,
     /// File servers announcing themselves on the local network (Avahi), looked for after
@@ -227,6 +281,8 @@ impl Places {
                 cloud: Vec::new(),
                 pinned: Vec::new(),
                 recent: Vec::new(),
+                recent_files: Vec::new(),
+                recent_dirs: Vec::new(),
                 network: Vec::new(),
                 servers: Vec::new(),
                 devices: Vec::new(),
@@ -307,17 +363,20 @@ impl Places {
             // Linux: connected but not mounted (opening one mounts it)
             drives.extend(rf_linux::drives::unmounted_drives());
             let recent = load_recent(14);
+            let (recent_files, recent_dirs) = load_recent_typed(14);
             let cloud = load_cloud_and_wsl();
             let network = rf_linux::network::network_shortcuts();
             let devices = rf_linux::devices::list();
-            (pinned, drives, recent, cloud, network, devices)
+            (pinned, drives, recent, recent_files, recent_dirs, cloud, network, devices)
         });
         self._task = Some(cx.spawn(async move |this, cx| {
-            let (pinned, drives, recent, cloud, network, devices) = work.await;
+            let (pinned, drives, recent, recent_files, recent_dirs, cloud, network, devices) = work.await;
             let _ = this.update(cx, |p, cx| {
                 p.pinned = pinned;
                 p.drives = drives;
                 p.recent = recent;
+                p.recent_files = recent_files;
+                p.recent_dirs = recent_dirs;
                 p.cloud = cloud;
                 p.network = network;
                 p.devices = devices;

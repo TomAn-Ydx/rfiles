@@ -818,7 +818,15 @@ fn refresh_keeps_place(location: &Location, loading: bool, has_error: bool) -> b
 
 impl FolderView {
     pub fn new(location: Location, places: Entity<Places>, images: Entity<ImageCache>, cx: &mut Context<Self>) -> Self {
-        cx.observe(&places, |_, _, cx| cx.notify()).detach();
+        cx.observe(&places, |this, _, cx| {
+            // the recent list arrives with the places (loaded off the UI thread): a Recent
+            // view listed before that comes up empty, so list it again when it lands
+            if matches!(this.location(), Location::Recent { .. }) {
+                this.load(cx);
+            }
+            cx.notify();
+        })
+        .detach();
         cx.observe(&images, |_, _, cx| cx.notify()).detach();
         // a tag given or taken: the groups by tag follow
         cx.observe_global::<crate::tags::Tags>(|this, cx| {
@@ -1021,6 +1029,7 @@ impl FolderView {
             Location::RecycleBin => L::Trash,
             Location::Search { .. } => L::Search,
             Location::Tag(_) => L::Tag,
+            Location::Recent { .. } => L::Clock,
             Location::DiskUsage(_) => L::ChartPie,
             Location::Path(p) if rf_linux::network::server_root(p).is_some() => L::Server,
             // the archive itself or a folder inside it (name check only: no disk access here)
@@ -1045,6 +1054,7 @@ impl FolderView {
             Location::RecycleBin => &["user-trash", "user-trash-full"],
             Location::Search { .. } => &["system-search", "edit-find"],
             Location::Tag(_) => &["tag", "user-bookmarks"],
+            Location::Recent { .. } => &["document-open-recent", "folder-clock"],
             Location::DiskUsage(_) => &["drive-harddisk", "computer"],
             // the home folder is a house, not a folder — in the tab and on the window too
             Location::Path(p) if dirs::home_dir().is_some_and(|h| &h == p) => &["user-home", "folder-home"],
@@ -2000,6 +2010,68 @@ impl FolderView {
                         crate::sys::file_attributes(&p, &m),
                     ));
                     ps.push(p.parent().unwrap_or(&p).into());
+                }
+                let n = es.len();
+                let _ = tx.unbounded_send(Msg::Hits(es, ps));
+                let _ = tx.unbounded_send(Msg::Done(Ok(n)));
+            });
+            self._load_task = Some(cx.spawn(async move |this, cx| {
+                let mut msgs = Vec::new();
+                while let Some(m) = rx.next().await {
+                    msgs.push(m);
+                }
+                let _ = this.update(cx, |v, cx| v.apply(generation, msgs, cx));
+            }));
+            cx.notify();
+            return;
+        }
+        // The recently used list: not a folder on disk — the desktop's recent list, newest
+        // first as `places` keeps it, each target stat-ed for the details columns
+        if let Location::Recent { files, dirs } = self.location().clone() {
+            // the kind-said lists: a folder picker's recent list of the mixed recent would
+            // come up empty when the newest visits are all files
+            let recent = {
+                let p = self.places.read(cx);
+                if files && !dirs {
+                    p.recent_files.clone()
+                } else if dirs && !files {
+                    p.recent_dirs.clone()
+                } else {
+                    p.recent.clone()
+                }
+            };
+            let include_hidden = self.filter.show_hidden;
+            self.loading = true;
+            self.load_started = Instant::now();
+            let generation = self.generation;
+            let (tx, mut rx) = mpsc::unbounded::<Msg>();
+            std::thread::spawn(move || {
+                let ms = |t: std::io::Result<std::time::SystemTime>| {
+                    t.ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64)
+                };
+                let mut es = Vec::new();
+                let mut ps: Vec<Arc<std::path::Path>> = Vec::new();
+                for r in recent {
+                    if (r.is_dir && !dirs) || (!r.is_dir && !files) {
+                        continue;
+                    }
+                    if r.name.starts_with('.') && !include_hidden {
+                        continue;
+                    }
+                    let Ok(m) = std::fs::metadata(&r.target) else { continue };
+                    let kind = if m.is_dir() { rf_core::EntryKind::Dir } else { rf_core::EntryKind::File };
+                    // the target's own file name, so a row's path is built back exactly (the
+                    // recent list's name may be a translated one)
+                    let name = r.target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(r.name.clone());
+                    es.push(Entry::new(
+                        &name,
+                        kind,
+                        if m.is_dir() { 0 } else { m.len() },
+                        ms(m.modified()),
+                        ms(m.created()),
+                        crate::sys::file_attributes(&r.target, &m),
+                    ));
+                    ps.push(r.target.parent().unwrap_or(&r.target).into());
                 }
                 let n = es.len();
                 let _ = tx.unbounded_send(Msg::Hits(es, ps));
@@ -6522,7 +6594,16 @@ impl FolderView {
                             .child(div().h_2())
                             .when(has_drives, |d| d.child(section(t!("Drives"))).child(drive_grid))
                             .when(has_net, |d| d.child(div().h_2()).child(section(t!("Network"))).child(net_grid))
-                            .when(has_recent, |d| d.child(div().h_2()).child(section(t!("Recent"))))
+                            // the heading opens the recent list as a full folder view
+                            .when(has_recent, |d| {
+                                d.child(div().h_2()).child(
+                                    section(t!("Recent"))
+                                        .id("overview-recent-head")
+                                        .cursor_pointer()
+                                        .hover(|s| s.text_color(p.accent))
+                                        .on_click(cx.listener(|this, _, _, cx| this.navigate(Location::Recent { files: true, dirs: true }, cx))),
+                                )
+                            })
                             .child(recent_list),
                     ),
             )
