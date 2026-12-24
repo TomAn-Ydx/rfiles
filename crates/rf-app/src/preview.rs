@@ -5,7 +5,7 @@ use crate::t;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName as L;
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
+use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::*;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -840,7 +840,7 @@ impl Preview {
             .child(col.child(div().w_full().h(px(1.)).bg(p.divider)).child(props).children(hash_section))
             // like the file list's: shown while scrolling, fading out after (Settings →
             // Layout → "Show scrollbar")
-            .when(bars, |d| d.child(Scrollbar::vertical(&scroll).id("preview-scrollbar").mode(ScrollbarMode::Scrolling)))
+            .when(bars, |d| d.child(Scrollbar::vertical(&scroll).id("preview-scrollbar").mode(cx.global::<crate::settings::Settings>().scrollbar_mode())))
             .into_any_element()
     }
 }

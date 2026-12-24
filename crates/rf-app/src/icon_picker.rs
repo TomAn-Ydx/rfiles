@@ -6,7 +6,7 @@
 use crate::theme::{self, Palette};
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
+use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::{Icon, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -332,7 +332,7 @@ impl Picker {
         }
         // the overlay scrollbar, like the icon grid's: last child, painted over the list
         list = list.child(
-            Scrollbar::vertical(scroll).id(("picker-ddscroll", which as usize)).mode(ScrollbarMode::Scrolling),
+            Scrollbar::vertical(scroll).id(("picker-ddscroll", which as usize)).mode(cx.global::<crate::settings::Settings>().scrollbar_mode()),
         );
         list.into_any_element()
     }
@@ -440,7 +440,7 @@ impl Render for Picker {
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .child(inner)
-            .child(Scrollbar::vertical(&self.scroll).id("picker-scrollbar").mode(ScrollbarMode::Scrolling));
+            .child(Scrollbar::vertical(&self.scroll).id("picker-scrollbar").mode(cx.global::<crate::settings::Settings>().scrollbar_mode()));
 
         let footer = h_flex()
             .items_center()

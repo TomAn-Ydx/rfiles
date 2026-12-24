@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Icon, h_flex, v_flex};
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
+use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -17,7 +17,7 @@ use crate::fluent_menu::{self, Item, Menu, MenuIcon};
 use crate::select_box::{Choice, select_box};
 use crate::i18n::Lang;
 use crate::settings::{
-    self, AnimPref, BackdropPref, ClickPref, DefaultView, DeletePref, EllipsisPos, IdePref, ScrollSpeed, Settings, StartupPref, TerminalBg, TerminalLayout, ThemePref,
+    self, AnimPref, BackdropPref, ClickPref, DefaultView, DeletePref, EllipsisPos, IdePref, ScrollbarBehavior, ScrollSpeed, Settings, StartupPref, TerminalBg, TerminalLayout, ThemePref,
 };
 use crate::t;
 use crate::look::config::LookSettings;
@@ -753,9 +753,9 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App) -> AnyElement {
                     // not a child of the scrolled box: inside it would be shifted with the content
                     // and counted in the scroll height). Outside the sideways scroller it stays at
                     // the window's right edge, reachable however far the page is scrolled sideways.
-                    .child(Scrollbar::vertical(&scroll).id("settings-scrollbar").mode(ScrollbarMode::Always))
+                    .child(Scrollbar::vertical(&scroll).id("settings-scrollbar").mode(cx.global::<crate::settings::Settings>().scrollbar_mode()))
                     // gpui paints no bar of its own, so the sideways bar is one of ours too
-                    .child(Scrollbar::horizontal(&xscroll).id("settings-hscrollbar").mode(ScrollbarMode::Always)),
+                    .child(Scrollbar::horizontal(&xscroll).id("settings-hscrollbar").mode(cx.global::<crate::settings::Settings>().scrollbar_mode())),
                 ),
         )
         .into_any_element()
@@ -1952,6 +1952,22 @@ fn layout(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                     (DefaultView::Adaptive, t!("Adaptive").into()),
                 ],
                 |s, v| s.default_view = v,
+            ),
+        ),
+        card(
+            p,
+            L::GripVertical,
+            t!("Scrollbar behavior"),
+            Some(t!("When the scrollbars show: always while the list overflows, or only while scrolling.")),
+            dropdown(
+                "scrollbar-behavior",
+                p,
+                s.scrollbar_behavior,
+                vec![
+                    (ScrollbarBehavior::Always, t!("Always show").into()),
+                    (ScrollbarBehavior::AutoHide, t!("Auto hide").into()),
+                ],
+                |s, v| s.scrollbar_behavior = v,
             ),
         ),
         card(

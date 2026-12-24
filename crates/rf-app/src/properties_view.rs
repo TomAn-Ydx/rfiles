@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
+use gpui_kit::component::scroll::Scrollbar;
 use rf_linux::usershare;
 use gpui_kit::component::{Icon, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -1531,8 +1531,8 @@ impl Render for PropsView {
                     )
                     // siblings of the scrolled box, not children: inside it they would be shifted
                     // with the content and counted in its height
-                    .child(Scrollbar::vertical(&self.scroll).id("props-scrollbar").mode(ScrollbarMode::Scrolling))
-                    .child(Scrollbar::horizontal(&self.scroll).id("props-hscrollbar").mode(ScrollbarMode::Scrolling)),
+                    .child(Scrollbar::vertical(&self.scroll).id("props-scrollbar").mode(cx.global::<crate::settings::Settings>().scrollbar_mode()))
+                    .child(Scrollbar::horizontal(&self.scroll).id("props-hscrollbar").mode(cx.global::<crate::settings::Settings>().scrollbar_mode())),
             )
             .child(
                 h_flex()

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use futures::channel::oneshot;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
+use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::{Icon, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -576,7 +576,7 @@ impl PickerView {
             list = list.child(
                 Scrollbar::vertical(&self.addr_scroll)
                     .id("pick-addr-sug-scrollbar")
-                    .mode(ScrollbarMode::Always),
+                    .mode(cx.global::<crate::settings::Settings>().scrollbar_mode()),
             );
         }
         list
@@ -988,9 +988,8 @@ impl PickerView {
                 );
             }
         }
-        // the side panel's scrollbar, in the browser's mode: shown while scrolling it and
-        // fading out after (Settings → Layout → "Show scrollbar"); the handle is the
-        // column's own
+        // the side panel's scrollbar (Settings → Layout → "Show scrollbar" for whether there
+        // is one, Scrollbar behavior for its mode); the handle is the column's own
         v_flex()
             .id("pick-sidebar-wrap")
             .flex_1()
@@ -998,7 +997,7 @@ impl PickerView {
             .relative()
             .child(col)
             .when(cx.global::<crate::settings::Settings>().show_scrollbar, |d| {
-                d.child(Scrollbar::vertical(&self.side_scroll).id("pick-sidebar-scrollbar").mode(ScrollbarMode::Scrolling))
+                d.child(Scrollbar::vertical(&self.side_scroll).id("pick-sidebar-scrollbar").mode(cx.global::<crate::settings::Settings>().scrollbar_mode()))
             })
     }
 

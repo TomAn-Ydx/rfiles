@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use gpui_kit::assets::IconName as L;
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
+use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -421,7 +421,7 @@ impl Render for RecycleView {
                     .flex_1()
                     .p_1p5(),
                 )
-                .when(bars, |d| d.child(Scrollbar::vertical(&self.scroll).id("recycle-scrollbar").mode(ScrollbarMode::Scrolling)))
+                .when(bars, |d| d.child(Scrollbar::vertical(&self.scroll).id("recycle-scrollbar").mode(cx.global::<crate::settings::Settings>().scrollbar_mode())))
                 .into_any_element()
         };
         v_flex()

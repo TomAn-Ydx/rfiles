@@ -226,6 +226,13 @@ v0.17.0 merges are recorded below. Everything below describes the state of
 - **Scrollbars**: the sidebar and the Overview page get scrollbars when their
   contents outgrow the window; Settings pages scroll horizontally below 500 px
   content width with the vertical scrollbar always reachable, DPI-aware.
+- **Scrollbar behavior is a setting of its own**: Settings → Layout →
+  Scrollbar behavior picks whether the scrollbars are *always* there — a bar
+  whenever the surface overflows, away when it fits, the default — or only
+  *while scrolling*, appearing while the surface moves and fading out after.
+  It governs every scrollbar: the file lists, both side panels, the Overview,
+  Settings, Properties, the preview, Trash, the Status Center, the icon
+  picker and the dropdowns.
 - **Scrolling at the fast settings is 30% faster**: "Fast" and "Faster" in
   Settings → Scrolling now move the lists, previews and menus 2.6 and 3.9
   times as far as the system does, where they moved 2 and 3.

@@ -7102,5 +7102,20 @@
   "id": "10e21373",
   "en": "Nothing recent yet",
   "new": true
+ },
+ {
+  "id": "667cc22d",
+  "en": "Scrollbar behavior",
+  "new": true
+ },
+ {
+  "id": "808c280d",
+  "en": "When the scrollbars show: always while the list overflows, or only while scrolling.",
+  "new": true
+ },
+ {
+  "id": "09e1d012",
+  "en": "Auto hide",
+  "new": true
  }
 ]

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
+use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::{Icon, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -2201,7 +2201,7 @@ impl Workspace {
             card = card.child(
                 Scrollbar::vertical(&self.addr_scroll)
                     .id("addr-sug-scrollbar")
-                    .mode(ScrollbarMode::Always),
+                    .mode(cx.global::<crate::settings::Settings>().scrollbar_mode()),
             );
         }
         Some(deferred(card).with_priority(2).into_any_element())
@@ -4621,6 +4621,7 @@ impl Workspace {
         );
         // Files: Settings stays at the bottom of the sidebar, under a divider
         let bars = !self.sidebar_rail && cx.global::<crate::settings::Settings>().show_scrollbar;
+        let sb_mode = cx.global::<crate::settings::Settings>().scrollbar_mode();
         v_flex()
             .w(px(if self.sidebar_rail { RAIL_W } else { self.sidebar_w }))
             .h_full()
@@ -4630,9 +4631,9 @@ impl Workspace {
                     .min_h_0()
                     .relative()
                     .child(col)
-                    // like the file list's: shown while scrolling, fading out after (Settings →
-                    // Layout → "Show scrollbar"); the rail has no list to scroll
-                    .when(bars, |d| d.child(Scrollbar::vertical(&sb_scroll).id("sidebar-scrollbar").mode(ScrollbarMode::Scrolling))),
+                    // the bar's mode is the Scrollbar behavior setting's (Settings → Layout);
+                    // the rail has no list to scroll
+                    .when(bars, |d| d.child(Scrollbar::vertical(&sb_scroll).id("sidebar-scrollbar").mode(sb_mode))),
             )
             .child(div().mx_2().h(px(1.)).bg(p.divider))
             .child(div().px_2().py_1().child(settings))

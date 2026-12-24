@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, Ordering};
 
+use gpui_kit::component::scroll::ScrollbarMode;
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 
@@ -74,6 +75,17 @@ pub enum DefaultView {
     /// and Videos → grid, Downloads → newest first in date groups, otherwise details.
     #[default]
     Adaptive,
+}
+
+/// How the scrollbars behave (Settings → Layout → Scrollbar behavior).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ScrollbarBehavior {
+    /// The bar is there whenever the surface overflows, and away when it fits.
+    #[default]
+    Always,
+    /// The bar appears while scrolling the surface and fades out after idle.
+    AutoHide,
 }
 
 /// How drives are named in the sidebar and on the home page (Linux: there are no drive letters).
@@ -733,6 +745,9 @@ pub struct Settings {
     // ---- Appearance
     /// A scrollbar over the Details and Grid lists.
     pub show_scrollbar: bool,
+    /// How every scrollbar behaves: there whenever it overflows (Always), or only while
+    /// scrolling and fading out after (Auto Hide).
+    pub scrollbar_behavior: ScrollbarBehavior,
     /// Where a too-long text's "…" falls: in the middle or at the end.
     pub ellipsis: EllipsisPos,
     pub animations: AnimPref,
@@ -972,6 +987,7 @@ impl Default for Settings {
             scroll_speed: ScrollSpeed::Normal,
             disk_format: DiskFormat::default(),
             show_scrollbar: true,
+            scrollbar_behavior: ScrollbarBehavior::Always,
             ellipsis: EllipsisPos::Middle,
             animations: AnimPref::System,
             backdrop: BackdropPref::Solid,
@@ -1051,6 +1067,14 @@ impl Default for Settings {
 impl Global for Settings {}
 
 impl Settings {
+    /// The mode every scrollbar uses, per Settings → Layout → Scrollbar behavior.
+    pub fn scrollbar_mode(&self) -> ScrollbarMode {
+        match self.scrollbar_behavior {
+            ScrollbarBehavior::AutoHide => ScrollbarMode::Scrolling,
+            ScrollbarBehavior::Always => ScrollbarMode::Always,
+        }
+    }
+
     /// The command bar's left side as configured: the saved order, cleaned and completed with
     /// this build's buttons (see [`crate::commandbar::merge_saved`]).
     /// The whole configured command bar: cleaned and completed, against the status bar and the
