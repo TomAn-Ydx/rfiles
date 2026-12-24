@@ -85,16 +85,19 @@ pub enum Ask {
 /// go to stdout, one per line, and the process exits — 0 with a choice, 1 when the window is
 /// closed or cancelled. No portal, no D-Bus: the request is built here, and the outcome never
 /// leaves the process but the printer.
-/// One `--filter=…` of the standalone picker: `*.png;*.jpg`, or `Images:*.png;*.jpg` with a
-/// name for the File type row (everything before the first colon, when it holds no glob
-/// character). An empty pattern list yields no filter at all.
+/// One filter's text, as the CLI's `--filter=…` and the "Other" box take it: the patterns
+/// between `;` or `,`, and a name for the File type row before the first `:` or `|` when
+/// that part holds no glob character (`Images:*.png;*.jpg`, `*.png;*.jpg`).
 fn cli_filter(spec: &str) -> Option<Filter> {
-    let (name, pats) = match spec.split_once(':') {
-        Some((n, p)) if !n.is_empty() && !n.contains(['*', '?', '[', '\\']) => (n.to_string(), p),
-        _ => (spec.to_string(), spec),
+    let cut = spec
+        .find([':', '|'])
+        .filter(|i| !spec[..*i].is_empty() && !spec[..*i].contains(['*', '?', '[', '\\']));
+    let (name, pats) = match cut {
+        Some(i) => (spec[..i].to_string(), &spec[i + 1..]),
+        None => (spec.to_string(), spec),
     };
     let patterns: Vec<Pattern> = pats
-        .split(';')
+        .split([';', ','])
         .map(str::trim)
         .filter(|p| !p.is_empty())
         .map(|p| Pattern::Glob(p.to_string()))
@@ -192,6 +195,9 @@ pub(crate) struct PickerView {
     error: Option<String>,
     /// A name to put in the box at the next render (a file picked in the list).
     pending_name: Option<String>,
+    /// The File type row's "Other": the patterns typed in the box beside the dropdown.
+    other: Option<String>,
+    type_input: Entity<InputState>,
     /// The address box: the folder in view, editable, with the browser's completion.
     address: Entity<InputState>,
     editing_address: bool,
@@ -284,6 +290,16 @@ impl PickerView {
                 cx.notify();
             }
         }));
+        // the "Other" type's box: whatever is typed in it is the filter, live
+        let type_input = cx.new(|cx| InputState::new(window, cx).placeholder("*.png;*.jpg"));
+        subs.push(cx.subscribe_in(&type_input, window, |this, _, ev: &InputEvent, _, cx| {
+            if let InputEvent::Change = ev {
+                let v = this.type_input.read(cx).value().to_string();
+                this.other = Some(v);
+                this.apply_filter(cx);
+                cx.notify();
+            }
+        }));
         let mut this = Self {
             req,
             reply: Some(reply),
@@ -301,6 +317,8 @@ impl PickerView {
             _addr_task: None,
             _subs: subs,
             pending_name: None,
+            other: None,
+            type_input,
         };
         this.filter = this.req.current_filter.or((!this.req.filters.is_empty()).then_some(0));
         this.apply_filter(cx);
@@ -318,7 +336,14 @@ impl PickerView {
     }
 
     fn apply_filter(&mut self, cx: &mut Context<Self>) {
-        let spec = self.filter.and_then(|i| self.req.filters.get(i)).map(|f| f.glob_spec()).unwrap_or_default();
+        // the "Other" box first when it stands, then the chosen type of the caller's
+        let spec = self
+            .other
+            .as_deref()
+            .and_then(cli_filter)
+            .or_else(|| self.filter.and_then(|i| self.req.filters.get(i).cloned()))
+            .map(|f| f.glob_spec())
+            .unwrap_or_default();
         let folders_only = self.req.directory;
         self.view.update(cx, |v, cx| v.set_picker(spec, folders_only, cx));
     }
@@ -839,25 +864,55 @@ impl Render for PickerView {
             .child(div().flex_1().min_w_0().child(Input::new(&self.address))))
             ;
         let filters: Vec<(usize, String)> = self.req.filters.iter().enumerate().map(|(i, f)| (i, f.name.clone())).collect();
-        let filter_box = (!filters.is_empty()).then(|| {
+        // the File type dropdown: every file shown, the caller's types, and "Other" — whose
+        // box takes the patterns in the same text the CLI's --filter takes
+        let type_select = {
             let current = self.filter;
-            let label = current.and_then(|i| filters.get(i)).map(|f| f.1.clone()).unwrap_or_default();
+            let other_on = self.other.is_some();
+            let label = if other_on {
+                t!("Other").to_string()
+            } else if let Some(i) = current {
+                filters.get(i).map(|f| f.1.clone()).unwrap_or_default()
+            } else {
+                t!("All Files").to_string()
+            };
             let me = cx.entity().downgrade();
             select_box("pick-filter", &p, label, move |_| {
-                filters
-                    .iter()
-                    .map(|(i, name)| {
-                        let (i, me) = (*i, me.clone());
-                        Choice::new(name.clone(), Some(i) == current, move |_, cx| {
-                            let _ = me.update(cx, |this, cx| {
-                                this.filter = Some(i);
-                                this.apply_filter(cx);
-                            });
-                        })
+                let me_all = me.clone();
+                let mut choices: Vec<Choice> = vec![Choice::new(
+                    t!("All Files").to_string(),
+                    !other_on && current.is_none(),
+                    move |_, cx| {
+                        let _ = me_all.update(cx, |this, cx| {
+                            this.other = None;
+                            this.filter = None;
+                            this.apply_filter(cx);
+                        });
+                    },
+                )];
+                choices.extend(filters.iter().map(|(i, name)| {
+                    let (i, me) = (*i, me.clone());
+                    Choice::new(name.clone(), !other_on && current == Some(i), move |_, cx| {
+                        let _ = me.update(cx, |this, cx| {
+                            this.other = None;
+                            this.filter = Some(i);
+                            this.apply_filter(cx);
+                        });
                     })
-                    .collect()
+                }));
+                let me_other = me.clone();
+                choices.push(Choice::new(t!("Other").to_string(), other_on, move |window, cx| {
+                    let _ = me_other.update(cx, |this, cx| {
+                        this.other = Some(String::new());
+                        this.filter = None;
+                        this.apply_filter(cx);
+                        this.type_input.update(cx, |s, cx| s.set_value("", window, cx));
+                        this.type_input.update(cx, |s, cx| s.focus(window, cx));
+                    });
+                }));
+                choices
             })
-        });
+        };
         let show_name = self.req.kind == Kind::Save || (self.req.kind == Kind::Open && !self.req.directory);
         let replace = self.confirm_replace.as_ref().and_then(|t| t.file_name()).map(|n| n.to_string_lossy().into_owned());
         let bottom = v_flex()
@@ -880,12 +935,13 @@ impl Render for PickerView {
                     .child(div().text_sm().child(t!("Name")))
                     .child(div().flex_1().min_w_0().child(Input::new(&self.name)))
             }))
-            .children(filter_box.map(|b| {
+            .children((!self.req.filters.is_empty() || !self.req.directory).then(|| {
                 h_flex()
                     .gap_2()
                     .items_center()
                     .child(div().text_sm().child(t!("File type")))
-                    .child(div().flex_1().min_w_0().child(b))
+                    .child(type_select)
+                    .when(self.other.is_some(), |d| d.child(div().w(px(280.)).child(Input::new(&self.type_input))))
             }))
             .child(
                 h_flex()

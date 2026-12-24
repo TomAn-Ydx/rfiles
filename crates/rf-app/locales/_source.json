@@ -7087,5 +7087,15 @@
   "id": "a0fee571",
   "en": "File type",
   "new": true
+ },
+ {
+  "id": "6e38ff95",
+  "en": "Other",
+  "new": true
+ },
+ {
+  "id": "c70aea8b",
+  "en": "All Files",
+  "new": true
  }
 ]
