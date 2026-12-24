@@ -329,6 +329,12 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   listing; what is selected is what Open takes, and a double click picks it
   right there. In the browser, the Overview's **Recent** heading opens the same
   view for the recently used files and folders.
+- **Recent and search show where things are**: their details view carries the
+  Location column — each row's parent folder — by default, with no setting to
+  turn on: there, the column that is Type in folders becomes the place column
+  (as it already did for search, and now for the recent list too), shown even
+  when Settings has the Type column off, since there it is about *where* an
+  item is, not *what* it is.
 - **Copies to network and FUSE mounts no longer die on the fast path**: copying a file whose
   `copy_file_range` the kernel path can't do (an SMB mount through kio-fuse answers *Inappropriate
   ioctl for device*, for one) now falls back to plain reads and writes instead of failing — the

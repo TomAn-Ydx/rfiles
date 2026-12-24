@@ -4523,7 +4523,7 @@ impl FolderView {
     }
 
     fn type_col_w(&self, cx: &App) -> Pixels {
-        if self.is_search() {
+        if self.location_column() {
             // location shares the free width with the name instead of squeezing it
             let free = f32::from(self.content_width) - 150. - 100. - 40.;
             px((free * 0.45).clamp(160., 460.))
@@ -4535,6 +4535,13 @@ impl FolderView {
     /// Results from many folders (search, tag): entries carry their own parent folder.
     pub fn is_search(&self) -> bool {
         matches!(self.location(), Location::Search { .. } | Location::Tag(_))
+    }
+
+    /// The "Type" column is the place column in search results and the recent list: it shows
+    /// where each item lives — more useful there than the item's type — and it is on by
+    /// default even when the Type column is switched off for folders.
+    fn location_column(&self) -> bool {
+        self.is_search() || matches!(self.location(), Location::Recent { .. })
     }
 
     /// Folder containing entry `ei` (differs per entry in search results).
@@ -4950,7 +4957,7 @@ impl FolderView {
         let take = |want: bool, _width: f32| -> bool { want };
         let size = take(c.size, w[3]);
         let modified = take(c.modified, w[0]);
-        let kind = take(c.kind, f32::from(self.type_col_w(cx)));
+        let kind = take(c.kind || self.location_column(), f32::from(self.type_col_w(cx)));
         let git = take(c.git && self.git.is_some(), w[5]);
         let tags = take(c.tags && !self.is_search(), w[4]);
         let sync = take(cloud, w[6]);
@@ -5097,7 +5104,7 @@ impl FolderView {
 
     fn render_header(&mut self, _p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let w = self.col_widths(cx);
-        let search = self.is_search();
+        let loc = self.location_column();
         let order = col_order(&cx.global::<crate::settings::Settings>().columns.order);
         let vis = self.visible_cols(cx);
         let (show_tags, show_git, show_sync) = (vis.tags, vis.git, vis.sync);
@@ -5142,17 +5149,17 @@ impl FolderView {
             cells.push((ColKey::Created, cell("h-created", t!("Date created"), Some(SortKey::Created), w[1], false, true, 1)));
         }
         if vis.kind {
-            // in search the Type column shows where each hit lives
+            // in search and the recent list the Type column shows where each item lives
             cells.push((
                 ColKey::Kind,
                 HCell {
                     id: "h-type",
-                    label: if search { t!("Location") } else { t!("Type") },
+                    label: if loc { t!("Location") } else { t!("Type") },
                     sortable: true,
                     place: self.sort.place_of(&self.sort_then, SortKey::Type),
                     width: f32::from(self.type_col_w(cx)),
                     right: false,
-                    resize: !search,
+                    resize: !loc,
                     reorderable: true,
                     ix: 2,
                 },
@@ -5467,7 +5474,7 @@ impl FolderView {
         let h_off = self.h_off;
         let drop_bg = p.selection;
         let drop_border = p.accent;
-        let search_mode = self.is_search();
+        let loc_col = self.location_column();
         let prefs = cx.global::<crate::settings::Settings>();
         let show_ext = prefs.show_extensions;
         let checkboxes = prefs.show_checkboxes;
@@ -5905,7 +5912,7 @@ impl FolderView {
                         .whitespace_nowrap()
                         .overflow_hidden()
                         .text_overflow(crate::theme::ellipsis())
-                        .child(if search_mode {
+                        .child(if loc_col {
                             self.parent_of(ei).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default()
                         } else {
                             icons::type_label(e)
