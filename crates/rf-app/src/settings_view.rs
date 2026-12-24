@@ -1711,8 +1711,8 @@ impl Render for BarGhost {
             .bg(p.hover)
             .border_1()
             .border_color(p.accent)
-            .child(Icon::new(commandbar::any_spec(&self.item).map(|b| b.icon).unwrap_or(L::CirclePlus)).size(px(16.)))
-            .child(div().text_sm().child(commandbar::any_spec(&self.item).map(|b| crate::i18n::t(b.tip)).unwrap_or_default()))
+            .child(Icon::new(commandbar::any_spec(&self.item).or_else(|| commandbar::addr_spec(&self.item)).map(|b| b.icon).unwrap_or(L::CirclePlus)).size(px(16.)))
+            .child(div().text_sm().child(commandbar::any_spec(&self.item).or_else(|| commandbar::addr_spec(&self.item)).map(|b| crate::i18n::t(b.tip)).unwrap_or_default()))
             .into_any_element()
     }
 }
@@ -1885,6 +1885,95 @@ fn status_card(p: &Palette, items: &[String], show: bool) -> AnyElement {
     shell(p).child(col).into_any_element()
 }
 
+/// Settings → Toolbars → Address Bar: the bar's buttons as a preview you edit by dragging,
+/// like the command bar's — with the palette of hidden buttons under it. The address bar has
+/// no spacer and no separator; its search box is an on/off on the Layout page.
+fn addr_card(p: &Palette, items: &[String], basket: &[String]) -> AnyElement {
+    let sel = p.selection;
+    let mut col = v_flex().px_4().pt_3().pb_3().gap_2();
+    col = col.child(
+        h_flex()
+            .gap_2()
+            .items_center()
+            .child(Icon::new(L::GripHorizontal).size(px(18.)).text_color(p.text))
+            .child(div().text_sm().child(t!("Address Bar")))
+            .child(div().flex_1())
+            .child(button("ab-reset", p, t!("Reset to default"), |_, cx| settings::update(cx, |s| s.reset_addrbar()))),
+    );
+    // the bar row: every chip draggable and a drop target inserting before it, the free
+    // stretch at the end appending
+    let n = items.len();
+    let mut row = h_flex().gap_0p5().items_center().w_full().flex_wrap();
+    row = row.child(
+        div()
+            .id((SharedString::from("ab-tail"), 0))
+            .flex_1()
+            .h(px(32.))
+            .drag_over::<BarDrag>(move |s, _, _, _| s.bg(sel))
+            .on_drop(move |d: &BarDrag, _, cx| settings::update(cx, |s| commandbar::apply_addr_move(s, &d.item, d.from, Zone::Bar, n))),
+    );
+    for (i, item) in items.iter().enumerate() {
+        let drag = BarDrag { item: item.to_string(), from: Zone::Bar };
+        row = row.child(
+            div()
+                .id((SharedString::from("ab-slot"), i))
+                .on_drag(drag, |d: &BarDrag, _, _, cx| cx.new(|_| BarGhost { item: d.item.clone() }))
+                .drag_over::<BarDrag>(move |s, _, _, _| s.bg(sel))
+                .on_drop(move |d: &BarDrag, _, cx| settings::update(cx, |s| commandbar::apply_addr_move(s, &d.item, d.from, Zone::Bar, i)))
+                .child(commandbar::preview_item(item, p)),
+        );
+    }
+    col = col.child(
+        div()
+            .px_2()
+            .py_1()
+            .rounded(theme::RADIUS_SM)
+            .bg(p.content_bg)
+            .border_1()
+            .border_color(p.border)
+            .child(row),
+    );
+    // the palette: the hidden buttons, each a row you can drag back onto the bar; the whole
+    // body is a drop area, a row inserts before itself
+    let m = basket.len();
+    let mut body = v_flex()
+        .id("ab-basket-body")
+        .w_full()
+        .min_h(px(52.))
+        .gap_1()
+        .px_2()
+        .py_2()
+        .rounded(theme::RADIUS_SM)
+        .bg(p.content_bg)
+        .border_1()
+        .border_color(p.border)
+        .drag_over::<BarDrag>(move |s, _, _, _| s.bg(sel))
+        .on_drop(move |d: &BarDrag, _, cx| settings::update(cx, |s| commandbar::apply_addr_move(s, &d.item, d.from, Zone::Basket, m)));
+    for (i, item) in basket.iter().enumerate() {
+        let drag = BarDrag { item: item.to_string(), from: Zone::Basket };
+        body = body.child(
+            div()
+                .id(("ab-basket", i))
+                .on_drag(drag, |d: &BarDrag, _, _, cx| cx.new(|_| BarGhost { item: d.item.clone() }))
+                .on_drop(move |d: &BarDrag, _, cx| settings::update(cx, |s| commandbar::apply_addr_move(s, &d.item, d.from, Zone::Basket, i)))
+                .child(
+                    h_flex()
+                        .h(px(36.))
+                        .px_2()
+                        .gap_2()
+                        .items_center()
+                        .rounded(theme::RADIUS_SM)
+                        .hover(|s| s.bg(p.hover))
+                        .child(Icon::new(commandbar::addr_spec(item).map(|b| b.icon).unwrap_or(L::CirclePlus)).size(px(16.)).text_color(p.text_secondary).flex_shrink_0())
+                        .child(div().flex_1().overflow_hidden().child(div().text_sm().child(crate::i18n::t(commandbar::addr_spec(item).map(|b| b.tip).unwrap_or("")))))
+                        .child(Icon::new(L::GripVertical).size(px(14.)).text_color(p.text_tertiary).flex_shrink_0()),
+                ),
+        );
+    }
+    col = col.child(body);
+    shell(p).child(col).into_any_element()
+}
+
 /// Settings → Toolbars: the command bar as a preview you edit by dragging its buttons and the
 /// spacer around — everything after the spacer is right-aligned — with the palette of hidden
 /// buttons under it.
@@ -1921,9 +2010,11 @@ fn toolbars(p: &Palette, s: &Settings, _window: &mut Window, _cx: &mut App) -> V
                 ),
         )
         .into_any_element();
+    let addr = addr_card(p, &s.addr_items(), &s.addr_basket());
+    note_setting(t!("Address Bar"), Some(t!("Drag buttons between the bar and the palette")));
     let status = status_card(p, &s.statusbar_items(), s.show_statusbar);
     note_setting(t!("Status Bar"), Some(t!("Only right-aligned buttons")));
-    vec![preview, status, basket_card(p, &s.bar_basket(), items.iter().any(|x| commandbar::is_spacer(x)))]
+    vec![preview, addr, status, basket_card(p, &s.bar_basket(), items.iter().any(|x| commandbar::is_spacer(x)))]
 }
 
 fn layout(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
@@ -1990,12 +2081,8 @@ fn layout(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 |s, v| s.terminal_layout = v,
             ),
         ),
-        section(p, t!("Address bar buttons")),
-        card(p, L::SquareChevronRight, t!("Command palette"), None, sw("bar-btn-cmd", p, s.address_bar_buttons.command_palette, |s, v| s.address_bar_buttons.command_palette = v)),
+        section(p, t!("Address bar")),
         card(p, L::Search, t!("Search"), None, sw("bar-btn-search", p, s.address_bar_buttons.search, |s, v| s.address_bar_buttons.search = v)),
-        card(p, L::Eye, t!("Hidden items"), None, sw("bar-btn-hidden", p, s.address_bar_buttons.hidden_items, |s, v| s.address_bar_buttons.hidden_items = v)),
-        card(p, L::Columns2, t!("Split view"), None, sw("bar-btn-split", p, s.address_bar_buttons.split_view, |s, v| s.address_bar_buttons.split_view = v)),
-        card(p, L::ArrowLeftRight, t!("Swap panes"), None, sw("bar-btn-swap", p, s.address_bar_buttons.swap_panes, |s, v| s.address_bar_buttons.swap_panes = v)),
         section(p, t!("Sort and group")),
         card(
             p,

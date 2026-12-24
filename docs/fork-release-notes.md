@@ -152,6 +152,13 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   three and can be dragged between them, keeping its action; separators and a
   spacer can be placed anywhere on the bars; each bar has an on/off switch;
   each has a "Reset to default".
+- **The address bar's buttons move to Settings → Toolbars**: the command
+  palette, hidden items, split view and swap panes buttons are dragged onto
+  the bar and back off there, like the command bar's — in a palette of their
+  own, with a "Reset to default". The address bar keeps its search box, whose
+  on/off stays on Settings → Layout; the old Layout toggles migrate over, so
+  a button that was on is on the bar now and one that was off waits in the
+  palette.
 - The command bar and the status bar **render the configured items with their
   real actions**; overflow wraps to a second row instead of scrolling
   horizontally.

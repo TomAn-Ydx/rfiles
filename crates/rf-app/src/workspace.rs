@@ -3439,15 +3439,10 @@ impl Workspace {
             .child(div().flex_1().min_w_0().overflow_hidden().child(field))
             .children(suggestions.filter(|_| !searching))
             .children(chip)
-            .when(btns.command_palette || btns.search, |d| d.child(div().w(px(1.)).h(px(18.)).mx_1().bg(p.divider)))
-            .when(btns.command_palette, |d| {
-                d.child(mode_btn("omni-cmd", L::SquareChevronRight, self.palette.is_some(), "Command palette  (Ctrl+Shift+P)", cx, |this, window, cx| {
-                    this.toggle_palette(window, cx)
-                }))
-            })
             // Settings has its own search box; the file list's magnifier has nothing to do there
             .when(btns.search && loc != Location::Settings, |d| {
-                d.child(mode_btn("omni-search", L::Search, searching, "Search  (Ctrl+F)", cx, |this, window, cx| this.enter_search(window, cx)))
+                d.child(div().w(px(1.)).h(px(18.)).mx_1().bg(p.divider))
+                    .child(mode_btn("omni-search", L::Search, searching, "Search  (Ctrl+F)", cx, |this, window, cx| this.enter_search(window, cx)))
             })
             .on_click(cx.listener(|this, _, window, cx| {
                 if !this.editing_address && !this.search_mode {
@@ -3458,6 +3453,54 @@ impl Workspace {
         let show_hidden = cx.global::<crate::settings::Settings>().show_hidden;
         let split_vertical = cx.global::<crate::settings::Settings>().dual_pane_vertical;
         let is_split = self.tabs[self.active].right.is_some();
+        // The bar's buttons, in their configured order (Settings → Toolbars → Address Bar)
+        let addr_items = cx.global::<crate::settings::Settings>().addr_items();
+        let mut addr_btns: Vec<AnyElement> = Vec::new();
+        for id in &addr_items {
+            match id.as_str() {
+                "palette" => addr_btns.push(self.bar_toggle(
+                    "bar-palette",
+                    L::SquareChevronRight,
+                    self.palette.is_some(),
+                    true,
+                    "Command palette  (Ctrl+Shift+P)",
+                    p,
+                    cx,
+                    |this, window, cx| this.toggle_palette(window, cx),
+                )),
+                "hidden" => addr_btns.push(self.bar_toggle(
+                    "bar-hidden",
+                    if show_hidden { L::Eye } else { L::EyeOff },
+                    show_hidden,
+                    true,
+                    tooltip_text("hidden"),
+                    p,
+                    cx,
+                    |this, _, cx| this.with_tab(cx, |v, cx| v.toggle_hidden(cx)),
+                )),
+                "split" => addr_btns.push(self.bar_toggle(
+                    "bar-split",
+                    if split_vertical { L::Columns2 } else { L::Rows2 },
+                    is_split,
+                    true,
+                    if is_split { t!("Close active pane") } else { tooltip_text("v-dual") },
+                    p,
+                    cx,
+                    |this, window, cx| if this.tabs[this.active].right.is_some() { this.close_active_pane(window, cx) } else { this.toggle_dual_pane(window, cx) },
+                )),
+                "swap" => addr_btns.push(self.bar_toggle(
+                    "bar-swap",
+                    L::ArrowLeftRight,
+                    false,
+                    is_split,
+                    t!("Swap panes"),
+                    p,
+                    cx,
+                    |this, window, cx| this.swap_panes(window, cx),
+                )),
+                _ => {}
+            }
+        }
         h_flex()
             .h(px(48.))
             .px_2()
@@ -3478,27 +3521,7 @@ impl Workspace {
             .child(self.nav_button("up", L::ArrowUp, can_up, p, cx, |this, _, cx| this.with_tab(cx, |v, cx| v.up(cx))))
             .child(self.nav_button("refresh", L::RotateCw, true, p, cx, |this, _, cx| this.with_tab(cx, |v, cx| v.refresh(cx))))
             .child(omnibar)
-            .when(btns.hidden_items, |d| d.child(self.bar_toggle(
-                "bar-hidden",
-                if show_hidden { L::Eye } else { L::EyeOff },
-                show_hidden,
-                true,
-                tooltip_text("hidden"),
-                p,
-                cx,
-                |this, _, cx| this.with_tab(cx, |v, cx| v.toggle_hidden(cx)),
-            )))
-            .when(btns.split_view, |d| d.child(self.bar_toggle(
-                "bar-split",
-                if split_vertical { L::Columns2 } else { L::Rows2 },
-                is_split,
-                true,
-                if is_split { t!("Close active pane") } else { tooltip_text("v-dual") },
-                p,
-                cx,
-                |this, window, cx| if this.tabs[this.active].right.is_some() { this.close_active_pane(window, cx) } else { this.toggle_dual_pane(window, cx) },
-            )))
-            .when(btns.swap_panes, |d| d.child(self.bar_toggle("bar-swap", L::ArrowLeftRight, false, is_split, t!("Swap panes"), p, cx, |this, window, cx| this.swap_panes(window, cx))))
+            .children(addr_btns)
             .child(crate::status_center::render_button(&self.ops, p, cx))
     }
 

@@ -64,6 +64,27 @@ pub fn status_spec(id: &str) -> Option<&'static Spec> {
     STATUS_BUTTONS.iter().find(|b| b.id == id)
 }
 
+/// The address bar's buttons (Settings → Toolbars → Address Bar): the ones that used to be
+/// Layout toggles, now put on the bar by dragging, like the command bar's. The address bar's
+/// search box is a Layout on/off, not one of these.
+pub const ADDR_BUTTONS: &[Spec] = &[
+    Spec { id: "palette", icon: L::SquareChevronRight, tip: "Command palette  (Ctrl+Shift+P)", label: None },
+    Spec { id: "hidden", icon: L::Eye, tip: "Show/hide hidden items  (Ctrl+H)", label: None },
+    Spec { id: "split", icon: L::Columns2, tip: "Split view", label: None },
+    Spec { id: "swap", icon: L::ArrowLeftRight, tip: "Swap panes", label: None },
+];
+
+pub fn addr_spec(id: &str) -> Option<&'static Spec> {
+    ADDR_BUTTONS.iter().find(|b| b.id == id)
+}
+
+/// The address bar's default: the command palette button on the bar — it was there before —
+/// and the rest in the palette, off. Split view starts in the palette too: the command bar
+/// already has its dual-pane button.
+pub fn addr_default() -> Vec<String> {
+    ["palette"].iter().map(|s| s.to_string()).collect()
+}
+
 /// Either registry: what the drag ghosts and previews look up.
 pub fn any_spec(id: &str) -> Option<&'static Spec> {
     spec(id).or_else(|| status_spec(id))
@@ -94,8 +115,8 @@ pub fn merge_saved(saved: Option<&[String]>, defaults: &[String], basket: &[Stri
     let mut out: Vec<String> = Vec::new();
     for item in saved.unwrap_or(defaults) {
         // any button of the shared universe, not only the bar's own: a status-bar button
-        // moved across stays on the bar
-        let known = is_spacer(item) || is_sep(item) || any_spec(item).is_some();
+        // moved across stays on the bar, an address bar button survives the round trip
+        let known = is_spacer(item) || is_sep(item) || any_spec(item).is_some() || addr_spec(item).is_some();
         // rules may stand more than once; buttons and the spacer only once
         if !known || (!is_sep(item) && out.iter().any(|x| x == item)) {
             continue;
@@ -192,6 +213,39 @@ pub fn apply_move(s: &mut Settings, item: &str, from: Zone, to: Zone, at: usize)
     s.commandbar_basket = b;
 }
 
+/// One drag-and-drop move of the Settings → Toolbars address bar editor: like [`apply_move`],
+/// but over the address bar's own list and palette — no spacer, no separator, no status bar.
+/// The address bar knows only its own buttons: anything dragged in from the other editors is
+/// refused rather than stored as a row it cannot draw.
+pub fn apply_addr_move(s: &mut Settings, item: &str, from: Zone, to: Zone, at: usize) {
+    if addr_spec(item).is_none() {
+        return;
+    }
+    s.addrbar_basket.retain(|x| addr_spec(x).is_some());
+    let db = addr_default();
+    let bar0 = s.addrbar.take().unwrap_or_else(|| db.clone());
+    let mut bar = merge_saved(Some(&bar0), &db, &s.addrbar_basket, &[]);
+    let mut b: Vec<String> = s.addrbar_basket.iter().filter(|x| addr_spec(x).is_some()).cloned().collect();
+    let mut at = at;
+    if let Some(was) = match from {
+        Zone::Bar => take(&mut bar, item),
+        Zone::Basket => take(&mut b, item),
+        Zone::Status => None,
+    } {
+        // within one list the removal shifts what stands after the hole
+        if from == to && was < at {
+            at -= 1;
+        }
+    }
+    match to {
+        Zone::Bar => insert_at(&mut bar, item, at),
+        Zone::Basket => insert_at(&mut b, item, at),
+        Zone::Status => {}
+    }
+    s.addrbar = Some(bar);
+    s.addrbar_basket = b;
+}
+
 /// The status bar's default: the terminal placeholder button.
 pub fn status_default() -> Vec<String> {
     ["terminal"].iter().map(|s| s.to_string()).collect()
@@ -240,7 +294,7 @@ pub fn preview_item(item: &str, p: &Palette) -> AnyElement {
     if is_sep(item) {
         return sep(p).into_any_element();
     }
-    let Some(b) = spec(item).or_else(|| status_spec(item)) else { return div().into_any_element() };
+    let Some(b) = spec(item).or_else(|| status_spec(item)).or_else(|| addr_spec(item)) else { return div().into_any_element() };
     let icon = Icon::new(b.icon).size(px(16.)).flex_shrink_0();
     if b.label.is_some() || matches!(b.id, "sort" | "layout") {
         h_flex()
@@ -260,7 +314,7 @@ pub fn preview_item(item: &str, p: &Palette) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{SEP, SPACER, Zone, apply_move, default_bar, merge_saved, split};
+    use super::{SEP, SPACER, Zone, apply_addr_move, apply_move, default_bar, merge_saved, split};
     use crate::settings::Settings;
 
     fn s() -> Settings {
@@ -440,5 +494,25 @@ mod tests {
         assert_eq!(s.statusbar_items().iter().filter(|x| *x == SEP).count(), 2, "rules may stand more than once");
         apply_move(&mut s, SEP, Zone::Status, Zone::Basket, 0);
         assert_eq!(s.statusbar_items().iter().filter(|x| *x == SEP).count(), 1);
+    }
+
+    #[test]
+    fn the_address_bar_starts_with_the_palette_on_it_and_the_rest_hidden() {
+        let s = s();
+        assert_eq!(s.addr_items(), v(&["palette"]));
+        assert_eq!(s.addr_basket(), v(&["hidden", "split", "swap"]), "the buttons never put away live in the palette without being stored");
+    }
+
+    #[test]
+    fn an_address_button_moves_between_bar_and_palette_and_back() {
+        let mut s = s();
+        apply_addr_move(&mut s, "hidden", Zone::Basket, Zone::Bar, 0);
+        assert_eq!(s.addr_items(), v(&["hidden", "palette"]), "dropped before the first chip");
+        assert_eq!(s.addr_basket(), v(&["split", "swap"]));
+        apply_addr_move(&mut s, "split", Zone::Bar, Zone::Basket, 1);
+        assert_eq!(s.addr_items(), v(&["hidden", "palette"]));
+        assert_eq!(s.addr_basket(), v(&["split", "swap"]), "put away between the two");
+        apply_addr_move(&mut s, "new", Zone::Basket, Zone::Bar, 0);
+        assert_eq!(s.addr_items(), v(&["hidden", "palette"]), "a command bar button is refused");
     }
 }

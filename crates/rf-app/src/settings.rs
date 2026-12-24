@@ -547,14 +547,20 @@ pub enum WebSearch {
     Yandex,
 }
 
-/// Which buttons the navigation row shows. Shortcuts and commands work regardless.
+/// Which buttons the navigation row shows. Shortcuts and commands work regardless. Only the
+/// search box is still a toggle of its own; the four buttons moved to Settings → Toolbars →
+/// Address Bar, where they are dragged around — the fields stay so older files migrate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AddressBarButtons {
+    /// Legacy: the command palette button, now one of `addrbar`'s.
     pub command_palette: bool,
     pub search: bool,
+    /// Legacy: the hidden items button, now one of `addrbar`'s.
     pub hidden_items: bool,
+    /// Legacy: the split view button, now one of `addrbar`'s.
     pub split_view: bool,
+    /// Legacy: the swap panes button, now one of `addrbar`'s.
     pub swap_panes: bool,
 }
 
@@ -599,6 +605,13 @@ pub struct Settings {
     pub disk_format: DiskFormat,
     /// Buttons shown in the navigation row.
     pub address_bar_buttons: AddressBarButtons,
+    /// The address bar's buttons, in order (Settings → Toolbars → Address Bar): ids from
+    /// [`crate::commandbar::ADDR_BUTTONS`]. None until the bar is edited or an older file is
+    /// migrated; until then the default holds (see [`Settings::addr_items`]).
+    pub addrbar: Option<Vec<String>>,
+    /// The address bar's hidden buttons, in the order they were put away — its own palette,
+    /// apart from the command bar's.
+    pub addrbar_basket: Vec<String>,
     /// Columns view: the current folder stands in the leftmost column; its parents are still
     /// there, to the left, reached by scrolling.
     pub columns_from_folder: bool,
@@ -923,6 +936,8 @@ impl Default for Settings {
             language: Lang::System,
             default_view: DefaultView::Adaptive,
             address_bar_buttons: AddressBarButtons::default(),
+            addrbar: None,
+            addrbar_basket: Vec::new(),
             columns_from_folder: false,
             show_hidden: false,
             preview_open: true,
@@ -1101,6 +1116,38 @@ impl Settings {
             .filter(|x| crate::commandbar::spec(x).is_some() || crate::commandbar::status_spec(x).is_some())
             .cloned()
             .collect()
+    }
+
+    /// The address bar's buttons: the saved order, cleaned and completed — a button a newer
+    /// build added starts in the palette rather than missing.
+    pub fn addr_items(&self) -> Vec<String> {
+        crate::commandbar::merge_saved(self.addrbar.as_deref(), &crate::commandbar::addr_default(), &self.addrbar_basket, &[])
+    }
+
+    /// The address bar's palette: the buttons not on the bar, in the order they were put away.
+    /// Buttons the saved lists never saw (a newer build added them, or the bar was never
+    /// touched) live here without being stored.
+    pub fn addr_basket(&self) -> Vec<String> {
+        let bar = self.addr_items();
+        let mut b: Vec<String> = self
+            .addrbar_basket
+            .iter()
+            .filter(|x| crate::commandbar::addr_spec(x).is_some())
+            .cloned()
+            .collect();
+        for spec in crate::commandbar::ADDR_BUTTONS {
+            if !bar.iter().any(|x| x == spec.id) && !b.iter().any(|x| x == spec.id) {
+                b.push(spec.id.to_string());
+            }
+        }
+        b
+    }
+
+    /// The address bar back to its default: the command palette button on the bar, the rest
+    /// in the palette, off.
+    pub fn reset_addrbar(&mut self) {
+        self.addrbar = None;
+        self.addrbar_basket.clear();
     }
 
     /// The whole arrangement back to its default: the command bar shows all its default
@@ -1306,6 +1353,22 @@ impl Settings {
                 self.default_view = DefaultView::Adaptive;
             }
             self.adaptive_offered = true;
+        }
+        // The address bar's buttons moved from the Layout toggles to the Toolbars page as a
+        // drag-and-drop list: carry the old choices over once, into the bar or the palette.
+        if self.addrbar.is_none() {
+            let b = &self.address_bar_buttons;
+            let mut bar = Vec::new();
+            let mut basket = Vec::new();
+            for (on, id) in [(b.command_palette, "palette"), (b.hidden_items, "hidden"), (b.split_view, "split"), (b.swap_panes, "swap")] {
+                if on {
+                    bar.push(id.to_string());
+                } else {
+                    basket.push(id.to_string());
+                }
+            }
+            self.addrbar = Some(bar);
+            self.addrbar_basket = basket;
         }
     }
 

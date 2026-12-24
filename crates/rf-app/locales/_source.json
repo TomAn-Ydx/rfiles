@@ -7117,5 +7117,15 @@
   "id": "09e1d012",
   "en": "Auto hide",
   "new": true
+ },
+ {
+  "id": "39fd4ee6",
+  "en": "Address Bar",
+  "new": true
+ },
+ {
+  "id": "9f024f86",
+  "en": "Address bar",
+  "new": true
  }
 ]
