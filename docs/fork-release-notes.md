@@ -96,6 +96,9 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   same names the file list does — a folder's `.directory` entry, then the
   well-known folder it is (Pictures, Downloads, …), then the plain folder — so a
   Pictures tab no longer wears a yellow folder.
+- **The icon picker wears the folder's picture**: as its own window and taskbar
+  icon it now carries the picture of the folder it was opened from, exactly as
+  the Properties window wears it, instead of the Lucide pipette.
 - **The address bar opens pasted files**: paste a file's path or a copied
   `file://` link (or type one) and press Enter — the file opens with its
   associated app exactly like a double-click does: the same "Opening …"

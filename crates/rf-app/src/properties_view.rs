@@ -1425,11 +1425,15 @@ impl Render for PropsView {
                         // what is already staged wins over what is on disk: reopening the
                         // picker shows the current choice, not the old picture
                         let cur = self.pending_icon.as_ref().map(|p| p.name.clone()).or_else(|| rf_linux::xdg_icons::directory_entry(&path));
+                        // the picker wears this window's own picture, as this window does
+                        let (icon_names, icon_glyph) = self.window_icon();
                         let me = cx.entity();
                         d.on_click(cx.listener(move |_, _, _, cx| {
                             let me = me.clone();
                             crate::icon_picker::open(
                                 cur.clone(),
+                                icon_names.clone(),
+                                icon_glyph,
                                 Box::new(move |icon, cx| {
                                     // drawn once, here: the header previews it straight away,
                                     // while the file list only changes when this window's OK

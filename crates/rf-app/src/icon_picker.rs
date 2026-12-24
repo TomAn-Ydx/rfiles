@@ -31,7 +31,7 @@ fn pic_cache() -> &'static Mutex<std::collections::HashMap<String, Option<Arc<Re
 /// the picker closes. Cleared on every way out and by the view's Drop as a backstop.
 pub static PICKER_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-pub fn open(current: Option<String>, on_pick: Box<dyn Fn(String, &mut App) + 'static>, cx: &mut App) {
+pub fn open(current: Option<String>, icon_names: Vec<String>, icon_glyph: L, on_pick: Box<dyn Fn(String, &mut App) + 'static>, cx: &mut App) {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::centered(size(px(880.), px(640.)), cx)),
         window_min_size: Some(size(px(560.), px(420.))),
@@ -46,7 +46,7 @@ pub fn open(current: Option<String>, on_pick: Box<dyn Fn(String, &mut App) + 'st
         return;
     }
     PICKER_OPEN.store(true, std::sync::atomic::Ordering::Relaxed);
-    let res = gpui_kit::open_window(options, cx, move |window, cx| cx.new(|cx| Picker::new(current, on_pick, window, cx)));
+    let res = gpui_kit::open_window(options, cx, move |window, cx| cx.new(|cx| Picker::new(current, icon_names, icon_glyph, on_pick, window, cx)));
     if res.is_err() {
         // no window came up: clear the guard so a picker can be tried again
         PICKER_OPEN.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -57,6 +57,11 @@ pub struct Picker {
     /// Hands the chosen picture to the window that opened the picker (Properties), which
     /// previews it there; nothing is written until that window's OK or Apply.
     on_pick: Box<dyn Fn(String, &mut App) + 'static>,
+    /// The window/taskbar icon to wear: the picture of the folder the picker was opened
+    /// from, as that window wears it (its `.directory` entry and well-known names first);
+    /// `icon_glyph` is the Lucide fallback when the theme has none of them.
+    icon_names: Vec<String>,
+    icon_glyph: L,
     themes: Vec<String>,
     theme: String,
     cats: Vec<String>,
@@ -77,13 +82,13 @@ pub struct Picker {
     /// the two dropdown lists' scroll positions, for their overlay scrollbars
     dd_scroll1: ScrollHandle,
     dd_scroll2: ScrollHandle,
-    /// the window/taskbar icon (the Lucide pipette) is handed to the compositor once, on the
-    /// first frame, when the window is ready to take it
+    /// the window/taskbar icon is handed to the compositor once, on the first frame, when
+    /// the window is ready to take it
     icon_set: bool,
 }
 
 impl Picker {
-    fn new(current: Option<String>, on_pick: Box<dyn Fn(String, &mut App) + 'static>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(current: Option<String>, icon_names: Vec<String>, icon_glyph: L, on_pick: Box<dyn Fn(String, &mut App) + 'static>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let themes = rf_linux::xdg_icons::installed_themes();
         let cur = rf_linux::xdg_icons::current_theme_name();
         let theme = if themes.contains(&cur) { cur } else { themes.first().cloned().unwrap_or_default() };
@@ -103,6 +108,8 @@ impl Picker {
         });
         let mut this = Self {
             on_pick,
+            icon_names,
+            icon_glyph,
             themes,
             theme,
             cats: Vec::new(),
@@ -381,11 +388,11 @@ impl Drop for Picker {
 impl Render for Picker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::for_window(window);
-        // the picker wears the Lucide pipette — the symbol for picking a picture — as its own
-        // window/taskbar icon, not the folder it came from: no theme names, so the glyph stands
+        // the picker wears the picture of the folder it was opened from, as the window that
+        // opened it wears it; the parent's glyph is the fallback when the theme has none
         if !self.icon_set {
             self.icon_set = true;
-            crate::window_icon::apply(window, &[], L::Pipette, p.accent);
+            crate::window_icon::apply(window, &self.icon_names, self.icon_glyph, p.accent);
         }
         self.decode_shown(cx);
         let grid: Vec<AnyElement> = self.filtered[..self.shown].iter().enumerate().map(|(idx, n)| self.cell(n, idx, &p, cx)).collect();
