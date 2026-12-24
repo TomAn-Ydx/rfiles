@@ -1076,6 +1076,15 @@ impl FolderView {
             if let Some(custom) = rf_linux::xdg_icons::directory_entry(p) {
                 names.push(custom);
             }
+            // a plain folder wears the picture the file list draws for it: the well-known
+            // folder it is (Pictures, Downloads, the trash, …) before the plain folder —
+            // theme_icon() only knows the plain one. The kind-of-place cases below
+            // (network, archive, the root) have no such names.
+            if rf_linux::network::server_root(p).is_none() && !crate::archive_view::is_browsable_path(p) && p.parent().is_some() {
+                names.extend(rf_linux::xdg_icons::directory_icon_names(p));
+                names.dedup();
+                return names;
+            }
         }
         for n in self.theme_icon() {
             if !names.iter().any(|have| have == n) {

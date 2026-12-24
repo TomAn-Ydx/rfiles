@@ -91,6 +91,11 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   entry and well-known names, a file's MIME type's names, a drive's hard-disk
   picture — and follows the icon picker's staged picture, instead of the
   application's.
+- **Well-known folders wear their own picture**: the tab strip, the window and
+  the taskbar icon used the plain folder for every folder; they now resolve the
+  same names the file list does — a folder's `.directory` entry, then the
+  well-known folder it is (Pictures, Downloads, …), then the plain folder — so a
+  Pictures tab no longer wears a yellow folder.
 - **The address bar opens pasted files**: paste a file's path or a copied
   `file://` link (or type one) and press Enter — the file opens with its
   associated app exactly like a double-click does: the same "Opening …"
