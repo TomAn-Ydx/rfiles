@@ -100,8 +100,10 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   icon it now carries the picture of the folder it was opened from, exactly as
   the Properties window wears it, instead of the Lucide pipette.
 - **Picker and Properties polish**: the picker's cell labels sit centred under
-  their pictures, and the Properties window's Apply button no longer reacts to
-  the mouse while it is disabled (nothing to apply yet).
+  their pictures; the Properties window's Apply button no longer reacts to the
+  mouse while it is disabled (nothing to apply yet), and the secondary buttons
+  (Cancel, enabled Apply) show a visible hover fill — their resting fill was
+  already the hover wash, so the old opacity nudge could not be seen.
 - **The address bar opens pasted files**: paste a file's path or a copied
   `file://` link (or type one) and press Enter — the file opens with its
   associated app exactly like a double-click does: the same "Opening …"

@@ -1523,8 +1523,18 @@ impl Render for PropsView {
                 .when(primary, |d| d.bg(p.accent).text_color(p.accent_text))
                 .when(!primary, |d| d.bg(p.hover).border_1().border_color(p.border))
                 // a disabled button must not react: the handlers stand down, the state
-                // stays as the caller left it
-                .hover(|s| if disabled { s } else { s.opacity(0.9) })
+                // stays as the caller left it. A secondary button's resting fill is
+                // already the hover wash, so its hover steps to the pressed fill — an
+                // opacity nudge would be invisible; the primary keeps the opacity cue.
+                .hover(|s| {
+                    if disabled {
+                        s
+                    } else if primary {
+                        s.opacity(0.9)
+                    } else {
+                        s.bg(p.pressed)
+                    }
+                })
                 .active(|s| if disabled { s } else { s.opacity(0.8) })
                 .child(label)
         };
