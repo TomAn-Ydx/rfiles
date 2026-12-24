@@ -253,6 +253,10 @@ pub struct PropsView {
     /// The picture the icon picker chose, previewed here; written when this window's OK or
     /// Apply is pressed, dropped by Cancel without a trace.
     pending_icon: Option<PendingIcon>,
+    /// The window icon last handed to the window manager, by key: a window manager without
+    /// runtime icon support says no every time, and asking again on every frame would never
+    /// settle (the same deal as the main window).
+    icon_key: Option<String>,
     page: Page,
     info: Option<Result<Info, String>>,
     folder: Option<Option<rf_linux::foldersize::FolderSize>>,
@@ -327,6 +331,7 @@ impl PropsView {
             paths,
             images,
             pending_icon: None,
+            icon_key: None,
             page: Page::General,
             info: None,
             folder: None,
@@ -359,6 +364,27 @@ impl PropsView {
 
     fn single(&self) -> Option<&Path> {
         (self.paths.len() == 1).then(|| self.paths[0].as_path())
+    }
+
+    /// The theme names and fallback glyph for this window's own icon: the picture of the item
+    /// it shows, resolved the way the file list draws it — a folder's `.directory` entry and
+    /// kind-of-place names first, a file's MIME type's names, else the Lucide glyph. The icon
+    /// picker's staged picture wins over what is on disk, as the header previews it.
+    fn window_icon(&self) -> (Vec<String>, L) {
+        if let Some(p) = &self.pending_icon {
+            return (vec![p.name.clone()], L::Folder);
+        }
+        match (&self.drive, self.single()) {
+            (Some(_), _) => (vec!["drive-harddisk".to_string()], L::HardDrive),
+            (None, Some(path)) if path.is_dir() => (rf_linux::xdg_icons::directory_icon_names(path), L::Folder),
+            (None, Some(path)) => {
+                let ext = ext_of(path);
+                let cat = crate::icons::category_for_ext(&ext);
+                let names = rf_linux::xdg_icons::mime_for_ext(&ext).map(rf_linux::xdg_icons::icon_names_for_mime).unwrap_or_default();
+                (names, crate::icons::icon_for(cat))
+            }
+            (None, None) => (Vec::new(), L::Files),
+        }
     }
 
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1335,6 +1361,17 @@ impl Render for PropsView {
             (None, None) => format!("{} — {}", crate::i18n::items(self.paths.len()), t!("Properties")),
         };
         window.set_window_title(&title);
+
+        // The window wears the item's own picture as its window/taskbar icon, the way the main
+        // window wears the folder's. Remembered by key, so a window manager without runtime
+        // icon support is not asked again on every frame; a picture the icon picker stages
+        // changes the key, and the window follows the header's preview.
+        let (names, glyph) = self.window_icon();
+        let key = format!("{}|{}", names.join(","), glyph.path());
+        if self.icon_key.as_deref() != Some(key.as_str()) {
+            crate::window_icon::apply(window, &names, glyph, p.accent);
+            self.icon_key = Some(key);
+        }
 
         // header: icon / thumbnail + name (drawn in the title bar row, above the tabs)
         // the picture the icon picker chose previews here straight away; the file list only

@@ -86,6 +86,11 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   sessions start through the `rf` wrapper or under XWayland; `docs/TASKBAR_ICON.md`
   explains the trap and the wrapper. (Flatpak keeps its own id — the sandbox
   requires it.)
+- **The Properties window wears the item's own icon**: like the main window, it
+  carries the picture of the file or folder it shows — a folder's `.directory`
+  entry and well-known names, a file's MIME type's names, a drive's hard-disk
+  picture — and follows the icon picker's staged picture, instead of the
+  application's.
 - **The address bar opens pasted files**: paste a file's path or a copied
   `file://` link (or type one) and press Enter — the file opens with its
   associated app exactly like a double-click does: the same "Opening …"
