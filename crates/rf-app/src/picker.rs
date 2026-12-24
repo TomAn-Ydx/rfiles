@@ -15,7 +15,7 @@ use gpui_kit::component::{Icon, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rf_core::history::Location;
-use rf_linux::file_chooser::{Kind, Outcome, Request};
+use rf_linux::file_chooser::{Filter, Kind, Outcome, Pattern, Request};
 
 use crate::folder_view::{FolderEvent, FolderView, GridStyle, ViewMode};
 use crate::image_cache::ImageCache;
@@ -85,7 +85,24 @@ pub enum Ask {
 /// go to stdout, one per line, and the process exits — 0 with a choice, 1 when the window is
 /// closed or cancelled. No portal, no D-Bus: the request is built here, and the outcome never
 /// leaves the process but the printer.
-pub(crate) fn pick_cli(ask: Ask, title: String, start: Option<PathBuf>, cx: &mut App) {
+/// One `--filter=…` of the standalone picker: `*.png;*.jpg`, or `Images:*.png;*.jpg` with a
+/// name for the File type row (everything before the first colon, when it holds no glob
+/// character). An empty pattern list yields no filter at all.
+fn cli_filter(spec: &str) -> Option<Filter> {
+    let (name, pats) = match spec.split_once(':') {
+        Some((n, p)) if !n.is_empty() && !n.contains(['*', '?', '[', '\\']) => (n.to_string(), p),
+        _ => (spec.to_string(), spec),
+    };
+    let patterns: Vec<Pattern> = pats
+        .split(';')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(|p| Pattern::Glob(p.to_string()))
+        .collect();
+    (!patterns.is_empty()).then_some(Filter { name, patterns })
+}
+
+pub(crate) fn pick_cli(ask: Ask, title: String, start: Option<PathBuf>, filters: Vec<String>, cx: &mut App) {
     let (current_folder, current_file) = match start {
         Some(p) if p.is_dir() => (Some(p), None),
         Some(p) => (p.parent().map(Path::to_path_buf), Some(p)),
@@ -99,7 +116,7 @@ pub(crate) fn pick_cli(ask: Ask, title: String, start: Option<PathBuf>, cx: &mut
         accept_label: None,
         multiple: ask == Ask::Files,
         directory: ask == Ask::Folder,
-        filters: Vec::new(),
+        filters: filters.iter().filter_map(|f| cli_filter(f)).collect(),
         current_filter: None,
         current_name: None,
         current_folder,

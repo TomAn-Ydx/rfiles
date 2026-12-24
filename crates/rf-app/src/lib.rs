@@ -290,12 +290,15 @@ pub fn main() {
     if chooser || pick.is_some() {
         PICKER_SERVICE.store(true, std::sync::atomic::Ordering::Relaxed);
     }
-    // `--title=…` and an optional starting folder, in any order after the flag
+    // `--title=…`, `--filter=…` (repeatable) and an optional starting folder, in any order
     let mut pick_title = String::new();
     let mut pick_start: Option<std::path::PathBuf> = None;
+    let mut pick_filters: Vec<String> = Vec::new();
     for a in std::env::args().skip(2) {
         if let Some(t) = a.strip_prefix("--title=") {
             pick_title = t.to_string();
+        } else if let Some(f) = a.strip_prefix("--filter=") {
+            pick_filters.push(f.to_string());
         } else if !a.starts_with('-') && pick_start.is_none() {
             pick_start = Some(std::path::PathBuf::from(a));
         }
@@ -492,7 +495,7 @@ pub fn main() {
         }
         if let Some(ask) = pick {
             // the standalone picker: one window, the paths on stdout, then the process exits
-            picker::pick_cli(ask, pick_title, pick_start, cx);
+            picker::pick_cli(ask, pick_title, pick_start, pick_filters, cx);
             cx.set_quit_mode(gpui_kit::QuitMode::Explicit);
             cx.activate(true);
             return;

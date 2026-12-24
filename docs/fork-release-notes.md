@@ -303,7 +303,8 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   when the window was closed. `--title=…` names the window, and a folder or
   file as the second argument opens the picker there. Its address bar is the
   browser's own, editable: type a path with completions under it, Enter to go
-  there.
+  there. `--filter=…` (repeatable) offers the types the File type row switches
+  between: `*.png;*.jpg`, or `Images:*.png;*.jpg` with a name for the row.
 - **The picker carries a toolbar of its own**: right-aligned above the address
   bar — expandable folders, sort and group, layout. These settings belong to
   the picker alone: what changes there never reaches the browser, and what
