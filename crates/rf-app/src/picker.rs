@@ -198,6 +198,12 @@ pub(crate) struct PickerView {
     /// The File type row's "Other": the patterns typed in the box beside the dropdown.
     other: Option<String>,
     type_input: Entity<InputState>,
+    /// The side panel's "Recent" entry: the content is the recently used list (files, or
+    /// folders when picking folders) instead of a folder's listing.
+    recent_on: bool,
+    recent_sel: Option<usize>,
+    /// The icon cache, for the side panel's desktop pictures as in the browser.
+    images: Entity<ImageCache>,
     /// The address box: the folder in view, editable, with the browser's completion.
     address: Entity<InputState>,
     editing_address: bool,
@@ -221,7 +227,7 @@ impl PickerView {
             .or_else(dirs::home_dir)
             .unwrap_or_else(|| PathBuf::from("/"));
         let start_text = start.to_string_lossy().into_owned();
-        let view = cx.new(|cx| FolderView::new(Location::Path(start), places.clone(), images, cx));
+        let view = cx.new(|cx| FolderView::new(Location::Path(start), places.clone(), images.clone(), cx));
         let suggested = req.current_name.clone().or_else(|| req.current_file.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
         let name = cx.new(|cx| {
             let mut s = InputState::new(window, cx).placeholder(t!("File name"));
@@ -292,6 +298,8 @@ impl PickerView {
         }));
         // the "Other" type's box: whatever is typed in it is the filter, live
         let type_input = cx.new(|cx| InputState::new(window, cx).placeholder("*.png;*.jpg"));
+        // with nothing saying where to start, the picker opens on the recent list
+        let start_free = req.kind == Kind::Open && req.current_folder.is_none() && req.current_file.is_none();
         subs.push(cx.subscribe_in(&type_input, window, |this, _, ev: &InputEvent, _, cx| {
             if let InputEvent::Change = ev {
                 let v = this.type_input.read(cx).value().to_string();
@@ -306,6 +314,7 @@ impl PickerView {
             view,
             places,
             name,
+            images,
             filter: None,
             confirm_replace: None,
             error: None,
@@ -319,6 +328,9 @@ impl PickerView {
             pending_name: None,
             other: None,
             type_input,
+            // with nothing saying where to start, the picker opens on the recent list
+            recent_on: start_free,
+            recent_sel: None,
         };
         this.filter = this.req.current_filter.or((!this.req.filters.is_empty()).then_some(0));
         this.apply_filter(cx);
@@ -428,6 +440,8 @@ impl PickerView {
     /// Enter, or a clicked suggestion: go where the box says — a folder as it is, a file to
     /// the folder holding it, a missing path to the nearest folder above it.
     fn accept_addr(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        // going somewhere by hand leaves the recent list
+        self.recent_on = false;
         let target = match self.addr_sel.and_then(|i| self.addr_suggest.get(i)) {
             Some(p) => p.clone(),
             None => {
@@ -605,6 +619,16 @@ impl PickerView {
 
     /// The accept button (Open / Save / Select).
     fn accept(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // the recent list stands in for the folder: what is selected is what gets picked
+        if self.recent_on {
+            if let Some(i) = self.recent_sel
+                && let Some(r) = self.recent_items(cx).get(i)
+            {
+                let target = r.target.clone();
+                self.accept_paths(vec![target], window, cx);
+            }
+            return;
+        }
         let Some(dir) = self.dir(cx) else { return };
         let selected = self.view.read(cx).selection_paths();
         match self.req.kind {
@@ -693,44 +717,372 @@ impl PickerView {
         }
     }
 
-    fn sidebar(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut rows: Vec<(String, PathBuf, L)> = Vec::new();
-        if let Some(h) = dirs::home_dir() {
-            rows.push((t!("Home").to_string(), h, L::House));
-        }
+    fn sidebar(&mut self, p: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        let here = self.dir(cx);
         let places = self.places.read(cx);
-        for k in rf_linux::known::known_folders() {
-            rows.push((crate::i18n::t(k.0.title()).to_string(), k.1, crate::places::known_icon(k.0)));
+        let pinned = places.pinned.clone();
+        let cloud = places.cloud.clone();
+        let network = places.network.clone();
+        let servers = places.servers.clone();
+        let offline = places.offline.clone();
+        let drives_all = places.drives.clone();
+        let devices = places.devices.clone();
+        let (hidden, side_icons) = {
+            let s = cx.global::<crate::settings::Settings>();
+            (s.sidebar_hidden.clone(), s.sidebar_desktop_icons)
+        };
+        let shown = |k: &str| !hidden.iter().any(|h| h == k);
+        let images = self.images.clone();
+        // the desktop's own picture for a place, as in the browser, when the setting is on
+        let icon_of = |icon: L, named: Option<Vec<&'static str>>, folder: Option<Vec<String>>, color: Hsla, cx: &mut Context<Self>| -> AnyElement {
+            let mut el: AnyElement = Icon::new(icon).size(px(16.)).text_color(color).into_any_element();
+            if side_icons {
+                let got = named
+                    .and_then(|n| images.update(cx, |c, cx| c.theme_icon(&n, 32, cx)))
+                    .or_else(|| folder.and_then(|n| images.update(cx, |c, cx| c.theme_icon_named(&n, 32, cx))));
+                if let Some(im) = got {
+                    el = img(im).size(px(16.)).flex_shrink_0().into_any_element();
+                }
+            }
+            el
+        };
+        let header = |t: &'static str| {
+            div()
+                .px_2()
+                .pt_3()
+                .pb_1()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text_tertiary)
+                .child(t)
+        };
+        let mut col = v_flex().id("pick-sidebar").w(px(200.)).flex_none().h_full().py_1().px_2().gap_0p5().overflow_y_scroll();
+        // the picker's own first entry, in the place of the browser's overview: the recent list
+        col = col.child(
+            self.side_row(
+                "pick-sb-recent".into(),
+                icon_of(L::Clock, None, None, p.accent, cx),
+                t!("Recent").to_string().into(),
+                None,
+                self.recent_on,
+                None,
+                p,
+            )
+            .on_click(cx.listener(|this: &mut PickerView, _, _, cx| {
+                this.recent_on = true;
+                this.recent_sel = None;
+                cx.notify();
+            })),
+        );
+        if let Some(home) = dirs::home_dir() {
+            let active = !self.recent_on && here.as_deref() == Some(home.as_path());
+            col = col.child(
+                self.side_row(
+                    "pick-sb-home".into(),
+                    icon_of(L::House, Some(vec!["user-home", "folder-home"]), None, p.accent, cx),
+                    t!("Home").to_string().into(),
+                    Some(home.display().to_string()),
+                    active,
+                    None,
+                    p,
+                )
+                .on_click(cx.listener(move |this: &mut PickerView, _, _, cx| {
+                    this.recent_on = false;
+                    let path = home.clone();
+                    this.view.update(cx, |v, cx| v.navigate(Location::Path(path), cx));
+                })),
+            );
         }
-        for pin in &places.pinned {
-            if !rows.iter().any(|r| r.1 == pin.path) {
-                rows.push((pin.title.clone(), pin.path.clone(), L::Folder));
+        if !pinned.is_empty() {
+            col = col.child(header(t!("Pinned")));
+            for (i, f) in pinned.into_iter().enumerate() {
+                let active = !self.recent_on && here.as_deref() == Some(f.path.as_path());
+                col = col.child(
+                    self.side_row(
+                        ("pick-sb-pin", i).into(),
+                        icon_of(f.icon, None, Some(f.theme.clone()), p.accent, cx),
+                        crate::i18n::td(&f.title).into(),
+                        Some(f.path.display().to_string()),
+                        active,
+                        None,
+                        p,
+                    )
+                    .on_click(cx.listener(move |this: &mut PickerView, _, _, cx| {
+                    this.recent_on = false;
+                    let path = f.path.clone();
+                    this.view.update(cx, |v, cx| v.navigate(Location::Path(path), cx));
+                })),
+                );
             }
         }
-        for d in places.drives.iter().filter(|d| !crate::places::unmounted(d)) {
-            rows.push((crate::places::drive_name(d), d.root.clone(), crate::places::drive_icon(d)));
+        let (shares, drives): (Vec<_>, Vec<_>) = drives_all.into_iter().partition(|d| d.kind == rf_linux::DriveKind::Network);
+        let drives = if shown("drives") { drives } else { Vec::new() };
+        let devices = if shown("drives") { devices } else { Vec::new() };
+        if (!drives.is_empty() || !devices.is_empty()) && shown("drives") {
+            col = col.child(header(t!("Drives")));
         }
-        let here = self.dir(cx);
-        v_flex().w(px(200.)).flex_none().h_full().py_2().px_2().gap(px(2.)).children(rows.into_iter().enumerate().map(|(i, (title, path, icon))| {
-            let on = here.as_deref() == Some(path.as_path());
-            h_flex()
-                .id(("pick-place", i))
-                .h(px(32.))
-                .px_2()
-                .gap_2()
-                .items_center()
-                .rounded(theme::RADIUS_SM)
-                .text_sm()
-                .when(on, |d| d.bg(p.selection))
-                .when(!on, |d| d.hover(|s| s.bg(p.hover)))
-                .cursor_pointer()
-                .child(Icon::new(icon).size(px(16.)).text_color(p.text_secondary))
-                .child(div().truncate().child(title))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let path = path.clone();
+        for (i, d) in drives.into_iter().enumerate() {
+            let d = &d;
+            let frac = d.used_fraction();
+            let bar = (d.total > 0 && !crate::places::unmounted(d)).then(|| {
+                div()
+                    .mt(px(5.))
+                    .h(px(2.))
+                    .w_full()
+                    .rounded_full()
+                    .bg(p.pressed)
+                    .child(div().h_full().rounded_full().bg(if frac > 0.9 { p.danger } else { p.accent }).w(relative(frac)))
+                    .into_any_element()
+            });
+            let active = !self.recent_on && here.as_deref() == Some(d.root.as_path());
+            let root = d.root.clone();
+            col = col.child(
+                self.side_row(
+                    ("pick-sb-drive", i).into(),
+                    icon_of(
+                        crate::places::drive_icon(d),
+                        Some(crate::places::drive_theme(d).to_vec()),
+                        None,
+                        p.text_secondary,
+                        cx,
+                    ),
+                    crate::places::drive_name(d).to_string().into(),
+                    Some(d.root.display().to_string()),
+                    active,
+                    bar,
+                    p,
+                )
+                .on_click(cx.listener(move |this: &mut PickerView, _, _, cx| {
+                    this.recent_on = false;
+                    let path = root.clone();
                     this.view.update(cx, |v, cx| v.navigate(Location::Path(path), cx));
-                }))
-        }))
+                })),
+            );
+        }
+        for (i, d) in devices.into_iter().enumerate() {
+            let d = &d;
+            let url = PathBuf::from(&d.url);
+            let active = !self.recent_on && here.as_deref() == Some(url.as_path());
+            col = col.child(
+                self.side_row(
+                    ("pick-sb-device", i).into(),
+                    icon_of(
+                        crate::places::device_icon(d),
+                        Some(crate::places::device_theme(d).to_vec()),
+                        None,
+                        p.text_secondary,
+                        cx,
+                    ),
+                    d.name.clone().into(),
+                    Some(d.url.clone()),
+                    active,
+                    None,
+                    p,
+                )
+                .on_click(cx.listener(move |this: &mut PickerView, _, _, cx| {
+                    this.recent_on = false;
+                    let path = url.clone();
+                    this.view.update(cx, |v, cx| v.navigate(Location::Path(path), cx));
+                })),
+            );
+        }
+        if !cloud.is_empty() && shown("cloud") {
+            col = col.child(header(t!("Cloud and Linux")));
+            for (i, c) in cloud.into_iter().enumerate() {
+                let active = !self.recent_on && here.as_deref() == Some(c.path.as_path());
+                col = col.child(
+                    self.side_row(
+                        ("pick-sb-cloud", i).into(),
+                        icon_of(c.icon, None, Some(c.theme.clone()), p.accent, cx),
+                        crate::i18n::td(&c.title).into(),
+                        Some(c.path.display().to_string()),
+                        active,
+                        None,
+                        p,
+                    )
+                    .on_click(cx.listener(move |this: &mut PickerView, _, _, cx| {
+                    this.recent_on = false;
+                    let path = c.path.clone();
+                    this.view.update(cx, |v, cx| v.navigate(Location::Path(path), cx));
+                })),
+                );
+            }
+        }
+        // servers found on the network that aren't a saved location already, as in the browser
+        let servers: Vec<_> = servers
+            .iter()
+            .filter(|s| !network.iter().any(|(_, t)| t.to_str().is_some_and(|t| t.trim_end_matches('/') == s.url.trim_end_matches('/'))))
+            .cloned()
+            .collect();
+        if (!network.is_empty() || !shares.is_empty() || !servers.is_empty()) && shown("network") {
+            col = col.child(header(t!("Network")));
+            for (i, d) in shares.into_iter().enumerate() {
+            let d = &d;
+                let off = offline.contains_key(&d.root);
+                let note = off.then(|| div().text_xs().text_color(p.text_tertiary).child(t!("Offline")).into_any_element());
+                let active = !self.recent_on && here.as_deref() == Some(d.root.as_path());
+                let root = d.root.clone();
+                col = col.child(
+                    self.side_row(
+                        ("pick-sb-share", i).into(),
+                        icon_of(
+                            crate::places::drive_icon(d),
+                            Some(crate::places::drive_theme(d).to_vec()),
+                            None,
+                            if off { p.text_tertiary } else { p.text_secondary },
+                            cx,
+                        ),
+                        crate::places::drive_name(d).to_string().into(),
+                        Some(d.root.display().to_string()),
+                        active,
+                        note,
+                        p,
+                    )
+                    .on_click(cx.listener(move |this: &mut PickerView, _, _, cx| {
+                    this.recent_on = false;
+                    let path = root.clone();
+                    this.view.update(cx, |v, cx| v.navigate(Location::Path(path), cx));
+                })),
+                );
+            }
+            for (i, (name, target)) in network.into_iter().enumerate() {
+                let active = !self.recent_on && here.as_deref() == Some(target.as_path());
+                col = col.child(
+                    self.side_row(
+                        ("pick-sb-net", i).into(),
+                        icon_of(L::Network, Some(vec!["folder-remote", "network-workgroup"]), None, p.text_secondary, cx),
+                        name.clone().into(),
+                        Some(target.display().to_string()),
+                        active,
+                        None,
+                        p,
+                    )
+                    .on_click(cx.listener(move |this: &mut PickerView, _, _, cx| {
+                    this.recent_on = false;
+                    let path = target.clone();
+                    this.view.update(cx, |v, cx| v.navigate(Location::Path(path), cx));
+                })),
+                );
+            }
+            for (i, sv) in servers.into_iter().enumerate() {
+                let url = PathBuf::from(&sv.url);
+                let scheme = sv.url.split_once("://").map_or("", |(s, _)| s).to_ascii_uppercase();
+                let tag = div().px(px(5.)).rounded(px(4.)).bg(p.sidebar_bg).text_size(px(10.)).text_color(p.text_tertiary).child(scheme).into_any_element();
+                let active = !self.recent_on && here.as_deref() == Some(url.as_path());
+                col = col.child(
+                    self.side_row(
+                        ("pick-sb-server", i).into(),
+                        icon_of(L::Server, Some(vec!["network-server", "folder-remote"]), None, p.text_secondary, cx),
+                        sv.name.clone().into(),
+                        Some(sv.url.clone()),
+                        active,
+                        Some(tag),
+                        p,
+                    )
+                    .on_click(cx.listener(move |this: &mut PickerView, _, _, cx| {
+                    this.recent_on = false;
+                    let path = url.clone();
+                    this.view.update(cx, |v, cx| v.navigate(Location::Path(path), cx));
+                })),
+                );
+            }
+        }
+        col
+    }
+
+    /// One row of the side panel, in the browser's look: the icon (the desktop's own picture
+    /// when the setting is on), the name, the real path as the tip, the selected row's pill
+    /// and the hover of the rest.
+    fn side_row(
+        &self,
+        id: ElementId,
+        icon: AnyElement,
+        label: SharedString,
+        tip: Option<String>,
+        active: bool,
+        extra: Option<AnyElement>,
+        p: &Palette,
+    ) -> Stateful<Div> {
+        h_flex()
+            .id(id)
+            .min_h(px(32.))
+            .px_2()
+            .py_1()
+            .gap_2()
+            .items_center()
+            .rounded(theme::RADIUS_SM)
+            .text_sm()
+            .when(active, |d| d.bg(p.selection).child(theme::selection_pill(p)))
+            .when(!active, |d| d.hover(|s| s.bg(p.hover)))
+            .cursor_pointer()
+            .child(div().relative().flex_shrink_0().child(icon))
+            .when_some(tip, |d, tip| d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .overflow_hidden()
+                    .child(div().whitespace_nowrap().overflow_hidden().text_overflow(crate::theme::ellipsis()).child(label))
+                    .children(extra),
+            )
+    }
+
+    /// The recently used files (or folders, when picking folders), newest first — the side
+    /// panel's "Recent" entry, and what the picker opens on when nothing says where to start.
+    fn recent_items(&self, cx: &App) -> Vec<crate::places::Recent> {
+        self.places.read(cx).recent.iter().filter(|r| r.is_dir == self.req.directory).cloned().collect()
+    }
+
+    /// The recent list in the content's place: one row per recently used file (or folder),
+    /// a click selects, a double click opens it.
+    fn render_recent(&self, p: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        let items = self.recent_items(cx);
+        let sel = self.recent_sel;
+        let rows: Vec<AnyElement> = items
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                let target = r.target.clone();
+                let ext = r.name.rsplit_once('.').map_or("", |(e, _)| e);
+                let icon = if r.is_dir { L::Folder } else { crate::icons::icon_for(crate::icons::category_for_ext(ext)) };
+                let on = sel == Some(i);
+                let tip = r.target.display().to_string();
+                h_flex()
+                    .id(("pick-recent", i))
+                    .min_h(px(32.))
+                    .px_2()
+                    .py_1()
+                    .gap_2()
+                    .items_center()
+                    .rounded(theme::RADIUS_SM)
+                    .text_sm()
+                    .when(on, |d| d.bg(p.selection))
+                    .when(!on, |d| d.hover(|s| s.bg(p.hover)))
+                    .cursor_pointer()
+                    .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
+                    .child(Icon::new(icon).size(px(16.)).text_color(p.accent))
+                    .child(div().flex_1().min_w_0().overflow_hidden().child(div().whitespace_nowrap().overflow_hidden().text_overflow(crate::theme::ellipsis()).child(r.name.clone())))
+                    .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                        if ev.click_count() == 2 {
+                            this.recent_sel = Some(i);
+                            this.accept_paths(vec![target.clone()], window, cx);
+                        } else {
+                            this.recent_sel = Some(i);
+                            cx.notify();
+                        }
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        v_flex()
+            .id("pick-recent-list")
+            .size_full()
+            .p_2()
+            .gap_0p5()
+            .overflow_y_scroll()
+            .children(rows)
+            .when(items.is_empty(), |d| {
+                d.child(div().m_4().text_sm().text_color(p.text_tertiary).child(t!("Nothing recent yet")))
+            })
     }
 }
 
@@ -914,6 +1266,8 @@ impl Render for PickerView {
             })
         };
         let show_name = self.req.kind == Kind::Save || (self.req.kind == Kind::Open && !self.req.directory);
+        // on the recent list with nothing selected there is nothing to open
+        let accept_on = self.req.kind != Kind::Open || !self.recent_on || self.recent_sel.is_some();
         let replace = self.confirm_replace.as_ref().and_then(|t| t.file_name()).map(|n| n.to_string_lossy().into_owned());
         let bottom = v_flex()
             .px_4()
@@ -949,7 +1303,7 @@ impl Render for PickerView {
                     .items_center()
                     .child(div().flex_1())
                     .child(button("pick-cancel", t!("Cancel").to_string(), false, &p).on_click(cx.listener(|this, _, window, _| this.cancel(window))))
-                    .child(button("pick-accept", self.accept_label(), true, &p).on_click(cx.listener(|this, _, window, cx| this.accept(window, cx)))),
+                    .child(button("pick-accept", self.accept_label(), accept_on, &p).on_click(cx.listener(|this, _, window, cx| this.accept(window, cx)))),
             );
 
         v_flex()
@@ -973,7 +1327,21 @@ impl Render for PickerView {
                     .flex_1()
                     .min_h_0()
                     .child(self.sidebar(&p, cx))
-                    .child(div().flex_1().min_w_0().h_full().mr_2().rounded(theme::RADIUS).overflow_hidden().bg(p.content_bg).child(self.view.clone())),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .mr_2()
+                            .rounded(theme::RADIUS)
+                            .overflow_hidden()
+                            .bg(p.content_bg)
+                            .child(if self.recent_on {
+                                self.render_recent(&p, cx).into_any_element()
+                            } else {
+                                self.view.clone().into_any_element()
+                            }),
+                    ),
             )
             .child(bottom)
             .when(self.editing_address && !self.addr_suggest.is_empty(), |d| {

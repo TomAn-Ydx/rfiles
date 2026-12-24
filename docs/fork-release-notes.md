@@ -316,6 +316,13 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   which the chosen one filters the files while the folders stay for navigating,
   and an Other type: the box beside the dropdown takes the patterns in the same
   text `--filter` takes, and the list follows as it is typed.
+- **The picker's side panel is the browser's**: the same sections — Recent,
+  Home, Pinned, Drives, devices, Cloud and Linux, Network — with the same
+  headings, icons (the desktop's own pictures when that setting is on) and row
+  looks, and clicking one goes there. Where the browser shows its Overview, the
+  picker shows **Recent**: the recently used files (folders, when picking a
+  folder), newest first — and with nothing saying where to start, the picker
+  opens on it.
 - **Copies to network and FUSE mounts no longer die on the fast path**: copying a file whose
   `copy_file_range` the kernel path can't do (an SMB mount through kio-fuse answers *Inappropriate
   ioctl for device*, for one) now falls back to plain reads and writes instead of failing — the
