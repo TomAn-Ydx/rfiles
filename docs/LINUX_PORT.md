@@ -327,6 +327,12 @@ certificates for the info card.
 - Home's "Recent" reads the desktop's recently used files (`$XDG_DATA_HOME/recently-used.xbel`,
   written by GTK, KDE and most apps) where Windows read `%APPDATA%\Microsoft\Windows\Recent`:
   local files that still exist, newest first. In Flatpak this is the host's file.
+- **The per-folder taskbar icon on Linux** (2026-12-24): the folder picture travels as the
+  X11 `_NET_WM_ICON` property and, on native Wayland, over the `xdg_toplevel_icon`
+  staging protocol; Plasma 6.8's task manager still overrides it with the application
+  icon on native Wayland (it matches the client's executable name against desktop
+  files' `Exec=`), so a launcher wrapper under a non-matching name is needed there.
+  Full write-up with measurements: [TASKBAR_ICON.md](TASKBAR_ICON.md).
 
 ### Not ported
 

@@ -78,9 +78,14 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   Cancel (or the close button) returns without changing anything.
 - **The taskbar icon follows the folder**: Plasma and friends show a grouped
   window's launcher icon instead of the window's own, hiding the per-folder
-  picture rfiles paints as it navigates; the main window now carries an app
-  id no desktop file claims, so the taskbar wears the folder's icon. (Flatpak
-  keeps its own id — the sandbox requires it.)
+  picture rfiles paints as it navigates; the picture now travels as the X11
+  `_NET_WM_ICON` property and, on native Wayland, over the `xdg_toplevel_icon`
+  protocol. On Plasma 6.8 the task manager still overrides it with the
+  application icon on native Wayland — it ties the window to `rfiles.desktop`
+  through the client's executable name, whatever the app id — so native Wayland
+  sessions start through the `rf` wrapper or under XWayland; `docs/TASKBAR_ICON.md`
+  explains the trap and the wrapper. (Flatpak keeps its own id — the sandbox
+  requires it.)
 - **The address bar opens pasted files**: paste a file's path or a copied
   `file://` link (or type one) and press Enter — the file opens with its
   associated app exactly like a double-click does: the same "Opening …"
