@@ -220,7 +220,7 @@ fn svg(bytes: &[u8], max_side: u32) -> anyhow::Result<Decoded> {
     Ok(Decoded { frames: vec![(Bgra { width: pw, height: ph, data }, 0)], orientation: 1, exif: Vec::new(), width: w.round() as u32, height: h.round() as u32 })
 }
 /// HEIF containers: HEIC (HEVC) and AVIF (AV1).
-const HEIF_EXTENSIONS: &[&str] = &["heic", "heif", "hif", "avif"];
+pub const HEIF_EXTENSIONS: &[&str] = &["heic", "heif", "hif", "avif"];
 
 /// How long an external decoder may take for one image.
 const TOOL_TIMEOUT: Duration = Duration::from_secs(30);

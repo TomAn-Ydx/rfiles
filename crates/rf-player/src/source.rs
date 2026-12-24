@@ -79,6 +79,19 @@ pub fn open(path: &Path) -> anyhow::Result<Media> {
     Ok(Media { src })
 }
 
+/// What the container alone says, pure Rust: the picture size and the duration in seconds — what
+/// FilmCraft's demuxers read off the index (mp4/mov, matroska/webm, AVI, MXF, MPEG-PS/TS, Ogg,
+/// APV, Y4M) without FFmpeg installed and without decoding a frame. `None` for a container no
+/// demuxer knows.
+pub fn facts(path: &Path) -> Option<(u32, u32, f64)> {
+    let reader = FileReader::open(path).ok()?;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let opened = open_reader_within(&name, Arc::new(reader), &filmcraft_codecs::reader_openers(), &filmcraft_codecs::openers(), WHOLE_FILE_MAX).ok()?;
+    let info = opened.info();
+    let v = info.video.as_ref()?;
+    Some((v.width, v.height, info.duration.seconds()))
+}
+
 /// Uzantısına göre bu oynatıcının deneyeceği bir dosya mı.
 pub fn can_open(path: &Path) -> bool {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();

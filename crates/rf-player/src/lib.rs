@@ -12,4 +12,4 @@ pub use audio_out::{AudioSink, NullSink, cpal_sink};
 pub use clock::Clock;
 pub use convert::to_bgra;
 pub use player::{Player, PlayerState};
-pub use source::{Frame, Media, Planes, can_open, open};
+pub use source::{Frame, Media, Planes, can_open, facts, open};

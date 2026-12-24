@@ -316,8 +316,14 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   Settings → Context menu. The target resolution lives in one shared helper,
   used by the "Link To" rows below, too.
 - **Preview pane and Properties: "Link To"**: both show where a symbolic link
-  points, right under Location — the target as stored, or resolved against
+  points, right under the path row — the target as stored, or resolved against
   the link's own folder when it is relative.
+- **Preview pane: Path, Resolution, Duration and Location**: the Location row
+  is now called Path; pictures and videos gain a Resolution row — a picture's
+  size as its own EXIF orientation leaves it, a video's read from its container
+  alone, for every format the player's own demuxers open without FFmpeg. Videos
+  also show their Duration, and a picture whose EXIF carries a GPS position gets
+  a Location row: the coordinates behind a map pin that opens them in Google Maps.
 - **Hover tooltips in the list views**: resting the pointer on a row or a
   tile shows the item's full name in Details, Columns and every grid style,
   so a truncated label can always be read in full.

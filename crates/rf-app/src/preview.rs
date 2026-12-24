@@ -479,9 +479,22 @@ impl Preview {
                 Category::Image | Category::Video | Category::Audio | Category::Pdf | Category::Document | Category::Spreadsheet
             );
             if rich && !e.is_dir() && !e.is_cloud_placeholder() {
+                // a video's resolution comes from the player's own demuxers (no FFmpeg needed)
+                let video = matches!(icons::category(e), Category::Video);
                 let p = path.clone();
                 let p2 = path.clone();
-                let work = cx.background_spawn(async move { rf_linux::props::media_props(&p2) });
+                let work = cx.background_spawn(async move {
+                    let mut props = rf_linux::props::media_props(&p2);
+                    if video {
+                        if let Some((w, h, secs)) = rf_player::facts(&p2) {
+                            props.push(("Resolution", format!("{w} px x {h} px")));
+                            if secs > 0. {
+                                props.push(("Duration", format::duration(secs.round() as u64)));
+                            }
+                        }
+                    }
+                    props
+                });
                 self._media_task = Some(cx.spawn(async move |this, cx| {
                     let props = work.await;
                     let _ = this.update(cx, |v, cx| {
@@ -615,6 +628,32 @@ fn render_extra(p: &Palette, x: &Extra) -> AnyElement {
                 .into_any_element()
         }
     }
+}
+
+/// The GPS row: the coordinates behind a map pin, a click opening them in the maps.
+fn gps_row(p: &Palette, v: String) -> impl IntoElement {
+    let url = format!("https://www.google.com/maps?q={}", v.replace(' ', ""));
+    h_flex()
+        .w_full()
+        .gap_2()
+        .items_start()
+        .text_xs()
+        .child(div().w(px(92.)).flex_shrink_0().text_color(p.text_secondary).child(t!("Location")))
+        .child(
+            div()
+                .id("gps-row")
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .hover(|s| s.text_color(p.accent))
+                .cursor_pointer()
+                .child(h_flex().gap_1().items_center().child(Icon::new(L::MapPin).size(px(12.)).text_color(p.accent)).child(v))
+                .on_click(move |_, _, cx| {
+                    if let Err(e) = rf_linux::shell::open(Path::new(&url)) {
+                        log::warn!("preview: open map: {e:#}");
+                    }
+                }),
+        )
 }
 
 fn prop_row(p: &Palette, k: &'static str, v: String) -> impl IntoElement {
@@ -776,7 +815,11 @@ impl Preview {
         if let Some((mp, list)) = &self.media {
             if *mp == path {
                 for (label, value) in list {
-                    props = props.child(prop_row(&p, crate::i18n::t(label), value.clone()));
+                    if *label == "Location" {
+                        props = props.child(gps_row(&p, value.clone()));
+                    } else {
+                        props = props.child(prop_row(&p, crate::i18n::t(label), value.clone()));
+                    }
                 }
             }
         }
@@ -784,7 +827,7 @@ impl Preview {
             .child(prop_row(&p, t!("Modified"), format::datetime(e.modified_ms)))
             .child(prop_row(&p, t!("Created"), format::datetime(e.created_ms)))
             // zero-width space after each separator: long paths wrap at folder boundaries
-            .child(prop_row(&p, t!("Location"), crate::sys::wrap_path(&dir.to_string_lossy())));
+            .child(prop_row(&p, t!("Path"), crate::sys::wrap_path(&dir.to_string_lossy())));
         if let Some(link_to) = &self.link_to {
             props = props.child(prop_row(&p, t!("Link To"), crate::sys::wrap_path(link_to)));
         }
