@@ -81,7 +81,7 @@ pub fn icon_for(cat: Category) -> L {
 
 pub fn type_label(e: &Entry) -> String {
     if e.is_dir() {
-        return t!("File folder").into();
+        return t!("Folder").into();
     }
     match &*e.ext {
         "" => t!("File").into(),
