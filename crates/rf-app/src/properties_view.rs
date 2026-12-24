@@ -1509,7 +1509,7 @@ impl Render for PropsView {
             Page::Sharing => self.render_sharing(&p, cx),
         };
 
-        let button = |id: &'static str, label: &'static str, primary: bool| {
+        let button = |id: &'static str, label: &'static str, primary: bool, disabled: bool| {
             div()
                 .id(id)
                 .min_w(px(88.))
@@ -1522,8 +1522,10 @@ impl Render for PropsView {
                 .text_sm()
                 .when(primary, |d| d.bg(p.accent).text_color(p.accent_text))
                 .when(!primary, |d| d.bg(p.hover).border_1().border_color(p.border))
-                .hover(|s| s.opacity(0.9))
-                .active(|s| s.opacity(0.8))
+                // a disabled button must not react: the handlers stand down, the state
+                // stays as the caller left it
+                .hover(|s| if disabled { s } else { s.opacity(0.9) })
+                .active(|s| if disabled { s } else { s.opacity(0.8) })
                 .child(label)
         };
         let dirty = self.dirty(cx);
@@ -1584,10 +1586,10 @@ impl Render for PropsView {
                     .border_t_1()
                     .border_color(p.divider)
                     .child(div().flex_1().min_w_0().text_xs().text_color(p.danger).children(self.error.clone()))
-                    .child(button("ok", t!("OK"), true).on_click(cx.listener(|v, _, window, cx| v.apply(true, window, cx))))
-                    .child(button("cancel", t!("Cancel"), false).on_click(|_, window, _| window.remove_window()))
+                    .child(button("ok", t!("OK"), true, false).on_click(cx.listener(|v, _, window, cx| v.apply(true, window, cx))))
+                    .child(button("cancel", t!("Cancel"), false, false).on_click(|_, window, _| window.remove_window()))
                     .child(
-                        button("apply", t!("Apply"), false)
+                        button("apply", t!("Apply"), false, !dirty)
                             .when(!dirty, |d| d.opacity(0.5))
                             .on_click(cx.listener(|v, _, window, cx| v.apply(false, window, cx))),
                     ),
