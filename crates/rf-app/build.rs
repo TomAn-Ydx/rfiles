@@ -22,8 +22,15 @@ fn build_info() {
     } else {
         git(&["log", "-1", "--format=%ct"]).and_then(|s| s.parse().ok()).unwrap_or_else(now)
     };
+    // Settings → About shows the release tag when HEAD is tagged ("v0.17.01-rafa" →
+    // "0.17.01-rafa"), else Cargo.toml's version. A tag may carry a leading zero
+    // (0.17.01) that Cargo's semver rejects, so the tag is what About shows.
+    let version = git(&["describe", "--exact-match", "--tags", "--match", "v[0-9]*", "HEAD"])
+        .map(|t| t.trim_start_matches('v').to_string())
+        .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
     println!("cargo:rustc-env=RFILES_COMMIT={hash}{}", if dirty { "+" } else { "" });
     println!("cargo:rustc-env=RFILES_BUILT={secs}");
+    println!("cargo:rustc-env=RFILES_VERSION={version}");
     println!("cargo:rerun-if-env-changed=RFILES_STAMP_BUILD");
     // a new commit or a checkout rebuilds the stamp: HEAD, the branch it points at, packed refs
     // (refs live in the common dir when this is a worktree)
@@ -38,6 +45,10 @@ fn build_info() {
             if std::path::Path::new(&path).exists() {
                 println!("cargo:rerun-if-changed={path}");
             }
+        }
+        let tags = format!("{common}/refs/tags");
+        if std::path::Path::new(&tags).exists() {
+            println!("cargo:rerun-if-changed={tags}");
         }
     }
 }

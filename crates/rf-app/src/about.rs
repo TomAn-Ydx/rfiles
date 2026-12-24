@@ -10,7 +10,8 @@ pub fn version_full() -> String {
 }
 
 pub fn version() -> String {
-    env!("CARGO_PKG_VERSION").to_string()
+    // the release tag at build time when HEAD is tagged (build.rs), else Cargo.toml's version
+    env!("RFILES_VERSION").to_string()
 }
 
 // ---------------------------------------------------------------- updates
