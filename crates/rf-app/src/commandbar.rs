@@ -5,7 +5,9 @@
 //! edits it by drag and drop.
 
 use gpui_kit::assets::IconName as L;
-use gpui_kit::component::{Icon, h_flex};
+use gpui_kit::component::theme::ActiveTheme as _;
+use gpui_kit::component::{Icon, h_flex, v_flex};
+use gpui_kit::prelude::{InteractiveElement as _, StatefulInteractiveElement as _};
 use gpui_kit::*;
 
 use crate::settings::Settings;
@@ -35,28 +37,30 @@ pub struct Spec {
     pub tip: &'static str,
     /// Dropdown buttons show a label beside the icon ("New").
     pub label: Option<&'static str>,
+    /// What the button does, in one line: the Toolbars page explains the chips with it.
+    pub desc: &'static str,
 }
 
 /// Every button this build knows, in the bar's default order.
 pub const BUTTONS: &[Spec] = &[
-    Spec { id: "new", icon: L::CirclePlus, tip: "New item", label: Some("New") },
-    Spec { id: "cut", icon: L::Scissors, tip: "Cut  (Ctrl+X)", label: None },
-    Spec { id: "copy", icon: L::Copy, tip: "Copy  (Ctrl+C)", label: None },
-    Spec { id: "paste", icon: L::ClipboardPaste, tip: "Paste  (Ctrl+V)", label: None },
-    Spec { id: "rename", icon: L::TextCursorInput, tip: "Rename  (F2)", label: None },
-    Spec { id: "delete", icon: L::Trash, tip: "Delete  (Del)", label: None },
-    Spec { id: "props", icon: L::Wrench, tip: "Properties  (Alt+Enter)", label: None },
-    Spec { id: "expand", icon: L::FolderTree, tip: "Expandable folders", label: None },
-    Spec { id: "filter", icon: L::ListFilter, tip: "Filter", label: None },
-    Spec { id: "sort", icon: L::ArrowUpDown, tip: "Sort and group", label: None },
-    Spec { id: "layout", icon: L::LayoutGrid, tip: "Layout", label: None },
-    Spec { id: "preview", icon: L::PanelRight, tip: "Preview pane  (Alt+P)", label: None },
-    Spec { id: "dual", icon: L::Columns2, tip: "Dual pane  (Ctrl+Shift+D)", label: None },
+    Spec { id: "new", icon: L::CirclePlus, tip: "New item", label: Some("New"), desc: "Creates a new file or folder in the current folder." },
+    Spec { id: "cut", icon: L::Scissors, tip: "Cut  (Ctrl+X)", label: None, desc: "Marks the selection to be moved; paste it somewhere else to move it." },
+    Spec { id: "copy", icon: L::Copy, tip: "Copy  (Ctrl+C)", label: None, desc: "Marks the selection to be copied; paste it somewhere else to copy it." },
+    Spec { id: "paste", icon: L::ClipboardPaste, tip: "Paste  (Ctrl+V)", label: None, desc: "Puts the cut or copied items into this folder." },
+    Spec { id: "rename", icon: L::TextCursorInput, tip: "Rename  (F2)", label: None, desc: "Renames the selected item; type the new name and press Enter." },
+    Spec { id: "delete", icon: L::Trash, tip: "Delete  (Del)", label: None, desc: "Moves the selected items to the trash." },
+    Spec { id: "props", icon: L::Wrench, tip: "Properties  (Alt+Enter)", label: None, desc: "Shows properties and permissions of the selection." },
+    Spec { id: "expand", icon: L::FolderTree, tip: "Expandable folders", label: None, desc: "Expands the folder tree so subfolders show their contents." },
+    Spec { id: "filter", icon: L::ListFilter, tip: "Filter", label: None, desc: "Filters the list by name, size, date or type." },
+    Spec { id: "sort", icon: L::ArrowUpDown, tip: "Sort and group", label: None, desc: "Chooses the sort order and grouping of the list." },
+    Spec { id: "layout", icon: L::LayoutGrid, tip: "Layout", label: None, desc: "Switches the view: list, details, tiles or icons." },
+    Spec { id: "preview", icon: L::PanelRight, tip: "Preview pane  (Alt+P)", label: None, desc: "Shows or hides the preview pane on the side." },
+    Spec { id: "dual", icon: L::Columns2, tip: "Dual pane  (Ctrl+Shift+D)", label: None, desc: "Opens a second pane to copy or move files side by side." },
 ];
 
 /// The status bar's buttons (Settings → Toolbars → Status Bar). All of them are right-aligned;
 /// the terminal is the placeholder while the set grows.
-pub const STATUS_BUTTONS: &[Spec] = &[Spec { id: "terminal", icon: L::SquareTerminal, tip: "Open terminal", label: None }];
+pub const STATUS_BUTTONS: &[Spec] = &[Spec { id: "terminal", icon: L::SquareTerminal, tip: "Open terminal", label: None, desc: "Opens a terminal in the current folder." }];
 
 pub fn spec(id: &str) -> Option<&'static Spec> {
     BUTTONS.iter().find(|b| b.id == id)
@@ -69,9 +73,9 @@ pub fn status_spec(id: &str) -> Option<&'static Spec> {
 /// The commands that belong to no one bar by default: the command palette toggle and the two
 /// dual-pane toggles. They start hidden in the shared palette and can be dragged onto any bar.
 pub const COMMON_BUTTONS: &[Spec] = &[
-    Spec { id: "palette", icon: L::SquareChevronRight, tip: "Command palette  (Ctrl+Shift+P)", label: None },
-    Spec { id: "hidden", icon: L::Eye, tip: "Show/hide hidden items  (Ctrl+H)", label: None },
-    Spec { id: "swap", icon: L::ArrowLeftRight, tip: "Swap panes", label: None },
+    Spec { id: "palette", icon: L::SquareChevronRight, tip: "Command palette  (Ctrl+Shift+P)", label: None, desc: "Opens the command palette; run any command by typing its name." },
+    Spec { id: "hidden", icon: L::Eye, tip: "Show/hide hidden items  (Ctrl+H)", label: None, desc: "Shows or hides hidden files and folders." },
+    Spec { id: "swap", icon: L::ArrowLeftRight, tip: "Swap panes", label: None, desc: "Swaps what the two panes show." },
 ];
 
 pub fn common_spec(id: &str) -> Option<&'static Spec> {
@@ -251,38 +255,78 @@ pub fn sep(p: &Palette) -> Div {
     div().w(px(1.)).h(px(20.)).mx_1().bg(p.divider)
 }
 
-/// One item as the settings preview draws it: the bar's own geometry and neutral colours —
-/// a picture of the bar, not a live one. (The palette under it names the buttons.)
-pub fn preview_item(item: &str, p: &Palette) -> AnyElement {
+/// The explanation the Toolbars tooltips show for an item: its name over what it does, for
+/// buttons, the rule and the spacer alike.
+pub fn help(item: &str) -> (&'static str, &'static str) {
     if is_spacer(item) {
-        return h_flex()
+        ("Spacer", "Pushes the buttons that follow it to the far side of the bar.")
+    } else if is_sep(item) {
+        ("Rule", "A thin vertical line that groups the buttons around it.")
+    } else {
+        match any_spec(item) {
+            Some(b) => (b.tip, b.desc),
+            None => ("", ""),
+        }
+    }
+}
+
+/// The tooltip over a chip or a palette row: the name in bold over the explanation. The
+/// element it hangs on needs an id — gpui keeps the hover state, and with it the tooltip, in
+/// the element's state, which only ided elements have.
+pub fn tip_tooltip(name: &'static str, desc: &'static str) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    move |w, cx| {
+        gpui_kit::component::tooltip::Tooltip::element(move |_w, cx| {
+            v_flex()
+                .max_w(px(300.))
+                .gap_0p5()
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(crate::i18n::t(name)))
+                .child(div().text_xs().text_color(cx.theme().muted_foreground).child(crate::i18n::t(desc)))
+        })
+        .build(w, cx)
+    }
+}
+
+/// One item as the settings preview draws it: the bar's own geometry and neutral colours —
+/// a picture of the bar, not a live one. (The palette under it names the buttons.) Hovering a
+/// chip explains it: its name over what it does.
+pub fn preview_item(item: &str, p: &Palette) -> AnyElement {
+    let (name, desc) = help(item);
+    if name.is_empty() {
+        return div().into_any_element();
+    }
+    let body: Div = if is_spacer(item) {
+        h_flex()
             .h(px(32.))
             .px_1()
             .items_center()
             .justify_center()
             .rounded(theme::RADIUS_SM)
             .child(Icon::new(L::GripHorizontal).size(px(14.)).text_color(p.text_tertiary))
-            .into_any_element();
-    }
-    if is_sep(item) {
-        return sep(p).into_any_element();
-    }
-    let Some(b) = any_spec(item) else { return div().into_any_element() };
-    let icon = Icon::new(b.icon).size(px(16.)).flex_shrink_0();
-    if b.label.is_some() || matches!(b.id, "sort" | "layout") {
-        h_flex()
-            .h(px(32.))
-            .px_2()
-            .gap_1()
-            .items_center()
-            .rounded(theme::RADIUS_SM)
-            .child(icon)
-            .children(b.label.map(|l| div().text_sm().child(crate::i18n::t(l))))
-            .child(Icon::new(L::ChevronDown).size(px(12.)).text_color(p.text_secondary))
-            .into_any_element()
+    } else if is_sep(item) {
+        sep(p)
     } else {
-        h_flex().h(px(32.)).w(px(36.)).items_center().justify_center().rounded(theme::RADIUS_SM).child(icon).into_any_element()
-    }
+        let b = any_spec(item).unwrap();
+        let icon = Icon::new(b.icon).size(px(16.)).flex_shrink_0();
+        if b.label.is_some() || matches!(b.id, "sort" | "layout") {
+            h_flex()
+                .h(px(32.))
+                .px_2()
+                .gap_1()
+                .items_center()
+                .rounded(theme::RADIUS_SM)
+                .child(icon)
+                .children(b.label.map(|l| div().text_sm().child(crate::i18n::t(l))))
+                .child(Icon::new(L::ChevronDown).size(px(12.)).text_color(p.text_secondary))
+        } else {
+            h_flex().h(px(32.)).w(px(36.)).items_center().justify_center().rounded(theme::RADIUS_SM).child(icon)
+        }
+    };
+    // the tooltip needs the chip to carry an element id: gpui keeps the hover state (and with
+    // it the tooltip) in the element's state, which only exists for ided elements. The id is
+    // the item's own, so it stands once per page — every button lives on one bar only.
+    body.id(format!("cb-tip-{item}"))
+        .tooltip(tip_tooltip(name, desc))
+        .into_any_element()
 }
 
 #[cfg(test)]

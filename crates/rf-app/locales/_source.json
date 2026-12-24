@@ -7127,5 +7127,105 @@
   "id": "9f024f86",
   "en": "Address bar",
   "new": true
+ },
+ {
+  "id": "a8a8e037",
+  "en": "Creates a new file or folder in the current folder.",
+  "new": true
+ },
+ {
+  "id": "828cff6d",
+  "en": "Marks the selection to be moved; paste it somewhere else to move it.",
+  "new": true
+ },
+ {
+  "id": "e81fdccc",
+  "en": "Marks the selection to be copied; paste it somewhere else to copy it.",
+  "new": true
+ },
+ {
+  "id": "02373413",
+  "en": "Puts the cut or copied items into this folder.",
+  "new": true
+ },
+ {
+  "id": "4141cf92",
+  "en": "Renames the selected item; type the new name and press Enter.",
+  "new": true
+ },
+ {
+  "id": "e66bc9b1",
+  "en": "Moves the selected items to the trash.",
+  "new": true
+ },
+ {
+  "id": "a6533f2d",
+  "en": "Shows properties and permissions of the selection.",
+  "new": true
+ },
+ {
+  "id": "b24dcb5d",
+  "en": "Expands the folder tree so subfolders show their contents.",
+  "new": true
+ },
+ {
+  "id": "b96a389f",
+  "en": "Filters the list by name, size, date or type.",
+  "new": true
+ },
+ {
+  "id": "da11f9b8",
+  "en": "Chooses the sort order and grouping of the list.",
+  "new": true
+ },
+ {
+  "id": "5a6b15f1",
+  "en": "Switches the view: list, details, tiles or icons.",
+  "new": true
+ },
+ {
+  "id": "9771b7cb",
+  "en": "Shows or hides the preview pane on the side.",
+  "new": true
+ },
+ {
+  "id": "8a938b9b",
+  "en": "Opens a second pane to copy or move files side by side.",
+  "new": true
+ },
+ {
+  "id": "4a6f5b3a",
+  "en": "Opens a terminal in the current folder.",
+  "new": true
+ },
+ {
+  "id": "e41f1fef",
+  "en": "Opens the command palette; run any command by typing its name.",
+  "new": true
+ },
+ {
+  "id": "df750470",
+  "en": "Shows or hides hidden files and folders.",
+  "new": true
+ },
+ {
+  "id": "41f3ad4c",
+  "en": "Swaps what the two panes show.",
+  "new": true
+ },
+ {
+  "id": "c83c826f",
+  "en": "Pushes the buttons that follow it to the far side of the bar.",
+  "new": true
+ },
+ {
+  "id": "cbfaff66",
+  "en": "A thin vertical line that groups the buttons around it.",
+  "new": true
+ },
+ {
+  "id": "7c5a8cf3",
+  "en": "Rule",
+  "new": true
  }
 ]

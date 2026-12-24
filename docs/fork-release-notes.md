@@ -159,6 +159,9 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   gone for good (the command bar's dual pane is the same action). The address
   bar keeps its search box, whose on/off stays on Settings → Layout; the old
   Layout toggles and the address bar's own palette migrate over.
+- **The Toolbars chips explain themselves**: hovering a button chip shows its
+  name and a one-line explanation of what it does — the rule and the spacer
+  too.
 - The command bar and the status bar **render the configured items with their
   real actions**; overflow wraps to a second row instead of scrolling
   horizontally.

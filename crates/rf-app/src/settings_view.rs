@@ -1776,9 +1776,11 @@ fn basket_card(p: &Palette, basket: &[String], has_spacer: bool) -> AnyElement {
         .drag_over::<BarDrag>(move |s, _, _, _| s.bg(sel))
         .on_drop(move |d: &BarDrag, _, cx| settings::update(cx, |s| commandbar::apply_move(s, &d.item, d.from, Zone::Basket, n)));
     // the rule chip: always here, so a separator can go onto the bar anywhere
+    let (sep_name, sep_desc) = commandbar::help(commandbar::SEP);
     body = body.child(
         h_flex()
             .id("tb-sep-chip")
+            .tooltip(commandbar::tip_tooltip(sep_name, sep_desc))
             .h(px(36.))
             .px_2()
             .gap_2()
@@ -1793,9 +1795,11 @@ fn basket_card(p: &Palette, basket: &[String], has_spacer: bool) -> AnyElement {
     // the spacer chip: a single item — shown only while the bar holds no spacer, so putting it
     // on the bar takes it away here and taking it off brings it back
     if !has_spacer {
+        let (sp_name, sp_desc) = commandbar::help(commandbar::SPACER);
         body = body.child(
             h_flex()
                 .id("tb-spacer-chip")
+                .tooltip(commandbar::tip_tooltip(sp_name, sp_desc))
                 .h(px(36.))
                 .px_2()
                 .gap_2()
@@ -1810,9 +1814,11 @@ fn basket_card(p: &Palette, basket: &[String], has_spacer: bool) -> AnyElement {
     }
     for (i, item) in basket.iter().enumerate() {
         let drag = BarDrag { item: item.to_string(), from: Zone::Basket };
+        let (row_name, row_desc) = commandbar::help(item);
         body = body.child(
             div()
                 .id(("tb-basket", i))
+                .tooltip(commandbar::tip_tooltip(row_name, row_desc))
                 .on_drag(drag, |d: &BarDrag, _, _, cx| cx.new(|_| BarGhost { item: d.item.clone() }))
                 .on_drop(move |d: &BarDrag, _, cx| settings::update(cx, |s| commandbar::apply_move(s, &d.item, d.from, Zone::Basket, i)))
                 .child(
