@@ -159,6 +159,11 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   gone for good (the command bar's dual pane is the same action). The address
   bar keeps its search box, whose on/off stays on Settings → Layout; the old
   Layout toggles and the address bar's own palette migrate over.
+- **The address row's middle is a lookalike address field**: the breadcrumb
+  gives way to the folder's path in the capsule — read-only, a network folder
+  as its URL — with the page's own name where there is no path. Ctrl+L and
+  the command palette still turn the capsule into the typing field with folder
+  suggestions; the search magnifier moved beside it, right of the field.
 - **The Toolbars chips explain themselves**: hovering a button chip shows its
   name and a one-line explanation of what it does — the rule and the spacer
   too.
