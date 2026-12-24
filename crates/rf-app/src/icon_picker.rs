@@ -454,36 +454,12 @@ impl Render for Picker {
             .gap_2()
             .pt_3()
             .child(
-                h_flex()
-                    .id("picker-browse")
-                    .items_center()
-                    .gap_2()
-                    .px_4()
-                    .py_2()
-                    .rounded(theme::RADIUS_SM)
-                    .border_1()
-                    .border_color(p.border)
-                    .bg(p.card_bg)
-                    .text_color(p.text)
-                    .hover(|s| s.opacity(0.9))
-                    .on_click(cx.listener(|this: &mut Picker, _, _, cx| this.browse(cx)))
-                    .child(Icon::new(L::FolderOpen).size(px(14.)).text_color(p.text_secondary))
-                    .child(div().child(crate::t!("Browse…"))),
+                crate::properties_view::dialog_button(&p, "picker-browse", Some(L::FolderOpen), crate::t!("Browse…"), false, false)
+                    .on_click(cx.listener(|this: &mut Picker, _, _, cx| this.browse(cx))),
             )
             .child(div().flex_1())
             .child(
-                h_flex()
-                    .id("picker-cancel")
-                    .items_center()
-                    .gap_2()
-                    .px_4()
-                    .py_2()
-                    .rounded(theme::RADIUS_SM)
-                    .border_1()
-                    .border_color(p.border)
-                    .bg(p.card_bg)
-                    .text_color(p.text)
-                    .hover(|s| s.opacity(0.9))
+                crate::properties_view::dialog_button(&p, "picker-cancel", None, crate::t!("Cancel"), false, false)
                     .on_click(cx.listener(|this: &mut Picker, _, window, cx| {
                         if this.menu != 0 {
                             // the first click only dismisses an open dropdown
@@ -494,28 +470,16 @@ impl Render for Picker {
                             PICKER_OPEN.store(false, std::sync::atomic::Ordering::Relaxed);
                             window.remove_window();
                         }
-                    }))
-                    .child(div().child(crate::t!("Cancel"))),
+                    })),
             )
             .child(
-                h_flex()
-                    .id("picker-ok")
-                    .items_center()
-                    .gap_2()
-                    .px_4()
-                    .py_2()
-                    .rounded(theme::RADIUS_SM)
-                    .bg(p.accent)
-                    .text_color(p.accent_text)
-                    .hover(|s| s.opacity(0.9))
+                crate::properties_view::dialog_button(&p, "picker-ok", Some(L::Check), crate::t!("OK"), true, self.selected.is_none())
                     .when(self.selected.is_none(), |d| d.opacity(0.5))
                     .on_click(cx.listener(|this: &mut Picker, _, window, cx| {
                         if this.selected.is_some() {
                             this.apply(window, cx);
                         }
-                    }))
-                    .child(Icon::new(L::Check).size(px(14.)).text_color(p.accent_text))
-                    .child(div().child(crate::t!("OK"))),
+                    })),
             );
 
         // a solid surface: the picker floats over the desktop, it does not blur it. A click

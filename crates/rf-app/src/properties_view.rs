@@ -59,6 +59,43 @@ pub fn open(paths: Vec<PathBuf>, images: Entity<ImageCache>, cx: &mut App) {
     }
 }
 
+/// The dialog button the Properties window and the icon picker share: one size, one fill,
+/// one hover cue, so the two windows' footers read alike. `icon` is a small leading glyph
+/// (the picker's Browse and OK carry one; the Properties buttons are plain). A disabled
+/// button stands its hover and active handlers down; the caller dims it further if it likes.
+pub fn dialog_button(p: &Palette, id: &'static str, icon: Option<L>, label: &'static str, primary: bool, disabled: bool) -> Stateful<Div> {
+    let mut d = div()
+        .id(id)
+        .min_w(px(88.))
+        .h(px(32.))
+        .px_4()
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap_2()
+        .rounded(theme::RADIUS_SM)
+        .text_sm()
+        .when(primary, |d| d.bg(p.accent).text_color(p.accent_text))
+        .when(!primary, |d| d.bg(p.hover).border_1().border_color(p.border));
+    if let Some(icon) = icon {
+        d = d.child(Icon::new(icon).size(px(14.)).text_color(if primary { p.accent_text } else { p.text_secondary }));
+    }
+    // a secondary button's resting fill is already the hover wash, so its hover steps to
+    // the pressed fill — an opacity nudge would be invisible; the primary keeps the
+    // opacity cue
+    d.child(label)
+        .hover(|s| {
+            if disabled {
+                s
+            } else if primary {
+                s.opacity(0.9)
+            } else {
+                s.bg(p.pressed)
+            }
+        })
+        .active(|s| if disabled { s } else { s.opacity(0.8) })
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     General,
@@ -1509,35 +1546,6 @@ impl Render for PropsView {
             Page::Sharing => self.render_sharing(&p, cx),
         };
 
-        let button = |id: &'static str, label: &'static str, primary: bool, disabled: bool| {
-            div()
-                .id(id)
-                .min_w(px(88.))
-                .h(px(32.))
-                .px_4()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(theme::RADIUS_SM)
-                .text_sm()
-                .when(primary, |d| d.bg(p.accent).text_color(p.accent_text))
-                .when(!primary, |d| d.bg(p.hover).border_1().border_color(p.border))
-                // a disabled button must not react: the handlers stand down, the state
-                // stays as the caller left it. A secondary button's resting fill is
-                // already the hover wash, so its hover steps to the pressed fill — an
-                // opacity nudge would be invisible; the primary keeps the opacity cue.
-                .hover(|s| {
-                    if disabled {
-                        s
-                    } else if primary {
-                        s.opacity(0.9)
-                    } else {
-                        s.bg(p.pressed)
-                    }
-                })
-                .active(|s| if disabled { s } else { s.opacity(0.8) })
-                .child(label)
-        };
         let dirty = self.dirty(cx);
 
         v_flex()
@@ -1596,10 +1604,10 @@ impl Render for PropsView {
                     .border_t_1()
                     .border_color(p.divider)
                     .child(div().flex_1().min_w_0().text_xs().text_color(p.danger).children(self.error.clone()))
-                    .child(button("ok", t!("OK"), true, false).on_click(cx.listener(|v, _, window, cx| v.apply(true, window, cx))))
-                    .child(button("cancel", t!("Cancel"), false, false).on_click(|_, window, _| window.remove_window()))
+                    .child(dialog_button(&p, "ok", None, t!("OK"), true, false).on_click(cx.listener(|v, _, window, cx| v.apply(true, window, cx))))
+                    .child(dialog_button(&p, "cancel", None, t!("Cancel"), false, false).on_click(|_, window, _| window.remove_window()))
                     .child(
-                        button("apply", t!("Apply"), false, !dirty)
+                        dialog_button(&p, "apply", None, t!("Apply"), false, !dirty)
                             .when(!dirty, |d| d.opacity(0.5))
                             .on_click(cx.listener(|v, _, window, cx| v.apply(false, window, cx))),
                     ),
