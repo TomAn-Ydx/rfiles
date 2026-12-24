@@ -1948,6 +1948,19 @@ fn addr_card(p: &Palette, items: &[String], search: bool) -> AnyElement {
                             .child(t!("Address")),
                     ),
             );
+            // the search magnifier stands next to the field, before the right buttons
+            if search {
+                row = row.child(
+                    div()
+                        .size(px(32.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(theme::RADIUS_SM)
+                        .text_color(p.text_secondary)
+                        .child(Icon::new(L::Search).size(px(16.))),
+                );
+            }
             continue;
         }
         row = row.child(
@@ -1957,18 +1970,6 @@ fn addr_card(p: &Palette, items: &[String], search: bool) -> AnyElement {
                 .drag_over::<BarDrag>(move |s, _, _, _| s.bg(sel))
                 .on_drop(move |d: &BarDrag, _, cx| settings::update(cx, |s| commandbar::apply_move(s, &d.item, d.from, Zone::Addr, i)))
                 .child(commandbar::preview_item(item, p)),
-        );
-    }
-    if search {
-        row = row.child(
-            div()
-                .size(px(32.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(theme::RADIUS_SM)
-                .text_color(p.text_secondary)
-                .child(Icon::new(L::Search).size(px(16.))),
         );
     }
     col = col.child(

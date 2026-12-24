@@ -3374,16 +3374,16 @@ impl Workspace {
                 if let Some(f) = field.take() {
                     row = row.child(f);
                 }
+                // the search magnifier stands next to the field, before the right buttons;
+                // Settings has its own search box, so the file list's has nothing to do there
+                if btns.search && loc != Location::Settings {
+                    row = row.child(mode_btn("omni-search", L::Search, searching, "Search  (Ctrl+F)", cx, |this, window, cx| this.enter_search(window, cx)));
+                }
             } else if let Some(el) = self.bar_item(id, &addr_flags, p, false, "ab-", true, cx) {
                 row = row.child(el);
             }
         }
         row
-            // the search magnifier stands at the right end, beside your buttons; Settings has
-            // its own search box, so the file list's has nothing to do there
-            .when(btns.search && loc != Location::Settings, |d| {
-                d.child(mode_btn("omni-search", L::Search, searching, "Search  (Ctrl+F)", cx, |this, window, cx| this.enter_search(window, cx)))
-            })
             .child(crate::status_center::render_button(&self.ops, p, cx))
     }
 

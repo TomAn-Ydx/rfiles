@@ -171,9 +171,9 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   Up and Refresh join the command universe — dragged onto the bar and back
   off into the palette like any other — and the "#spacer" item of the address
   bar list is the address field itself: the buttons before it stand left of
-  the field, the ones after right, and the field stretches between them to
-  the right end, where the search magnifier keeps its switch. An old list
-  migrates once: its buttons right of the field, the nav left of it.
+  the field, the ones after right, the field stretches between them and the
+  search magnifier stands next to the field. An old list migrates once: its
+  buttons right of the field, the nav left of it.
 - **The Toolbars chips explain themselves**: hovering a button chip shows its
   name and a one-line explanation of what it does — the rule and the spacer
   too.
