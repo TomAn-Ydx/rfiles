@@ -3285,40 +3285,6 @@ impl Workspace {
 
     /// A toggle in the navigation row (hidden items, split view, swap panes): lit while `on`,
     /// greyed and inert while not `enabled`.
-    fn bar_toggle(
-        &self,
-        id: &'static str,
-        icon: L,
-        on: bool,
-        enabled: bool,
-        tip: &'static str,
-        p: &Palette,
-        cx: &mut Context<Self>,
-        f: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
-    ) -> AnyElement {
-        div()
-            .id(id)
-            .role(Role::Button)
-            .aria_label(accessible_name(tip))
-            .aria_toggled(if on { Toggled::True } else { Toggled::False })
-            .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip).build(w, cx))
-            .size(px(32.))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(theme::RADIUS_SM)
-            .text_color(if !enabled { p.text_tertiary } else if on { p.accent } else { p.text })
-            .when(on && enabled, |d| d.bg(p.selection))
-            .when(enabled, |d| {
-                d.when(!on, |d| d.hover(|s| s.bg(p.hover))).active(|s| s.bg(p.pressed)).on_click(cx.listener(move |this, _, window, cx| f(this, window, cx)))
-            })
-            .child(Icon::new(icon).size(px(16.)))
-            .into_any_element()
-    }
-
-    /// Navigation row: back / forward / up / refresh, the Omnibar (one box for path, search and
-    /// commands, like Files) and the Status Center button.
     fn render_toolbar(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let popups_open = self.popups_open(cx);
         let tab = self.active_tab().read(cx);
@@ -3450,55 +3416,14 @@ impl Workspace {
                 }
             }));
 
-        let show_hidden = cx.global::<crate::settings::Settings>().show_hidden;
-        let split_vertical = cx.global::<crate::settings::Settings>().dual_pane_vertical;
-        let is_split = self.tabs[self.active].right.is_some();
-        // The bar's buttons, in their configured order (Settings → Toolbars → Address Bar)
+        // The bar's buttons, in their configured order (Settings → Toolbars → Address Bar):
+        // any command the palette knows, drawn with the command bar's own buttons
         let addr_items = cx.global::<crate::settings::Settings>().addr_items();
+        let addr_flags = self.bar_flags(cx);
         let mut addr_btns: Vec<AnyElement> = Vec::new();
         for id in &addr_items {
-            match id.as_str() {
-                "palette" => addr_btns.push(self.bar_toggle(
-                    "bar-palette",
-                    L::SquareChevronRight,
-                    self.palette.is_some(),
-                    true,
-                    "Command palette  (Ctrl+Shift+P)",
-                    p,
-                    cx,
-                    |this, window, cx| this.toggle_palette(window, cx),
-                )),
-                "hidden" => addr_btns.push(self.bar_toggle(
-                    "bar-hidden",
-                    if show_hidden { L::Eye } else { L::EyeOff },
-                    show_hidden,
-                    true,
-                    tooltip_text("hidden"),
-                    p,
-                    cx,
-                    |this, _, cx| this.with_tab(cx, |v, cx| v.toggle_hidden(cx)),
-                )),
-                "split" => addr_btns.push(self.bar_toggle(
-                    "bar-split",
-                    if split_vertical { L::Columns2 } else { L::Rows2 },
-                    is_split,
-                    true,
-                    if is_split { t!("Close active pane") } else { tooltip_text("v-dual") },
-                    p,
-                    cx,
-                    |this, window, cx| if this.tabs[this.active].right.is_some() { this.close_active_pane(window, cx) } else { this.toggle_dual_pane(window, cx) },
-                )),
-                "swap" => addr_btns.push(self.bar_toggle(
-                    "bar-swap",
-                    L::ArrowLeftRight,
-                    false,
-                    is_split,
-                    t!("Swap panes"),
-                    p,
-                    cx,
-                    |this, window, cx| this.swap_panes(window, cx),
-                )),
-                _ => {}
+            if let Some(el) = self.bar_item(id, &addr_flags, p, false, "ab-", true, cx) {
+                addr_btns.push(el);
             }
         }
         h_flex()
@@ -3605,35 +3530,41 @@ impl Workspace {
             .border_b_1()
             .border_color(p.divider);
         for item in &left {
-            if let Some(el) = self.bar_item(item, &flags, p, false, cx) {
+            if let Some(el) = self.bar_item(item, &flags, p, false, "cb-", false, cx) {
                 bar = bar.child(el);
             }
         }
         // upstream's Extract: appended to the left group whenever the tab is inside an archive
         // opened like a folder, whatever the configured items are
         if flags.in_archive {
-            if let Some(el) = self.bar_item("extract", &flags, p, false, cx) {
+            if let Some(el) = self.bar_item("extract", &flags, p, false, "cb-", false, cx) {
                 bar = bar.child(crate::commandbar::sep(p)).child(el);
             }
         }
         bar = bar.child(div().flex_1());
         for item in &right {
-            if let Some(el) = self.bar_item(item, &flags, p, false, cx) {
+            if let Some(el) = self.bar_item(item, &flags, p, false, "cb-", false, cx) {
                 bar = bar.child(el);
             }
         }
         bar
     }
 
-    /// One configured command-bar item as its live button; `None` for an id this build does
+    /// One configured bar item as its live button; `None` for an id this build does
     /// not know, and for "expand" outside the Details view (its button only shows there).
-    /// `compact` draws the small chrome the status bar uses (22 px tall, 12 px icon).
-    fn bar_item(&mut self, item: &str, f: &BarFlags, p: &Palette, compact: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// `compact` draws the small chrome the status bar uses (22 px tall, 12 px icon); `prefix`
+    /// keeps the element ids of two bars apart; `follow` drops a dropdown under the clicked
+    /// button instead of under the command bar's fixed place.
+    fn bar_item(&mut self, item: &str, f: &BarFlags, p: &Palette, compact: bool, prefix: &'static str, follow: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         if crate::commandbar::is_sep(item) {
             return Some(crate::commandbar::sep(p).into_any_element());
         }
         let (bh, isz) = if compact { (px(22.), px(12.)) } else {(px(32.), px(16.))};
-        let cmd = |id: &'static str, icon: L, tip: &'static str, enabled: bool, cx: &mut Context<Self>, run: fn(&mut Self, &mut Window, &mut Context<Self>)| {
+        let pid = |s: &'static str| format!("{prefix}{s}");
+        // the dropdown menu's tag: the item's registry id, so two bars' buttons with the same
+        // item stay distinguishable and the tag stays 'static
+        let menu_id: &'static str = crate::commandbar::any_spec(item).map(|s| s.id).unwrap_or("");
+        let cmd = |id: String, icon: L, tip: &'static str, enabled: bool, cx: &mut Context<Self>, run: fn(&mut Self, &mut Window, &mut Context<Self>)| {
             let d = div()
                 .id(id)
                 .role(Role::Button)
@@ -3656,9 +3587,9 @@ impl Workspace {
         };
         let menu_tag = f.menu_tag;
         let popups_open = f.popups_open;
-        let drop = |id: &'static str, icon: L, label: Option<&'static str>, tip: &'static str, enabled: bool, cx: &mut Context<Self>, which: fn(&Self, &App) -> crate::ctx_menu::BarMenu| {
+        let drop = |id: String, icon: L, label: Option<&'static str>, tip: &'static str, enabled: bool, cx: &mut Context<Self>, which: fn(&Self, &App) -> crate::ctx_menu::BarMenu| {
             h_flex()
-                .id(id)
+                .id(id.clone())
                 .role(Role::Button)
                 .aria_label(accessible_name(crate::i18n::t(tip)))
                 .h(bh)
@@ -3670,17 +3601,17 @@ impl Workspace {
                 .text_sm()
                 .text_color(if enabled { p.text } else { p.text_tertiary })
                 // same "on" look as the filter/preview/dual buttons while its menu is open
-                .when(menu_tag == Some(id), |d| d.bg(p.selection).text_color(p.accent))
+                .when(menu_tag == Some(menu_id), |d| d.bg(p.selection).text_color(p.accent))
                 .when(!popups_open, |d| d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t(tip)).build(w, cx)))
                 .child(Icon::new(icon).size(isz))
                 .children(label.map(|l| div().child(crate::i18n::t(l))))
                 .child(Icon::new(L::ChevronDown).size(px(12.)).text_color(p.text_secondary))
                 .when(enabled, |d| {
                     d.hover(|s| s.bg(p.hover)).active(|s| s.bg(p.pressed)).on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
-                        this.bar_menu_open = Some(id);
+                        this.bar_menu_open = Some(menu_id);
                         let menu = which(this, cx);
                         // drop down from under the button (the bar's bottom edge)
-                        let pos = if compact {
+                        let pos = if compact || follow {
                             point(ev.position().x - px(14.), ev.position().y + px(30.))
                         } else {
                             point(ev.position().x - px(14.), theme::TITLEBAR_H + px(48. + 46.))
@@ -3699,29 +3630,29 @@ impl Workspace {
                 })
         };
         let el: AnyElement = match item {
-            "new" => drop("cb-new", L::CirclePlus, Some("New"), "New item", f.in_folder, cx, |_, _| crate::ctx_menu::BarMenu::New).into_any_element(),
-            "cut" => cmd("cb-cut", L::Scissors, "Cut  (Ctrl+X)", f.writable_sel, cx, |this, w, cx| {
+            "new" => drop(pid("new"), L::CirclePlus, Some("New"), "New item", f.in_folder, cx, |_, _| crate::ctx_menu::BarMenu::New).into_any_element(),
+            "cut" => cmd(pid("cut"), L::Scissors, "Cut  (Ctrl+X)", f.writable_sel, cx, |this, w, cx| {
                 this.with_tab(cx, |v, cx| v.copy_to_clipboard(rf_linux::fileops::Transfer::Move, w, cx))
             })
             .into_any_element(),
-            "copy" => cmd("cb-copy", L::Copy, "Copy  (Ctrl+C)", f.has_sel, cx, |this, w, cx| {
+            "copy" => cmd(pid("copy"), L::Copy, "Copy  (Ctrl+C)", f.has_sel, cx, |this, w, cx| {
                 this.with_tab(cx, |v, cx| v.copy_to_clipboard(rf_linux::fileops::Transfer::Copy, w, cx))
             })
             .into_any_element(),
-            "paste" => cmd("cb-paste", L::ClipboardPaste, "Paste  (Ctrl+V)", f.paste_ok, cx, |this, w, cx| {
+            "paste" => cmd(pid("paste"), L::ClipboardPaste, "Paste  (Ctrl+V)", f.paste_ok, cx, |this, w, cx| {
                 this.with_tab(cx, |v, cx| v.paste(w, cx))
             })
             .into_any_element(),
-            "rename" => cmd("cb-rename", L::TextCursorInput, "Rename  (F2)", f.writable_sel, cx, |this, w, cx| {
+            "rename" => cmd(pid("rename"), L::TextCursorInput, "Rename  (F2)", f.writable_sel, cx, |this, w, cx| {
                 this.with_tab(cx, |v, cx| v.rename_selection(w, cx))
             })
             .into_any_element(),
-            "delete" => cmd("cb-delete", L::Trash, "Delete  (Del)", f.writable_sel, cx, |this, w, cx| {
+            "delete" => cmd(pid("delete"), L::Trash, "Delete  (Del)", f.writable_sel, cx, |this, w, cx| {
                 this.with_tab(cx, |v, cx| v.delete_selected(false, w, cx))
             })
             .into_any_element(),
             // Share is Windows' share sheet
-            "props" => cmd("cb-props", L::Wrench, "Properties  (Alt+Enter)", f.in_folder, cx, |this, _, cx| {
+            "props" => cmd(pid("props"), L::Wrench, "Properties  (Alt+Enter)", f.in_folder, cx, |this, _, cx| {
                 this.with_tab(cx, |v, cx| if v.selection_paths().is_empty() { v.folder_properties(cx) } else { v.properties(cx) })
             })
             .into_any_element(),
@@ -3729,7 +3660,7 @@ impl Workspace {
             // it (its members are no files to extract one by one). `render_commandbar` appends
             // this button after a separator whenever the tab is in an archive; the id is not in
             // the Toolbars palette — the bar adds it by itself.
-            "extract" => drop("cb-extract", L::FolderOutput, Some("Extract"), "Extract", true, cx, |this, cx| {
+            "extract" => drop(pid("extract"), L::FolderOutput, Some("Extract"), "Extract", true, cx, |this, cx| {
                 let place = this.active_tab().read(cx).location().path().map(Path::to_path_buf).unwrap_or_default();
                 crate::ctx_menu::BarMenu::Extract(crate::archive_view::open_archive_by_name(&place).unwrap_or(place))
             })
@@ -3738,7 +3669,7 @@ impl Workspace {
             // folder and takes the keys like the rest of the app. While the pane is up the
             // button stays pressed, and pressing it again closes the pane.
             "terminal" => div()
-                .id("sb-terminal")
+                .id(pid("terminal"))
                 .h(bh)
                 .when(!compact, |d| d.w(px(36.)).flex_shrink_0())
                 .when(compact, |d| d.px_1())
@@ -3772,7 +3703,7 @@ impl Workspace {
             "expand" => {
                 let on = cx.global::<crate::settings::Settings>().expand_folders;
                 div()
-                    .id("cb-expand")
+                    .id(pid("expand"))
                     .h(bh)
                     .when(!compact, |d| d.w(px(36.)).flex_shrink_0())
                     .when(compact, |d| d.px_1())
@@ -3791,7 +3722,7 @@ impl Workspace {
                     .into_any_element()
             }
             "filter" => div()
-                .id("cb-filter")
+                .id(pid("filter"))
                 .h(bh)
                 .when(!compact, |d| d.w(px(36.)).flex_shrink_0())
                 .when(compact, |d| d.px_1())
@@ -3806,14 +3737,14 @@ impl Workspace {
                 .when(!f.in_folder, |d| d.text_color(p.text_tertiary))
                 .child(Icon::new(L::ListFilter).size(isz))
                 .into_any_element(),
-            "sort" => drop("cb-sort", L::ArrowUpDown, None, "Sort and group", f.in_folder, cx, |_, _| crate::ctx_menu::BarMenu::Sort).into_any_element(),
-            "layout" => drop("cb-view", f.layout_icon, None, "Layout", true, cx, |this, _| crate::ctx_menu::BarMenu::View {
+            "sort" => drop(pid("sort"), L::ArrowUpDown, None, "Sort and group", f.in_folder, cx, |_, _| crate::ctx_menu::BarMenu::Sort).into_any_element(),
+            "layout" => drop(pid("layout"), f.layout_icon, None, "Layout", true, cx, |this, _| crate::ctx_menu::BarMenu::View {
                 dual: this.tabs[this.active].right.is_some(),
                 shelf: this.shelf_open,
             })
             .into_any_element(),
             "preview" => div()
-                .id("cb-preview")
+                .id(pid("preview"))
                 .h(bh)
                 .when(!compact, |d| d.w(px(36.)).flex_shrink_0())
                 .when(compact, |d| d.px_1())
@@ -3830,7 +3761,7 @@ impl Workspace {
                 }))
                 .into_any_element(),
             "dual" => h_flex()
-                .id("cb-dual")
+                .id(pid("dual"))
                 .h(bh)
                 .px_2()
                 .gap_1()
@@ -3847,6 +3778,45 @@ impl Workspace {
                     this.toggle_dual_pane(window, cx);
                 }))
                 .into_any_element(),
+            // the common commands (Settings → Toolbars): the command palette toggle and the
+            // two dual-pane toggles, draggable onto any bar
+            "palette" => {
+                let on = self.palette.is_some();
+                div()
+                    .id(pid("palette"))
+                    .h(bh)
+                    .when(!compact, |d| d.w(px(36.)).flex_shrink_0())
+                    .when(compact, |d| d.px_1())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(theme::RADIUS_SM)
+                    .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t("Command palette  (Ctrl+Shift+P)")).build(w, cx))
+                    .when(on, |d| d.bg(p.selection).text_color(p.accent))
+                    .when(!on, |d| d.hover(|s| s.bg(p.hover)))
+                    .child(Icon::new(L::SquareChevronRight).size(isz))
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_palette(window, cx)))
+                    .into_any_element()
+            }
+            "hidden" => {
+                let on = cx.global::<crate::settings::Settings>().show_hidden;
+                div()
+                    .id(pid("hidden"))
+                    .h(bh)
+                    .when(!compact, |d| d.w(px(36.)).flex_shrink_0())
+                    .when(compact, |d| d.px_1())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(theme::RADIUS_SM)
+                    .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t(tooltip_text("hidden"))).build(w, cx))
+                    .when(on, |d| d.bg(p.selection).text_color(p.accent))
+                    .when(!on, |d| d.hover(|s| s.bg(p.hover)))
+                    .child(Icon::new(if on { L::Eye } else { L::EyeOff }).size(isz))
+                    .on_click(cx.listener(|this, _, _, cx| this.with_tab(cx, |v, cx| v.toggle_hidden(cx))))
+                    .into_any_element()
+            }
+            "swap" => cmd(pid("swap"), L::ArrowLeftRight, "Swap panes", f.dual_open, cx, |this, window, cx| this.swap_panes(window, cx)).into_any_element(),
             _ => return None,
         };
         Some(el)
@@ -4776,7 +4746,7 @@ impl Workspace {
             let flags = self.bar_flags(cx);
             let mut v = Vec::new();
             for item in &items {
-                if let Some(el) = self.bar_item(item, &flags, p, true, cx) {
+                if let Some(el) = self.bar_item(item, &flags, p, true, "sb-", false, cx) {
                     v.push(el);
                 }
             }

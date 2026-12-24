@@ -606,11 +606,11 @@ pub struct Settings {
     /// Buttons shown in the navigation row.
     pub address_bar_buttons: AddressBarButtons,
     /// The address bar's buttons, in order (Settings → Toolbars → Address Bar): ids from
-    /// [`crate::commandbar::ADDR_BUTTONS`]. None until the bar is edited or an older file is
-    /// migrated; until then the default holds (see [`Settings::addr_items`]).
+    /// [`crate::commandbar::any_spec`]. None until the bar is edited or an older file is
+    /// migrated; until then the bar is empty (see [`Settings::addr_items`]).
     pub addrbar: Option<Vec<String>>,
-    /// The address bar's hidden buttons, in the order they were put away — its own palette,
-    /// apart from the command bar's.
+    /// Legacy: the address bar's own palette; its buttons joined the shared palette
+    /// (`commandbar_basket`) — the field stays so older files migrate (`migrate`).
     pub addrbar_basket: Vec<String>,
     /// Columns view: the current folder stands in the leftmost column; its parents are still
     /// there, to the left, reached by scrolling.
@@ -784,7 +784,8 @@ pub struct Settings {
     /// it is left-aligned, everything after it right-aligned. `None` = the default order.
     #[serde(default)]
     pub commandbar: Option<Vec<String>>,
-    /// Buttons dragged out of the bar, in the order they were put away (Settings → Toolbars).
+    /// Buttons dragged out of the bars, in the order they were put away (Settings → Toolbars).
+    /// The common commands start here, hidden.
     #[serde(default)]
     pub commandbar_basket: Vec<String>,
     /// The status bar's buttons, in order — all of them right-aligned. `None` = the default.
@@ -1014,7 +1015,7 @@ impl Default for Settings {
             show_toolbar: true,
             show_statusbar: true,
             commandbar: None,
-            commandbar_basket: Vec::new(),
+            commandbar_basket: crate::commandbar::common_basket(),
             statusbar: None,
             statusbar_media_duration: false,
             sync_layout: false,
@@ -1095,8 +1096,9 @@ impl Settings {
     /// The whole configured command bar: cleaned and completed, against the status bar and the
     /// palette (see [`crate::commandbar::merge_saved`]).
     pub fn bar_items(&self) -> Vec<String> {
-        let other = self.statusbar.as_deref().unwrap_or(&[]);
-        crate::commandbar::merge_saved(self.commandbar.as_deref(), &crate::commandbar::default_bar(), &self.commandbar_basket, other)
+        let st = self.statusbar.as_deref().unwrap_or(&[]);
+        let ad = self.addrbar.as_deref().unwrap_or(&[]);
+        crate::commandbar::merge_saved(self.commandbar.as_deref(), &crate::commandbar::default_bar(), &self.commandbar_basket, &[st, ad])
     }
 
     /// The left-aligned group: everything before the spacer.
@@ -1109,60 +1111,37 @@ impl Settings {
         crate::commandbar::split(&self.bar_items()).1
     }
 
-    /// The hidden buttons, in the order they were put away (shared by both bars).
+    /// The hidden buttons, in the order they were put away (shared by every bar).
     pub fn bar_basket(&self) -> Vec<String> {
-        self.commandbar_basket
-            .iter()
-            .filter(|x| crate::commandbar::spec(x).is_some() || crate::commandbar::status_spec(x).is_some())
-            .cloned()
-            .collect()
+        self.commandbar_basket.iter().filter(|x| crate::commandbar::any_spec(x).is_some()).cloned().collect()
     }
 
-    /// The address bar's buttons: the saved order, cleaned and completed — a button a newer
-    /// build added starts in the palette rather than missing.
+    /// The address bar's buttons: the saved order, cleaned — an id this build does not know
+    /// (the split view button, once) drops out on its own.
     pub fn addr_items(&self) -> Vec<String> {
-        crate::commandbar::merge_saved(self.addrbar.as_deref(), &crate::commandbar::addr_default(), &self.addrbar_basket, &[])
+        crate::commandbar::merge_saved(self.addrbar.as_deref(), &[], &[], &[])
     }
 
-    /// The address bar's palette: the buttons not on the bar, in the order they were put away.
-    /// Buttons the saved lists never saw (a newer build added them, or the bar was never
-    /// touched) live here without being stored.
-    pub fn addr_basket(&self) -> Vec<String> {
-        let bar = self.addr_items();
-        let mut b: Vec<String> = self
-            .addrbar_basket
-            .iter()
-            .filter(|x| crate::commandbar::addr_spec(x).is_some())
-            .cloned()
-            .collect();
-        for spec in crate::commandbar::ADDR_BUTTONS {
-            if !bar.iter().any(|x| x == spec.id) && !b.iter().any(|x| x == spec.id) {
-                b.push(spec.id.to_string());
-            }
-        }
-        b
-    }
-
-    /// The address bar back to its default: the command palette button on the bar, the rest
-    /// in the palette, off.
+    /// The address bar back to its default: empty, its buttons waiting in the shared palette.
     pub fn reset_addrbar(&mut self) {
         self.addrbar = None;
-        self.addrbar_basket.clear();
     }
 
     /// The whole arrangement back to its default: the command bar shows all its default
-    /// buttons, the status bar its terminal, and nothing is hidden. A button that had been
-    /// moved to the other bar comes home, so it is never on both bars.
+    /// buttons, the status bar its terminal, the address bar none, and the common commands
+    /// hidden in the palette. A button that had been moved to another bar comes home, so it
+    /// is never on two bars.
     pub fn reset_commandbar(&mut self) {
         self.commandbar = None;
         self.statusbar = None;
-        self.commandbar_basket.clear();
+        self.commandbar_basket = crate::commandbar::common_basket();
     }
 
     /// The status bar's configured buttons, cleaned and completed.
     pub fn statusbar_items(&self) -> Vec<String> {
-        let other = self.commandbar.as_deref().unwrap_or(&[]);
-        crate::commandbar::merge_status(self.statusbar.as_deref(), &self.commandbar_basket, other)
+        let bar = self.commandbar.as_deref().unwrap_or(&[]);
+        let ad = self.addrbar.as_deref().unwrap_or(&[]);
+        crate::commandbar::merge_status(self.statusbar.as_deref(), &self.commandbar_basket, &[bar, ad])
     }
 
     /// The status bar back to its default button; a hidden terminal comes back too.
@@ -1354,21 +1333,44 @@ impl Settings {
             }
             self.adaptive_offered = true;
         }
-        // The address bar's buttons moved from the Layout toggles to the Toolbars page as a
-        // drag-and-drop list: carry the old choices over once, into the bar or the palette.
+        // The address bar's buttons moved to the Toolbars page as a drag-and-drop list, and
+        // later into the shared palette: carry the old Layout toggles over once — on goes onto
+        // the bar, off into the shared palette; the split view button is gone for good (the
+        // command bar's dual pane is the same action).
         if self.addrbar.is_none() {
             let b = &self.address_bar_buttons;
             let mut bar = Vec::new();
-            let mut basket = Vec::new();
             for (on, id) in [(b.command_palette, "palette"), (b.hidden_items, "hidden"), (b.split_view, "split"), (b.swap_panes, "swap")] {
+                if id == "split" {
+                    continue;
+                }
                 if on {
                     bar.push(id.to_string());
-                } else {
-                    basket.push(id.to_string());
+                } else if !self.commandbar_basket.iter().any(|x| x == id) {
+                    self.commandbar_basket.push(id.to_string());
                 }
             }
             self.addrbar = Some(bar);
-            self.addrbar_basket = basket;
+        }
+        // The address bar's own palette joined the shared one: its buttons carry over, and
+        // the split view button drops out as an id this build does not know.
+        for x in std::mem::take(&mut self.addrbar_basket) {
+            if crate::commandbar::any_spec(&x).is_some() && !self.commandbar_basket.contains(&x) {
+                self.commandbar_basket.push(x);
+            }
+        }
+        // The common commands start hidden in the shared palette: a file from before they
+        // existed never saw them stored, and one that never touched them must not lose them.
+        for x in crate::commandbar::common_basket() {
+            let somewhere = self
+                .bar_items()
+                .contains(&x)
+                || self.statusbar_items().contains(&x)
+                || self.addr_items().contains(&x)
+                || self.commandbar_basket.contains(&x);
+            if !somewhere {
+                self.commandbar_basket.push(x);
+            }
         }
     }
 
@@ -1491,6 +1493,16 @@ pub fn update(cx: &mut App, f: impl FnOnce(&mut Settings)) {
 
 #[cfg(test)]
 mod tests {
+    /// The address bar's own palette joined the shared one: its buttons carry over, and the
+    /// split view button — gone for good — drops out.
+    #[test]
+    fn the_old_address_palette_joins_the_shared_one_and_the_split_view_drops_out() {
+        let s = super::Settings::parse_lenient_pub("addrbar = []\naddrbar_basket = [\"palette\", \"hidden\", \"split\", \"swap\"]\n").unwrap();
+        assert_eq!(s.commandbar_basket, vec!["palette".to_string(), "hidden".to_string(), "swap".to_string()]);
+        assert!(s.addrbar_basket.is_empty(), "taken, the shared palette holds them now");
+        assert!(s.addr_items().is_empty());
+    }
+
     /// A key this build has never heard of must survive being read and written back: an older
     /// rfiles used to drop every setting it did not recognise, which is how a scroll speed chosen
     /// in one build went missing after another one saved the file.

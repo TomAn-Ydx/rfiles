@@ -152,13 +152,13 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   three and can be dragged between them, keeping its action; separators and a
   spacer can be placed anywhere on the bars; each bar has an on/off switch;
   each has a "Reset to default".
-- **The address bar's buttons move to Settings → Toolbars**: the command
-  palette, hidden items, split view and swap panes buttons are dragged onto
-  the bar and back off there, like the command bar's — in a palette of their
-  own, with a "Reset to default". The address bar keeps its search box, whose
-  on/off stays on Settings → Layout; the old Layout toggles migrate over, so
-  a button that was on is on the bar now and one that was off waits in the
-  palette.
+- **The address bar takes any command**: Settings → Toolbars → Address Bar is
+  a drag row like the command bar's — any button the palette knows can stand
+  on it, with its real action, in its configured order. The hidden buttons wait
+  in the shared Command Palette under the bars, and the split view button is
+  gone for good (the command bar's dual pane is the same action). The address
+  bar keeps its search box, whose on/off stays on Settings → Layout; the old
+  Layout toggles and the address bar's own palette migrate over.
 - The command bar and the status bar **render the configured items with their
   real actions**; overflow wraps to a second row instead of scrolling
   horizontally.
