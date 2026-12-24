@@ -206,6 +206,8 @@ pub(crate) struct PickerView {
     addr_suggest: Vec<PathBuf>,
     addr_sel: Option<usize>,
     addr_scroll: ScrollHandle,
+    /// The side panel's scroll handle: its scrollbar, as the browser's sidebar has one.
+    side_scroll: ScrollHandle,
     _addr_task: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
@@ -320,6 +322,7 @@ impl PickerView {
             addr_suggest: Vec::new(),
             addr_sel: None,
             addr_scroll: ScrollHandle::new(),
+            side_scroll: ScrollHandle::new(),
             _addr_task: None,
             _subs: subs,
             pending_name: None,
@@ -763,7 +766,7 @@ impl PickerView {
                 .child(t)
         };
         let recent_active = matches!(self.view.read(cx).location(), Location::Recent { .. });
-        let mut col = v_flex().id("pick-sidebar").w(px(200.)).flex_none().h_full().py_1().px_2().gap_0p5().overflow_y_scroll();
+        let mut col = v_flex().id("pick-sidebar").w(px(200.)).flex_1().min_h_0().py_1().px_2().gap_0p5().overflow_y_scroll().track_scroll(&self.side_scroll);
         // the picker's own first entry, in the place of the browser's overview: the recent list
         col = col.child(
             self.side_row(
@@ -985,7 +988,18 @@ impl PickerView {
                 );
             }
         }
-        col
+        // the side panel's scrollbar, in the browser's mode: shown while scrolling it and
+        // fading out after (Settings → Layout → "Show scrollbar"); the handle is the
+        // column's own
+        v_flex()
+            .id("pick-sidebar-wrap")
+            .flex_1()
+            .min_h_0()
+            .relative()
+            .child(col)
+            .when(cx.global::<crate::settings::Settings>().show_scrollbar, |d| {
+                d.child(Scrollbar::vertical(&self.side_scroll).id("pick-sidebar-scrollbar").mode(ScrollbarMode::Scrolling))
+            })
     }
 
     /// One row of the side panel, in the browser's look: the icon (the desktop's own picture
@@ -1270,7 +1284,19 @@ impl Render for PickerView {
                 h_flex()
                     .flex_1()
                     .min_h_0()
-                    .child(self.sidebar(&p, cx))
+                    .child(
+                        // the browser's pattern (workspace.rs): a flex column, not a plain
+                        // child of the row — the sidebar's height has to be definite for its
+                        // overflow_y_scroll to engage, or the column grows to its content and
+                        // long lists are clipped silently, scrollbar and all
+                        div()
+                            .id("pick-sidebar-slot")
+                            .h_full()
+                            .flex()
+                            .flex_col()
+                            .flex_shrink_0()
+                            .child(self.sidebar(&p, cx)),
+                    )
                     .child(
                         div()
                             .flex_1()

@@ -323,6 +323,10 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   picker shows **Recent**: the recently used files (folders, when picking a
   folder), newest first — and with nothing saying where to start, the picker
   opens on it.
+- **The picker's side panel scrolls**: when its sections run past the bottom
+  of the window, the panel gets a scrollbar of its own — shown while scrolling
+  it and fading out after, exactly like the browser's, under the same
+  Settings → Layout → "Show scrollbar".
 - **The recent list is a file browser of its own**: it opens as a proper folder
   view — the toolbar's sort and group, layout, the details header (Name, Size,
   Date) and the same rows with their icons, sizes and dates as any folder's
