@@ -49,16 +49,27 @@ pub fn set_window_icon(
 ) -> bool {
     use raw_window_handle::RawWindowHandle;
     let Ok(handle) = window.window_handle() else {
+        crate::dbg_log("icon: dispatch: window_handle FAILED"); // TEMP (icon-debug)
         return false;
     };
     match handle.as_raw() {
         #[cfg(feature = "wayland")]
-        RawWindowHandle::Wayland(handle) => set_window_icon_wayland(handle.surface.as_ptr(), name, images),
+        RawWindowHandle::Wayland(handle) => {
+            // TEMP (icon-debug)
+            let ptr = handle.surface.as_ptr();
+            let ok = set_window_icon_wayland(ptr, name, images);
+            crate::dbg_log(&format!("icon: dispatch wayland surface={ptr:p} -> {ok}"));
+            ok
+        }
         #[cfg(feature = "x11")]
         RawWindowHandle::Xcb(handle) => set_window_icon_x11(handle.window.get(), images),
         #[cfg(feature = "x11")]
         RawWindowHandle::Xlib(handle) => set_window_icon_x11(handle.window as u32, images),
-        _ => false,
+        other => {
+            // TEMP (icon-debug)
+            crate::dbg_log(&format!("icon: dispatch: NOT wayland/x11 ({other:?})"));
+            false
+        }
     }
 }
 

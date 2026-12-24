@@ -5581,6 +5581,12 @@ impl Render for Workspace {
         let tint = crate::window_icon::tint(p.accent);
         let key = format!("{}|{tint:06x}", themed.join(","));
         if self.last_icon.as_deref() != Some(key.as_str()) {
+            // TEMP (icon-debug)
+            crate::dbg_log(&format!(
+                "workspace icon: key {} -> {} themed={themed:?}",
+                self.last_icon.as_deref().unwrap_or("none"),
+                key
+            ));
             crate::window_icon::apply(window, &themed, glyph, p.accent);
             self.last_icon = Some(key);
         }

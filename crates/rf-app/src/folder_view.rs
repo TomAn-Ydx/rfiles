@@ -2428,7 +2428,7 @@ impl FolderView {
                 }
                 self.cursor = found.first().copied();
                 self.anchor = found.first().copied();
-                self.scroll.scroll_to_item(self.list_row(found[0]), ScrollStrategy::Center);
+                self.reveal_item_centered(found[0]);
                 cx.notify();
             }
             // keep waiting for the rest while the watcher catches up
@@ -2439,7 +2439,7 @@ impl FolderView {
         if let Some(name) = self.reselect.take() {
             if let Some(vi) = self.visible.iter().position(|&i| &*self.entries[i as usize].name == name) {
                 self.select_only(vi);
-                self.scroll.scroll_to_item(self.list_row(vi), ScrollStrategy::Nearest);
+                self.reveal_item_centered(vi);
                 if std::mem::take(&mut self.rename_after_load) {
                     self.pending_rename = true;
                 }
@@ -3196,11 +3196,22 @@ impl FolderView {
 
     /// Scrolls the list so the item `vi` is in view.
     fn reveal_item(&mut self, vi: usize) {
+        self.reveal_item_with(vi, ScrollStrategy::Nearest);
+    }
+
+    /// Scrolls the list so the item `vi` is centered when possible (or its column, in the
+    /// column-filled List).
+    fn reveal_item_centered(&mut self, vi: usize) {
+        self.reveal_item_with(vi, ScrollStrategy::Center);
+    }
+
+    fn reveal_item_with(&mut self, vi: usize, strategy: ScrollStrategy) {
         if self.list_rows > 0 {
             self.reveal_list_column(vi);
         } else {
+            // Details: the list row (group headers count); Grid / Photos: the row of tiles
             let row = if self.view_mode == ViewMode::Grid { self.grid_line_of(vi) } else { self.list_row(vi) };
-            self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+            self.scroll.scroll_to_item(row, strategy);
         }
     }
 

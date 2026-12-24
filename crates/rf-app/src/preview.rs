@@ -81,6 +81,8 @@ pub struct Preview {
     target: Option<(PathBuf, Entry)>,
     /// Where the pane is scrolled to.
     scroll: ScrollHandle,
+    /// Where the text card (plain text, Markdown, table preview) is scrolled to; its bar overlays it.
+    text_scroll: ScrollHandle,
     text: Option<(PathBuf, SharedString)>,
     folder_size: Option<(PathBuf, Option<rf_linux::foldersize::FolderSize>)>,
     hash: Option<Entity<crate::hash_panel::HashPanel>>,
@@ -184,6 +186,7 @@ impl Preview {
         Self {
             target: None,
             scroll: ScrollHandle::new(),
+            text_scroll: ScrollHandle::new(),
             text: None,
             folder_size: None,
             hash: None,
@@ -414,6 +417,7 @@ impl Preview {
         self.target = target;
         // the next item's preview starts at its top
         self.scroll = ScrollHandle::new();
+        self.text_scroll = ScrollHandle::new();
         self.changed_at = std::time::Instant::now();
         // redraw once the hold is over: the icon then shows if the thumbnail still isn't there
         self._hold_task = Some(cx.spawn(async move |this, cx| {
@@ -772,21 +776,31 @@ impl Preview {
         if let Some((tp, text)) = &self.text {
             if *tp == path {
                 let md = is_markdown(&e);
+                let text_scroll = self.text_scroll.clone();
                 col = col.child(
+                    // the card scrolls inside its own 360px box; its bar is a sibling of the
+                    // scrolled box, painted over the right edge (Settings → Layout → "Show scrollbar")
                     div()
-                        .id("preview-text")
+                        .relative()
                         .w_full()
-                        .max_h(px(360.))
-                        .overflow_y_scroll()
-                        .p_2()
-                        .rounded(theme::RADIUS_SM)
-                        .bg(p.tile_bg)
-                        .border_1()
-                        .border_color(p.border)
-                        .text_xs()
-                        .when(is_table(&e), |d| d.p_0().child(table_preview("pv-table", text, &e.ext, &p)))
-                        .when(!md && !is_table(&e), |d| d.font_family(crate::sys::mono_font()).text_color(p.text_secondary).child(text.clone()))
-                        .when(md, |d| d.child(gpui_kit::component::text::TextView::markdown("pv-md", text.clone()))),
+                        .child(
+                            div()
+                                .id("preview-text")
+                                .w_full()
+                                .max_h(px(360.))
+                                .overflow_y_scroll()
+                                .track_scroll(&text_scroll)
+                                .p_2()
+                                .rounded(theme::RADIUS_SM)
+                                .bg(p.tile_bg)
+                                .border_1()
+                                .border_color(p.border)
+                                .text_xs()
+                                .when(is_table(&e), |d| d.p_0().child(table_preview("pv-table", text, &e.ext, &p)))
+                                .when(!md && !is_table(&e), |d| d.font_family(crate::sys::mono_font()).text_color(p.text_secondary).child(text.clone()))
+                                .when(md, |d| d.child(gpui_kit::component::text::TextView::markdown("pv-md", text.clone()))),
+                        )
+                        .when(bars, |d| d.child(Scrollbar::vertical(&text_scroll).id("preview-text-scrollbar").mode(cx.global::<crate::settings::Settings>().scrollbar_mode()))),
                 );
             }
         }

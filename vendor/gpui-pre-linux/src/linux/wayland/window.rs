@@ -962,18 +962,24 @@ impl WaylandWindowStatePtr {
     pub(crate) fn set_window_icon(&self, name: Option<&str>, images: &[(u32, i32, Vec<u8>)]) -> bool {
         let mut state = match self.state.try_borrow_mut() {
             Ok(state) => state,
-            Err(_) => return false,
+            Err(_) => {
+                crate::dbg_log("icon: set_window_icon: state busy"); // TEMP (icon-debug)
+                return false;
+            }
         };
         let Some(toplevel) = state.surface_state.toplevel().cloned() else {
+            crate::dbg_log("icon: set_window_icon: NO toplevel"); // TEMP (icon-debug)
             return false;
         };
         let Some(icon) = super::icon::make_icon(&state.globals, &toplevel, name, images) else {
+            crate::dbg_log("icon: set_window_icon: make_icon FAILED"); // TEMP (icon-debug)
             return false;
         };
         state.previous_icon = state.icon.replace(icon);
         // `set_icon` is double-buffered and only takes effect on the toplevel's next commit. The
         // taskbar is waiting on that commit, so do not leave it to the next redraw.
         state.surface.commit();
+        crate::dbg_log(&format!("icon: set_window_icon: SENT name={name:?} images={}", images.len())); // TEMP (icon-debug)
         true
     }
 

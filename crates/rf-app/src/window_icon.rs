@@ -48,11 +48,19 @@ pub fn apply(window: &Window, names: &[String], glyph: L, accent: Hsla) {
             .clone()
     };
     if images.is_empty() {
+        // TEMP (icon-debug)
+        crate::dbg_log(&format!("window_icon: apply EMPTY images names={names:?} glyph={}", glyph.path()));
         return;
     }
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     {
-        gpui_linux::set_window_icon(window, names.first().map(String::as_str), &images);
+        // TEMP (icon-debug)
+        let ok = gpui_linux::set_window_icon(window, names.first().map(String::as_str), &images);
+        crate::dbg_log(&format!(
+            "window_icon: apply names={names:?} glyph={} images={} -> {ok}",
+            glyph.path(),
+            images.len()
+        ));
     }
     #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
     let _ = window;

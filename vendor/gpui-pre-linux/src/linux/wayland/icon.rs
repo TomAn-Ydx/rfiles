@@ -51,6 +51,11 @@ pub(crate) fn set_icon(
     let key = surface_ptr as usize;
     let window = WINDOWS.with(|w| w.borrow().get(&key).cloned());
     let Some(window) = window else {
+        // TEMP (icon-debug)
+        crate::dbg_log(&format!(
+            "icon::set_icon: NO window for surface {key:#x} ({} registered)",
+            WINDOWS.with(|w| w.borrow().len())
+        ));
         return false;
     };
     window.set_window_icon(name, images)
@@ -116,7 +121,11 @@ pub(crate) fn make_icon(
     name: Option<&str>,
     images: &[(u32, i32, Vec<u8>)],
 ) -> Option<IconState> {
-    let manager = globals.toplevel_icon_manager.as_ref()?;
+    let Some(manager) = globals.toplevel_icon_manager.as_ref() else {
+        // TEMP (icon-debug)
+        crate::dbg_log("icon: make_icon: NO manager global");
+        return None;
+    };
     let icon = manager.create_icon(&globals.qh, ());
     // The name goes on before the icon is assigned: after `set_icon` the object is immutable
     // and a second `set_name` would be a protocol error. A compositor that cannot resolve it
@@ -157,12 +166,20 @@ pub(crate) fn make_icon(
         buffers.push(buffer);
     }
     if buffers.is_empty() {
+        // TEMP (icon-debug)
+        crate::dbg_log("icon: make_icon: NO buffers (shm/memfd/create_buffer failed)");
         icon.destroy();
         return None;
     }
     manager.set_icon(toplevel, Some(&icon));
-    let backend = toplevel.backend().upgrade()?;
+    let Some(backend) = toplevel.backend().upgrade() else {
+        // TEMP (icon-debug)
+        crate::dbg_log("icon: make_icon: backend gone");
+        return None;
+    };
     let _ = backend.flush();
+    // TEMP (icon-debug)
+    crate::dbg_log(&format!("icon: make_icon: OK buffers={}", buffers.len()));
     Some(IconState {
         icon,
         buffers,

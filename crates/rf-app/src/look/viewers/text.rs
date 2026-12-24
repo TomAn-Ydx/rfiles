@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::component::h_flex;
+use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use parking_lot::RwLock;
@@ -255,6 +256,10 @@ impl Render for TextView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = crate::theme::Palette::for_window(window);
         let s = cx.global::<LookSettings>();
+        // the bar's visibility and behavior: Settings → Layout, the same settings the folder
+        // view's bars read (DirectLook loads rfiles' settings read-only, never writes them)
+        let sb = cx.global::<crate::settings::Settings>();
+        let (bars, sb_mode) = (sb.show_scrollbar, sb.scrollbar_mode());
         let (numbers, wrap) = (s.look_text_line_numbers, s.look_text_wrap);
         let font_size = s.look_text_font_size.clamp(6.0, 72.0);
         let font: SharedString = if s.look_text_font.trim().is_empty() { crate::sys::mono_font().into() } else { s.look_text_font.clone().into() };
@@ -341,6 +346,9 @@ impl Render for TextView {
                 let left = (view_w - thumb) * (hoff / max_off);
                 d.child(div().absolute().bottom(px(2.)).left(px(left)).w(px(thumb)).h(px(4.)).rounded_full().bg(num_c).opacity(0.7))
             })
+            // the vertical bar: the list's own scroll range, painted over the right edge;
+            // last child, so it sits above the lines (Settings → Layout → "Show scrollbar")
+            .when(bars, |d| d.child(Scrollbar::vertical(&self.list).id("text-scrollbar").mode(sb_mode)))
             .into_any_element()
     }
 }
