@@ -1903,7 +1903,7 @@ fn status_card(p: &Palette, items: &[String], show: bool) -> AnyElement {
 /// Settings → Toolbars → Address Bar: the bar's buttons as a preview you edit by dragging,
 /// like the command bar's — with the palette of hidden buttons under it. The address bar has
 /// no spacer and no separator; its search box is an on/off on the Layout page.
-fn addr_card(p: &Palette, items: &[String]) -> AnyElement {
+fn addr_card(p: &Palette, items: &[String], search: bool) -> AnyElement {
     let sel = p.selection;
     let mut col = v_flex().px_4().pt_3().pb_3().gap_2();
     col = col.child(
@@ -1915,50 +1915,41 @@ fn addr_card(p: &Palette, items: &[String]) -> AnyElement {
             .child(div().flex_1())
             .child(button("ab-reset", p, t!("Reset to default"), |_, cx| settings::update(cx, |s| s.reset_addrbar()))),
     );
-    // the bar row: the real bar's chrome as a picture — the nav buttons on the left, the
-    // lookalike address field in the middle — then your command buttons on the right, every
-    // chip draggable and a drop target inserting before it, the free stretch appending. Any
-    // command the palette knows can stand here — the palette of hidden buttons is the shared
-    // Command Palette card below.
+    // the bar row as it is in the window: the list in its order, the "#spacer" item standing
+    // for the address field itself — a capsule that stretches between the buttons left and
+    // right of it — and the search magnifier at the right end. Every chip is draggable and a
+    // drop target inserting before it; the box's free space appends at the end.
     let n = items.len();
     let mut row = h_flex().gap_0p5().items_center().w_full().flex_wrap();
-    row = row
-        .child(
-            h_flex()
-                .gap_1p5()
-                .items_center()
-                .px_1()
-                .child(Icon::new(L::ArrowLeft).size(px(15.)).text_color(p.text_tertiary))
-                .child(Icon::new(L::ArrowRight).size(px(15.)).text_color(p.text_tertiary))
-                .child(Icon::new(L::ArrowUp).size(px(15.)).text_color(p.text_tertiary))
-                .child(Icon::new(L::RotateCw).size(px(15.)).text_color(p.text_tertiary)),
-        )
-        .child(
-            div()
-                .w(px(260.))
-                .flex_shrink_0()
-                .h(px(32.))
-                .px_2()
-                .flex()
-                .items_center()
-                .rounded_full()
-                .bg(p.window_bg)
-                .border_1()
-                .border_color(p.border)
-                .text_sm()
-                .text_color(p.text_tertiary)
-                .child(t!("Address")),
-        )
-        .child(
-            div()
-                .id((SharedString::from("ab-tail"), 0))
-                .flex_1()
-                .h(px(32.))
-                .drag_over::<BarDrag>(move |s, _, _, _| s.bg(sel))
-                .on_drop(move |d: &BarDrag, _, cx| settings::update(cx, |s| commandbar::apply_move(s, &d.item, d.from, Zone::Addr, n))),
-        );
     for (i, item) in items.iter().enumerate() {
         let drag = BarDrag { item: item.to_string(), from: Zone::Addr };
+        if commandbar::is_spacer(item) {
+            row = row.child(
+                div()
+                    .id((SharedString::from("ab-slot"), i))
+                    .flex_1()
+                    .min_w(px(160.))
+                    .on_drag(drag, |d: &BarDrag, _, _, cx| cx.new(|_| BarGhost { item: d.item.clone() }))
+                    .drag_over::<BarDrag>(move |s, _, _, _| s.bg(sel))
+                    .on_drop(move |d: &BarDrag, _, cx| settings::update(cx, |s| commandbar::apply_move(s, &d.item, d.from, Zone::Addr, i)))
+                    .child(
+                        div()
+                            .w_full()
+                            .h(px(32.))
+                            .px_2()
+                            .flex()
+                            .items_center()
+                            .rounded_full()
+                            .bg(p.window_bg)
+                            .border_1()
+                            .border_color(p.border)
+                            .text_sm()
+                            .text_color(p.text_tertiary)
+                            .child(t!("Address")),
+                    ),
+            );
+            continue;
+        }
         row = row.child(
             div()
                 .id((SharedString::from("ab-slot"), i))
@@ -1966,6 +1957,18 @@ fn addr_card(p: &Palette, items: &[String]) -> AnyElement {
                 .drag_over::<BarDrag>(move |s, _, _, _| s.bg(sel))
                 .on_drop(move |d: &BarDrag, _, cx| settings::update(cx, |s| commandbar::apply_move(s, &d.item, d.from, Zone::Addr, i)))
                 .child(commandbar::preview_item(item, p)),
+        );
+    }
+    if search {
+        row = row.child(
+            div()
+                .size(px(32.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(theme::RADIUS_SM)
+                .text_color(p.text_secondary)
+                .child(Icon::new(L::Search).size(px(16.))),
         );
     }
     col = col.child(
@@ -1976,6 +1979,8 @@ fn addr_card(p: &Palette, items: &[String]) -> AnyElement {
             .bg(p.content_bg)
             .border_1()
             .border_color(p.border)
+            .drag_over::<BarDrag>(move |s, _, _, _| s.bg(sel))
+            .on_drop(move |d: &BarDrag, _, cx| settings::update(cx, |s| commandbar::apply_move(s, &d.item, d.from, Zone::Addr, n)))
             .child(row),
     );
     shell(p).child(col).into_any_element()
@@ -2017,7 +2022,7 @@ fn toolbars(p: &Palette, s: &Settings, _window: &mut Window, _cx: &mut App) -> V
                 ),
         )
         .into_any_element();
-    let addr = addr_card(p, &s.addr_items());
+    let addr = addr_card(p, &s.addr_items(), s.address_bar_buttons.search);
     note_setting(t!("Address Bar"), Some(t!("Drag buttons between the bar and the palette")));
     let status = status_card(p, &s.statusbar_items(), s.show_statusbar);
     note_setting(t!("Status Bar"), Some(t!("Only right-aligned buttons")));

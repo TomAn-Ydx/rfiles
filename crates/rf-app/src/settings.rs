@@ -606,12 +606,16 @@ pub struct Settings {
     /// Buttons shown in the navigation row.
     pub address_bar_buttons: AddressBarButtons,
     /// The address bar's buttons, in order (Settings → Toolbars → Address Bar): ids from
-    /// [`crate::commandbar::any_spec`]. None until the bar is edited or an older file is
-    /// migrated; until then the bar is empty (see [`Settings::addr_items`]).
+    /// [`crate::commandbar::any_spec`], plus the "#spacer" item that stands for the address
+    /// field itself. None until the bar is edited or an older file is migrated; until then the
+    /// bar is its default (see [`Settings::addr_items`]).
     pub addrbar: Option<Vec<String>>,
     /// Legacy: the address bar's own palette; its buttons joined the shared palette
     /// (`commandbar_basket`) — the field stays so older files migrate (`migrate`).
     pub addrbar_basket: Vec<String>,
+    /// Whether the address bar's old list was carried into the new one, where the navigation
+    /// buttons are list items and the spacer is the field (`migrate`).
+    pub addr_nav_offered: bool,
     /// Columns view: the current folder stands in the leftmost column; its parents are still
     /// there, to the left, reached by scrolling.
     pub columns_from_folder: bool,
@@ -939,6 +943,7 @@ impl Default for Settings {
             address_bar_buttons: AddressBarButtons::default(),
             addrbar: None,
             addrbar_basket: Vec::new(),
+            addr_nav_offered: false,
             columns_from_folder: false,
             show_hidden: false,
             preview_open: true,
@@ -1117,12 +1122,19 @@ impl Settings {
     }
 
     /// The address bar's buttons: the saved order, cleaned — an id this build does not know
-    /// (the split view button, once) drops out on its own.
+    /// (the split view button, once) drops out on its own. The spacer stands for the address
+    /// field itself, so a list without one grows it back: the field cannot be lost.
     pub fn addr_items(&self) -> Vec<String> {
-        crate::commandbar::merge_saved(self.addrbar.as_deref(), &[], &[], &[])
+        let bar = self.commandbar.as_deref().unwrap_or(&[]);
+        let st = self.statusbar.as_deref().unwrap_or(&[]);
+        let mut out = crate::commandbar::merge_saved(self.addrbar.as_deref(), &crate::commandbar::default_addr(), &self.commandbar_basket, &[bar, st]);
+        if !out.iter().any(|x| x == crate::commandbar::SPACER) {
+            out.push(crate::commandbar::SPACER.to_string());
+        }
+        out
     }
 
-    /// The address bar back to its default: empty, its buttons waiting in the shared palette.
+    /// The address bar back to its default: the navigation buttons and the field.
     pub fn reset_addrbar(&mut self) {
         self.addrbar = None;
     }
@@ -1359,6 +1371,22 @@ impl Settings {
                 self.commandbar_basket.push(x);
             }
         }
+        // The address bar's navigation buttons became list items and the "#spacer" item became
+        // the address field itself: an old list stood right of the field (the nav was fixed
+        // chrome), so it stands right of the spacer now, with the nav left of it — once.
+        if !self.addr_nav_offered {
+            if let Some(old) = self.addrbar.take() {
+                let mut list: Vec<String> = crate::commandbar::NAV_BUTTONS.iter().map(|b| b.id.to_string()).collect();
+                list.push(crate::commandbar::SPACER.to_string());
+                for id in old {
+                    if id != crate::commandbar::SPACER && crate::commandbar::any_spec(&id).is_some() {
+                        list.push(id);
+                    }
+                }
+                self.addrbar = Some(list);
+            }
+            self.addr_nav_offered = true;
+        }
         // The common commands start hidden in the shared palette: a file from before they
         // existed never saw them stored, and one that never touched them must not lose them.
         for x in crate::commandbar::common_basket() {
@@ -1500,7 +1528,7 @@ mod tests {
         let s = super::Settings::parse_lenient_pub("addrbar = []\naddrbar_basket = [\"palette\", \"hidden\", \"split\", \"swap\"]\n").unwrap();
         assert_eq!(s.commandbar_basket, vec!["palette".to_string(), "hidden".to_string(), "swap".to_string()]);
         assert!(s.addrbar_basket.is_empty(), "taken, the shared palette holds them now");
-        assert!(s.addr_items().is_empty());
+        assert_eq!(s.addr_items(), crate::commandbar::default_addr(), "the migrated list keeps the nav and the field");
     }
 
     /// A key this build has never heard of must survive being read and written back: an older

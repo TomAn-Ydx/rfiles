@@ -82,6 +82,24 @@ pub fn common_spec(id: &str) -> Option<&'static Spec> {
     COMMON_BUTTONS.iter().find(|b| b.id == id)
 }
 
+/// The address bar's navigation buttons: real buttons like any other — dragged around, dropped
+/// onto any bar — with the tab's history and folder actions behind them.
+pub const NAV_BUTTONS: &[Spec] = &[
+    Spec { id: "back", icon: L::ArrowLeft, tip: "Back  (Alt+←)", label: None, desc: "Goes to the previous folder of this tab." },
+    Spec { id: "forward", icon: L::ArrowRight, tip: "Forward  (Alt+→)", label: None, desc: "Goes to the next folder of this tab." },
+    Spec { id: "up", icon: L::ArrowUp, tip: "Up one level  (Alt+↑)", label: None, desc: "Goes one folder up." },
+    Spec { id: "refresh", icon: L::RotateCw, tip: "Refresh  (F5)", label: None, desc: "Loads the current folder again." },
+];
+
+pub fn nav_spec(id: &str) -> Option<&'static Spec> {
+    NAV_BUTTONS.iter().find(|b| b.id == id)
+}
+
+/// The address bar's default: its navigation buttons, then the field — the spacer's place.
+pub fn default_addr() -> Vec<String> {
+    ["back", "forward", "up", "refresh", SPACER].iter().map(|s| s.to_string()).collect()
+}
+
 /// The palette's default: the common commands start hidden, waiting to be dragged onto a bar.
 pub fn common_basket() -> Vec<String> {
     COMMON_BUTTONS.iter().map(|b| b.id.to_string()).collect()
@@ -90,7 +108,7 @@ pub fn common_basket() -> Vec<String> {
 /// Any registry: what the drag ghosts and previews look up, and what the bars and the palette
 /// accept — the command bar's, the status bar's and the common commands.
 pub fn any_spec(id: &str) -> Option<&'static Spec> {
-    spec(id).or_else(|| status_spec(id)).or_else(|| common_spec(id))
+    spec(id).or_else(|| status_spec(id)).or_else(|| common_spec(id)).or_else(|| nav_spec(id))
 }
 
 pub fn is_spacer(item: &str) -> bool {
@@ -331,7 +349,7 @@ pub fn preview_item(item: &str, p: &Palette) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{SEP, SPACER, Zone, apply_move, default_bar, merge_saved, split};
+    use super::{SEP, SPACER, Zone, apply_move, default_addr, default_bar, merge_saved, split};
     use crate::settings::Settings;
 
     fn s() -> Settings {
@@ -514,24 +532,26 @@ mod tests {
     }
 
     #[test]
-    fn the_address_bar_starts_empty_and_the_common_commands_wait_in_the_palette() {
+    fn the_address_bar_starts_with_its_nav_buttons_and_the_field() {
         let s = s();
-        assert!(s.addr_items().is_empty());
+        assert_eq!(s.addr_items(), default_addr(), "the nav buttons and the field stand on it from the start");
         assert_eq!(s.bar_basket(), v(&["palette", "hidden", "swap"]), "the common commands start hidden");
     }
 
     #[test]
     fn the_address_bar_takes_any_button_and_gives_it_back() {
         let mut s = s();
+        let mut def = default_addr();
+        def.insert(0, "copy".to_string());
         apply_move(&mut s, "copy", Zone::Bar, Zone::Addr, 0);
-        assert_eq!(s.addr_items(), v(&["copy"]), "the command bar's Copy moves onto the address bar");
+        assert_eq!(s.addr_items(), def, "the command bar's Copy moves onto the address bar, before the nav");
         assert!(!s.bar_items().contains(&"copy".to_string()), "gone from the command bar");
         apply_move(&mut s, "split", Zone::Basket, Zone::Addr, 0);
-        assert_eq!(s.addr_items(), v(&["copy"]), "the split view button is gone for good");
+        assert_eq!(s.addr_items(), def, "the split view button is gone for good");
         apply_move(&mut s, SEP, Zone::Basket, Zone::Addr, 0);
-        assert_eq!(s.addr_items(), v(&["copy"]), "and the address bar has no rules");
+        assert_eq!(s.addr_items(), def, "and the address bar has no rules");
         apply_move(&mut s, "copy", Zone::Addr, Zone::Basket, 0);
-        assert!(s.addr_items().is_empty());
+        assert_eq!(s.addr_items(), default_addr());
         assert!(s.bar_basket().contains(&"copy".to_string()));
     }
 }

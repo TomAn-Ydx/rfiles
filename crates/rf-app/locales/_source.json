@@ -7227,5 +7227,25 @@
   "id": "7c5a8cf3",
   "en": "Rule",
   "new": true
+ },
+ {
+  "id": "b37e98ba",
+  "en": "Goes to the previous folder of this tab.",
+  "new": true
+ },
+ {
+  "id": "1c727862",
+  "en": "Goes to the next folder of this tab.",
+  "new": true
+ },
+ {
+  "id": "f8a591e8",
+  "en": "Goes one folder up.",
+  "new": true
+ },
+ {
+  "id": "70d02a4e",
+  "en": "Loads the current folder again.",
+  "new": true
  }
 ]

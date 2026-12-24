@@ -167,6 +167,13 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   Toolbars page previews the same row in its Address Bar card — nav buttons,
   field and your buttons — and the page's one explanation sits under the
   heading.
+- **The address bar's navigation buttons are real buttons**: Back, Forward,
+  Up and Refresh join the command universe — dragged onto the bar and back
+  off into the palette like any other — and the "#spacer" item of the address
+  bar list is the address field itself: the buttons before it stand left of
+  the field, the ones after right, and the field stretches between them to
+  the right end, where the search magnifier keeps its switch. An old list
+  migrates once: its buttons right of the field, the nav left of it.
 - **The Toolbars chips explain themselves**: hovering a button chip shows its
   name and a one-line explanation of what it does — the rule and the spacer
   too.

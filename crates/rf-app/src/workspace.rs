@@ -540,6 +540,10 @@ struct BarFlags {
     layout_icon: L,
     popups_open: bool,
     menu_tag: Option<&'static str>,
+    /// the address bar's navigation buttons grey out where there is nothing to go to
+    can_back: bool,
+    can_forward: bool,
+    can_up: bool,
 }
 
 impl Workspace {
@@ -3229,10 +3233,7 @@ impl Workspace {
     fn render_toolbar(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let popups_open = self.popups_open(cx);
         let tab = self.active_tab().read(cx);
-        let can_back = tab.can_back(cx);
-        let can_fwd = tab.can_forward(cx);
         let loc = tab.location().clone();
-        let can_up = loc.parent().is_some();
         // The Omnibar shows the search box only while it is being typed in; afterwards the path
         // comes back and a small chip keeps the active query visible (and clearable).
         let searching = self.search_mode;
@@ -3361,41 +3362,28 @@ impl Workspace {
             // magnifier waits beside the field on the right
 
         // The bar's buttons, in their configured order (Settings → Toolbars → Address Bar):
-        // any command the palette knows, drawn with the command bar's own buttons
+        // any command the palette knows, drawn with the command bar's own buttons; the spacer
+        // stands for the address field itself, so the list says what stands left and right of it
         let addr_items = cx.global::<crate::settings::Settings>().addr_items();
         let addr_flags = self.bar_flags(cx);
-        let mut addr_btns: Vec<AnyElement> = Vec::new();
+        let mut field = Some(omnibar);
+        let mut row = h_flex().h(px(48.)).px_2().gap_1().items_center();
         for id in &addr_items {
-            if let Some(el) = self.bar_item(id, &addr_flags, p, false, "ab-", true, cx) {
-                addr_btns.push(el);
+            if crate::commandbar::is_spacer(id) {
+                // the list holds at most one spacer: the field stands there, once
+                if let Some(f) = field.take() {
+                    row = row.child(f);
+                }
+            } else if let Some(el) = self.bar_item(id, &addr_flags, p, false, "ab-", true, cx) {
+                row = row.child(el);
             }
         }
-        h_flex()
-            .h(px(48.))
-            .px_2()
-            .gap_1()
-            .items_center()
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .on_mouse_down(MouseButton::Right, cx.listener(|this, _, window, cx| this.show_history_menu(true, window, cx)))
-                    .child(self.nav_button("back", L::ArrowLeft, can_back, p, cx, |this, _, cx| this.with_tab(cx, |v, cx| v.back(cx)))),
-            )
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .on_mouse_down(MouseButton::Right, cx.listener(|this, _, window, cx| this.show_history_menu(false, window, cx)))
-                    .child(self.nav_button("fwd", L::ArrowRight, can_fwd, p, cx, |this, _, cx| this.with_tab(cx, |v, cx| v.forward(cx)))),
-            )
-            .child(self.nav_button("up", L::ArrowUp, can_up, p, cx, |this, _, cx| this.with_tab(cx, |v, cx| v.up(cx))))
-            .child(self.nav_button("refresh", L::RotateCw, true, p, cx, |this, _, cx| this.with_tab(cx, |v, cx| v.refresh(cx))))
-            .child(omnibar)
-            // the search magnifier sits beside the field now that the field is a lookalike;
-            // Settings has its own search box, so the file list's has nothing to do there
+        row
+            // the search magnifier stands at the right end, beside your buttons; Settings has
+            // its own search box, so the file list's has nothing to do there
             .when(btns.search && loc != Location::Settings, |d| {
                 d.child(mode_btn("omni-search", L::Search, searching, "Search  (Ctrl+F)", cx, |this, window, cx| this.enter_search(window, cx)))
             })
-            .children(addr_btns)
             .child(crate::status_center::render_button(&self.ops, p, cx))
     }
 
@@ -3441,6 +3429,9 @@ impl Workspace {
         let dual_open = self.tabs[self.active].right.is_some();
         let filter_on = self.filter_bar;
         let details = tab.view_mode == ViewMode::Details;
+        let can_back = tab.can_back(cx);
+        let can_forward = tab.can_forward(cx);
+        let can_up = tab.location().parent().is_some();
         // the Layout button shows the icon of the layout currently on screen
         let layout_icon = match (tab.view_mode, tab.grid_style) {
             (ViewMode::Details, _) => L::List,
@@ -3457,7 +3448,7 @@ impl Workspace {
         if !crate::fluent_menu::is_open(cx) && !crate::flyout::is_open(cx) {
             self.bar_menu_open = None;
         }
-        BarFlags { in_folder, in_archive, has_sel, writable_sel, paste_ok, preview_open, dual_open, filter_on, term_open: self.tabs[self.active].term_open, details, layout_icon, popups_open, menu_tag: self.bar_menu_open }
+        BarFlags { in_folder, in_archive, has_sel, writable_sel, paste_ok, preview_open, dual_open, filter_on, term_open: self.tabs[self.active].term_open, details, layout_icon, popups_open, menu_tag: self.bar_menu_open, can_back, can_forward, can_up }
     }
 
     /// Command bar above the file list (Files' toolbar): create, clipboard and item commands on
@@ -3766,6 +3757,11 @@ impl Workspace {
                     .into_any_element()
             }
             "swap" => cmd(pid("swap"), L::ArrowLeftRight, "Swap panes", f.dual_open, cx, |this, window, cx| this.swap_panes(window, cx)).into_any_element(),
+            // the address bar's navigation buttons, with the tab's history behind them
+            "back" => cmd(pid("back"), L::ArrowLeft, "Back  (Alt+←)", f.can_back, cx, |this, _, cx| this.with_tab(cx, |v, cx| v.back(cx))).into_any_element(),
+            "forward" => cmd(pid("forward"), L::ArrowRight, "Forward  (Alt+→)", f.can_forward, cx, |this, _, cx| this.with_tab(cx, |v, cx| v.forward(cx))).into_any_element(),
+            "up" => cmd(pid("up"), L::ArrowUp, "Up one level  (Alt+↑)", f.can_up, cx, |this, _, cx| this.with_tab(cx, |v, cx| v.up(cx))).into_any_element(),
+            "refresh" => cmd(pid("refresh"), L::RotateCw, "Refresh  (F5)", true, cx, |this, _, cx| this.with_tab(cx, |v, cx| v.refresh(cx))).into_any_element(),
             _ => return None,
         };
         Some(el)
