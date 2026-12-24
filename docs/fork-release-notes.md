@@ -157,12 +157,16 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   on it, with its real action, in its configured order. The hidden buttons wait
   in the shared Command Palette under the bars, and the split view button is
   gone for good (the command bar's dual pane is the same action). The address
-  bar keeps its search box, whose on/off stays on Settings → Layout; the old
-  Layout toggles and the address bar's own palette migrate over.
-- **The address row's middle is a lookalike address field**: the breadcrumb
-  gives way to the folder's path in the capsule — read-only, a network folder
-  as its URL — with the page's own name where there is no path. Ctrl+L and
-  the command palette still turn the capsule into the typing field with folder
+  bar keeps its search box, and its on/off is the search icon's own click on
+  this card — the icon reads Search: On, and turns into a grey search-x when
+  off — while the old Layout toggles and the address bar's own palette migrate
+  over.
+- **The address row's middle is a breadcrumb that doubles as the address
+  field**: at rest the capsule shows the path as clickable segments, a `›`
+  chevron before each opening a dropdown of the folders beside it — the one at
+  the head of the row the drives — carrying their desktop pictures while
+  Settings → Appearance → "Desktop icons" is on. A click on the capsule — or
+  Ctrl+L, or the command palette — turns it into the typing field with folder
   suggestions; the search magnifier moved beside it, right of the field. The
   Toolbars page previews the same row in its Address Bar card — nav buttons,
   field and your buttons — and the page's one explanation sits under the
@@ -192,6 +196,10 @@ v0.17.0 merges are recorded below. Everything below describes the state of
   while their menu is open.
 - The expandable-folders toggle lives in the command bar.
 - The breadcrumb collapses only when the bar really runs out of room.
+- **Menus scroll and give up the window**: a menu level taller than the screen
+  grows a vertical overlay scrollbar (the mode from Settings → Layout →
+  Scrollbar behavior); alt-tab or a click in another app closes the open menu
+  with the window losing focus.
 - **Flyouts and menus occlude the file list behind them**: while the Layout
   panel, a toolbar menu or the Status Center flyout is up, its full-window
   layer swallows hover and clicks — no row lights up under the pointer;

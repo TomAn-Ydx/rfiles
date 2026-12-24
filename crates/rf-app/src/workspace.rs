@@ -1470,6 +1470,82 @@ impl Workspace {
     }
 
     /// Breadcrumb chevron: pick a subfolder of `dir` (or a drive when `dir` is None).
+    fn crumb_menu(&mut self, dir: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        let is_drives = dir.is_none();
+        // Settings → Appearance → "Desktop icons": the subfolders carry their own desktop picture
+        // in the list — the same pictures the file list draws; off: rfiles' folder symbol.
+        let themed = cx.global::<crate::settings::Settings>().desktop_icons;
+        // List on a worker (can stall on network/optical drives); the shell thread only shows the menu.
+        let listing = cx.background_spawn(async move {
+            let mut entries: Vec<(String, PathBuf)> = match &dir {
+                None => rf_linux::list_drives().into_iter().map(|d| (crate::places::drive_name(&d), d.root)).collect(),
+                Some(d) => {
+                    let mut v = Vec::new();
+                    let _ = rf_linux::list_dir(d, 4096, &|| false, &mut |b| {
+                        for e in b {
+                            if e.is_dir() && !e.is_hidden() {
+                                v.push((e.name.to_string(), d.join(&*e.name)));
+                            }
+                        }
+                    });
+                    v.sort_by(|a, b| rf_core::sort::natural_cmp(&a.0, &b.0));
+                    v
+                }
+            };
+            entries.truncate(80);
+            // each subfolder's desktop picture, drawn here on the worker — the icon files are read
+            // and scaled off the shell thread; empty when the setting is off or this is the drive list
+            let icons = if themed && dir.is_some() {
+                entries
+                    .iter()
+                    .map(|(_, path)| {
+                        let names = rf_linux::xdg_icons::directory_icon_names(path);
+                        rf_linux::xdg_icons::render_first(&names, crate::image_cache::ICON_PX)
+                    })
+                    .collect::<Vec<_>>()
+            } else {
+                Vec::new()
+            };
+            (entries, icons)
+        });
+        let pos = window.mouse_position() + point(px(-12.), px(14.));
+        cx.spawn_in(window, async move |this, cx| {
+            use crate::fluent_menu::{Item, Menu, MenuIcon};
+            let (entries, icons) = listing.await;
+            let _ = this.update_in(cx, |_, window, cx| {
+                let me = cx.entity().downgrade();
+                let folder = MenuIcon::Tinted(L::Folder, crate::theme::kind_color(crate::icons::Category::Folder, true));
+                let items: Vec<Item> = if entries.is_empty() {
+                    vec![Item::action(t!("(no subfolders)"), MenuIcon::None, |_, _| {}).enabled(false)]
+                } else {
+                    entries
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, (n, path))| {
+                            let me = me.clone();
+                            let icon = if is_drives {
+                                MenuIcon::Lucide(L::HardDrive)
+                            } else {
+                                icons
+                                    .get(i)
+                                    .and_then(|b| b.as_ref())
+                                    .and_then(crate::image_cache::to_render_image)
+                                    .map(MenuIcon::Image)
+                                    .unwrap_or_else(|| folder.clone())
+                            };
+                            Item::action(n, icon, move |w, cx| {
+                                let p = path.clone();
+                                let _ = me.update(cx, |ws, cx| ws.navigate(Location::Path(p), w, cx));
+                            })
+                        })
+                        .collect()
+                };
+                crate::fluent_menu::show(Menu { quick: Vec::new(), items }, pos, window, cx);
+            });
+        })
+        .detach();
+    }
+
     fn toggle_quick_look(&mut self, cx: &mut Context<Self>) {
         use std::sync::atomic::Ordering;
         if !cx.global::<crate::settings::Settings>().directlook_enabled {
@@ -3249,17 +3325,7 @@ impl Workspace {
         } else if self.editing_address {
             Input::new(&self.address).appearance(false).into_any_element()
         } else {
-            // a lookalike address field: the folder's path (a network folder as its URL), or
-            // the page's name where there is no path. Not an input — Ctrl+L turns it into one.
-            let text = address_text(&loc);
-            let text = if text.is_empty() { crate::i18n::td(&loc.title()) } else { text };
-            div()
-                .min_w_0()
-                .overflow_hidden()
-                .text_overflow(crate::theme::ellipsis())
-                .whitespace_nowrap()
-                .child(text)
-                .into_any_element()
+            self.render_breadcrumb(&loc, p, cx).into_any_element()
         };
         let focused = self.editing_address || searching;
         let chip = active_query.filter(|_| !searching).map(|q| {
@@ -3356,10 +3422,14 @@ impl Workspace {
             .when(searching, |d| d.child(Icon::new(L::Search).size(px(14.)).text_color(p.text_secondary)))
             .child(div().flex_1().min_w_0().overflow_hidden().child(field))
             .children(suggestions.filter(|_| !searching))
-            .children(chip);
-            // the field is a lookalike: clicking it does nothing; Ctrl+L (or the command
-            // palette) turns it into the typing field with folder suggestions, and the search
-            // magnifier waits beside the field on the right
+            .children(chip)
+            // clicking the field starts editing it, like a browser's address bar: the capsule
+            // shows the path at rest, a click (or Ctrl+L) turns it into the typing field
+            .on_click(cx.listener(|this, _, window, cx| {
+                if !this.editing_address && !this.search_mode {
+                    this.begin_address_edit(window, cx);
+                }
+            }));
 
         // The bar's buttons, in their configured order (Settings → Toolbars → Address Bar):
         // any command the palette knows, drawn with the command bar's own buttons; the spacer
@@ -3766,6 +3836,138 @@ impl Workspace {
         };
         Some(el)
     }
+    fn render_breadcrumb(&mut self, loc: &Location, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let drop_bg = p.selection;
+        let mut row = h_flex().gap_0p5().items_center().text_sm().overflow_hidden();
+        let crumbs: Vec<(String, Location)> = match loc {
+            Location::Path(path) | Location::Search { root: path, .. } => breadcrumbs(path),
+            // the shell's own name for the folder (the location may carry none)
+            Location::DiskUsage(path) => vec![(crate::disk_usage::title(path), loc.clone())],
+            other => vec![(crate::i18n::td(&other.title()), other.clone())],
+        };
+        // Too long for the address box: hide leading segments after the drive behind "…"
+        // (the current folder must stay visible). Widths are estimated from text length.
+        // The reservation is what the toolbar really keeps around the field: 4 nav
+        // buttons (128) + the Status Center button (32) + row gaps and padding (36),
+        // and the omnibar's own fixed ends — its margins/padding, the divider and the
+        // two mode buttons (~100). The search chip (up to ~240) sits beside the field
+        // while a query is active. The old figure (818) belonged to a toolbar layout
+        // that no longer exists and hid the path far too early, leaving a mostly
+        // empty bar with a lone "…".
+        let chip_w: f32 = if matches!(loc, Location::Search { .. }) || !self.search.read(cx).value().is_empty() {
+            240.
+        } else {
+            0.
+        };
+        let budget = self.viewport_w - 297. - chip_w;
+        let est = |l: &str| l.chars().count() as f32 * 7.4 + 30.;
+        let mut crumbs = crumbs;
+        let mut hidden: Option<Location> = None;
+        while crumbs.len() > 2 && crumbs.iter().map(|(l, _)| est(l)).sum::<f32>() + 60. > budget {
+            let (_, loc) = crumbs.remove(1);
+            hidden = Some(loc);
+        }
+        let n = crumbs.len();
+        let home_icon = div()
+            .id("crumb-home")
+            .role(Role::Button)
+            .aria_label(t!("Home"))
+            .px_1()
+            .py_0p5()
+            .rounded(theme::RADIUS_SM)
+            .hover(|s| s.bg(p.hover))
+            .child(Icon::new(L::LayoutDashboard).size(px(14.)).text_color(p.text_secondary))
+            .on_click(cx.listener(|this, _, window, cx| {
+                cx.stop_propagation();
+                this.navigate(Location::Home, window, cx);
+            }));
+        row = row.child(home_icon);
+        let chevron = |id: (&'static str, usize), dir: Option<PathBuf>, p: &Palette, cx: &mut Context<Self>| {
+            div()
+                .id(id)
+                .px_0p5()
+                .py_1()
+                .rounded(theme::RADIUS_SM)
+                .hover(|s| s.bg(p.hover))
+                .child(Icon::new(L::ChevronRight).size(px(12.)).text_color(p.text_tertiary))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.crumb_menu(dir.clone(), window, cx);
+                }))
+        };
+        let mut prev_dir: Option<PathBuf> = None;
+        let last_dir = crumbs.last().and_then(|(_, t)| t.path().map(Path::to_path_buf));
+        for (i, (label, target)) in crumbs.into_iter().enumerate() {
+            if i == 1 {
+                if let Some(h) = hidden.clone() {
+                    // "…" stands for the hidden segments and opens the deepest of them
+                    row = row.child(chevron(("crumb-chev-h", 0), prev_dir.clone(), p, cx));
+                    prev_dir = h.path().map(Path::to_path_buf);
+                    row = row.child(
+                        div()
+                            .id("crumb-ellipsis")
+                            .px_1()
+                            .py_0p5()
+                            .rounded(theme::RADIUS_SM)
+                            .text_color(p.text_secondary)
+                            .hover(|s| s.bg(p.hover).text_color(p.text))
+                            .child("…")
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.navigate(h.clone(), window, cx);
+                            })),
+                    );
+                }
+            }
+            row = row.child(chevron(("crumb-chev", i), prev_dir.clone(), p, cx));
+            prev_dir = target.path().map(Path::to_path_buf);
+            let last = i + 1 == n;
+            row = row.child(
+                div()
+                    .id(("crumb", i))
+                    .role(Role::Button)
+                    .aria_label(label.clone())
+                    .px_1()
+                    .py_0p5()
+                    .rounded(theme::RADIUS_SM)
+                    .whitespace_nowrap()
+                    .when(last, |d| d.font_weight(FontWeight::MEDIUM))
+                    .when(!last, |d| d.text_color(p.text_secondary))
+                    .hover(|s| s.bg(p.hover).text_color(p.text))
+                    .child(label)
+                    .when_some(target.path().map(Path::to_path_buf), |d, dir| {
+                        let (a, b) = (dir.clone(), dir.clone());
+                        let (cue_dir, accent) = (dir.clone(), p.accent);
+                        d.drag_over::<ExternalPaths>(move |s, _, window, cx| {
+                            crate::file_drag::hover(Some(a.clone()));
+                            crate::file_drag::refresh(window, cx);
+                            s.bg(crate::spring_load::cue(&cue_dir, drop_bg, accent, cx))
+                        })
+                            // files held over a folder of the path open it, as a click does; the one shown is open already
+                            .when(!last, |d| {
+                                let (ws, to, spring_dir) = (cx.entity().downgrade(), target.clone(), dir.clone());
+                                d.on_drag_move::<ExternalPaths>(move |ev, window, cx| {
+                                    let (ws, to) = (ws.clone(), to.clone());
+                                    let open = move |window: &mut Window, cx: &mut App| {
+                                        let _ = ws.update(cx, |ws, cx| ws.navigate(to.clone(), window, cx));
+                                    };
+                                    crate::spring_load::hover(&spring_dir, ev, ev.bounds.contains(&ev.event.position), window, cx, &open);
+                                })
+                            })
+                            .on_drop(move |paths: &ExternalPaths, window, cx| drop_files(paths, b.clone(), window, cx))
+                    })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.navigate(target.clone(), window, cx);
+                    })),
+            );
+        }
+        if let Some(d) = last_dir {
+            row = row.child(chevron(("crumb-chev", 999), Some(d), p, cx));
+        }
+        row
+    }
+
     fn toggle_tree(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if self.tree.open.remove(&path) {
             cx.notify();
@@ -5070,6 +5272,44 @@ pub(crate) fn drop_files(paths: &ExternalPaths, dest: PathBuf, window: &mut Wind
 
 
 /// "C:\Users\x" → [("C:", C:\), ("Users", C:\Users), ("x", C:\Users\x)]
+fn breadcrumbs(path: &Path) -> Vec<(String, Location)> {
+    let mut out = Vec::new();
+    let mut acc = PathBuf::new();
+    #[allow(unused_mut)] // reassigned on Linux only
+    let mut comps: Box<dyn Iterator<Item = std::path::Component>> = Box::new(path.components());
+    // Linux: a network folder starts at its address ("smb://nas") rather than /run/user/…
+    if crate::settings::address_shows_url()
+        && let Some((url, root)) = rf_linux::remote::mount_url(path)
+        && let Ok(rest) = path.strip_prefix(&root)
+    {
+        out.push((rf_core::history::redact_credentials(&url), Location::Path(root.clone())));
+        acc = root;
+        comps = Box::new(rest.components());
+    }
+    for comp in comps {
+        acc.push(comp.as_os_str());
+        if matches!(comp, std::path::Component::RootDir) {
+            // Unix: no drive before the root, so "/" is a crumb of its own
+            if out.is_empty() {
+                out.push(("/".to_string(), Location::Path(acc.clone())));
+                continue;
+            }
+            // merge the root separator into the drive crumb
+            if let Some(last) = out.last_mut() {
+                let (_, loc): &mut (String, Location) = last;
+                *loc = Location::Path(acc.clone());
+            }
+            continue;
+        }
+        let label = match rf_linux::localized::folder_label(&acc, None) {
+            Some(l) => l.to_string(),
+            None => rf_core::history::redact_credentials(comp.as_os_str().to_string_lossy().trim_end_matches('\\')),
+        };
+        out.push((label, Location::Path(acc.clone())));
+    }
+    out
+}
+
 /// The nearest folder that exists at or above a path: for a pasted path that does
 /// not exist, the first existing ancestor. `None` when nothing above exists.
 pub(crate) fn nearest_existing_folder(p: &Path) -> Option<PathBuf> {
@@ -5992,7 +6232,7 @@ impl Render for Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{look_pair, nearest_existing_folder, parse_location, tidy_slashes};
+    use super::{breadcrumbs, look_pair, nearest_existing_folder, parse_location, tidy_slashes};
     use rf_core::Location;
     use std::path::{Path, PathBuf};
 
@@ -6059,7 +6299,12 @@ mod tests {
     }
 
     #[test]
-    fn unix_tilde_locations() {
+    fn unix_crumbs() {
+        let c = breadcrumbs(Path::new("/home/demo"));
+        let labels: Vec<_> = c.iter().map(|(l, _)| l.as_str()).collect();
+        assert_eq!(labels, vec!["/", "home", "demo"]);
+        assert_eq!(c[0].1, Location::Path(PathBuf::from("/")));
+        assert_eq!(c[2].1, Location::Path(PathBuf::from("/home/demo")));
         let home = dirs::home_dir().unwrap();
         assert_eq!(parse_location("~"), Some(Location::Path(home.clone())));
         assert_eq!(parse_location("~/x"), Some(Location::Path(home.join("x"))));

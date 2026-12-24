@@ -1948,19 +1948,23 @@ fn addr_card(p: &Palette, items: &[String], search: bool) -> AnyElement {
                             .child(t!("Address")),
                     ),
             );
-            // the search magnifier stands next to the field, before the right buttons
-            if search {
-                row = row.child(
-                    div()
-                        .size(px(32.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(theme::RADIUS_SM)
-                        .text_color(p.text_secondary)
-                        .child(Icon::new(L::Search).size(px(16.))),
-                );
-            }
+            // the search magnifier stands next to the field, before the right buttons: it is the
+            // on/off of the search box itself — off, the icon turns into a grey search-x
+            let tip = if search { t!("Search: On") } else { t!("Search: Off") };
+            row = row.child(
+                div()
+                    .id("ab-search")
+                    .size(px(32.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(theme::RADIUS_SM)
+                    .text_color(if search { p.text_secondary } else { p.text_tertiary })
+                    .hover(|s| s.bg(p.hover))
+                    .child(Icon::new(if search { L::Search } else { L::SearchX }).size(px(16.)))
+                    .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip).build(w, cx))
+                    .on_click(|_, _, cx| settings::update(cx, |s| s.address_bar_buttons.search = !s.address_bar_buttons.search)),
+            );
             continue;
         }
         row = row.child(
@@ -2094,8 +2098,6 @@ fn layout(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 |s, v| s.terminal_layout = v,
             ),
         ),
-        section(p, t!("Address bar")),
-        card(p, L::Search, t!("Search"), None, sw("bar-btn-search", p, s.address_bar_buttons.search, |s, v| s.address_bar_buttons.search = v)),
         section(p, t!("Sort and group")),
         card(
             p,

@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName as L;
+use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -140,6 +141,10 @@ pub struct MenuView {
     hl: Option<(usize, usize)>,
     pending: std::collections::HashMap<&'static str, Pending>,
     hover_gen: u64,
+    /// One scroll handle per visible level, so a tall level gets its own overlay scrollbar.
+    scrolls: Vec<ScrollHandle>,
+    /// Keeps the window-activation observer alive; dropped with the view so it stops firing.
+    activation: Option<Subscription>,
     focus: FocusHandle,
 }
 
@@ -175,7 +180,18 @@ pub fn show(menu: Menu, pos: Point<Pixels>, window: &mut Window, cx: &mut App) -
         hl: None,
         pending: Default::default(),
         hover_gen: 0,
+        scrolls: Vec::new(),
+        activation: None,
         focus: cx.focus_handle(),
+    });
+
+    // alt-tab / click another app: the window deactivates, the menu goes away with it
+    view.update(cx, |m, cx| {
+        m.activation = Some(cx.observe_window_activation(window, |_m, window, cx| {
+            if !window.is_window_active() {
+                close(window, cx);
+            }
+        }));
     });
 
     window.focus(&view.read(cx).focus.clone(), cx);
@@ -556,14 +572,21 @@ impl MenuView {
     }
 
     /// Content of one level (quick row + rows), scrolling when taller than `max_h`.
-    fn render_level(&self, lv: usize, items: &Rc<Vec<Item>>, p: &Palette, max_h: Option<f32>, cx: &mut Context<Self>) -> AnyElement {
+    fn render_level(&self, lv: usize, items: &Rc<Vec<Item>>, p: &Palette, max_h: Option<f32>, scroll: &ScrollHandle, cx: &mut Context<Self>) -> AnyElement {
         let quick = lv == 0 && !self.quick.is_empty();
         let full = level_height(items, quick);
-        let scroll = max_h.is_some_and(|m| full > m + 0.5);
+        let scrolls = max_h.is_some_and(|m| full > m + 0.5);
         let list_max = max_h.unwrap_or(full) - 2. * PAD - if quick { QUICK_H } else { 0. };
-        let mut list = v_flex().id(("menu-list", lv)).when(scroll, |d| d.max_h(px(list_max)).overflow_y_scroll());
+        let mut list = v_flex().id(("menu-list", lv)).when(scrolls, |d| d.relative().max_h(px(list_max)).overflow_y_scroll().track_scroll(scroll));
         for (ix, item) in items.iter().enumerate() {
             list = list.child(self.render_row(lv, ix, item, p, cx));
+        }
+        // the overlay bar, like the icon grid's: last child, painted over the list, only when it
+        // actually overflows (a short menu stays clean)
+        if scrolls {
+            list = list.child(
+                Scrollbar::vertical(scroll).id(("menu-scroll", lv)).mode(cx.global::<crate::settings::Settings>().scrollbar_mode()),
+            );
         }
         v_flex()
             .w_full()
@@ -581,10 +604,13 @@ impl Render for MenuView {
         let area = Bounds::new(point(px(0.), px(0.)), vp);
         let levels = self.levels();
         let rects = self.layout(area, self.pos);
+        while self.scrolls.len() < levels.len() {
+            self.scrolls.push(ScrollHandle::new());
+        }
         let mut panels: Vec<AnyElement> = Vec::new();
         for (lv, (items, r)) in levels.iter().zip(&rects).enumerate() {
             let (x, y) = (f32::from(r.origin.x), f32::from(r.origin.y));
-            let content = self.render_level(lv, items, &p, Some(f32::from(r.size.height)), cx);
+            let content = self.render_level(lv, items, &p, Some(f32::from(r.size.height)), &self.scrolls[lv], cx);
             panels.push(
                 div()
                     .id(("menu", lv))

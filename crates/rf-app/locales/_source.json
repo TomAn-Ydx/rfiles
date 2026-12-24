@@ -7247,5 +7247,15 @@
   "id": "70d02a4e",
   "en": "Loads the current folder again.",
   "new": true
+ },
+ {
+  "id": "27f2d146",
+  "en": "Search: On",
+  "new": true
+ },
+ {
+  "id": "335308a8",
+  "en": "Search: Off",
+  "new": true
  }
 ]
