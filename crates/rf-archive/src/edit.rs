@@ -63,15 +63,64 @@ fn join(dir: &str, name: &str) -> String {
     if dir.is_empty() { name.to_string() } else { format!("{dir}/{name}") }
 }
 
-/// Adds files / folders from disk under `inner_dir` (`/` separated path inside the archive,
-/// `""` = root). A top-level name that already exists inside `inner_dir` becomes `name (2).ext`
-/// (folders: `name (2)`); the archive itself is never added to itself. Symlinks / junctions are
-/// skipped like in [`crate::compress`]. See the module docs for the per-format behaviour.
+/// Adds files / folders from disk under `inner_dir` — see [`add_with`] for what happens when
+/// a top-level name is already inside (here: keep both).
 pub fn add(
     archive: &Path,
     sources: &[PathBuf],
     inner_dir: &str,
     opts: &Options,
+    progress: &mut dyn FnMut(Progress),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<EditStats> {
+    add_with(archive, sources, inner_dir, opts, &|_| crate::Taken::KeepBoth, progress, cancelled)
+}
+
+/// What adding `sources` under `inner_dir` would clash with: per source whose top-level name
+/// is already in the archive there (case ignored), that name and the entry which is inside (an
+/// implied folder, which has no entry of its own, is reported as a folder of size 0 and no
+/// date). For asking the user the way a copy into a folder asks, before [`add_with`] decides.
+pub fn add_clashes(archive: &Path, sources: &[PathBuf], inner_dir: &str, opts: &Options) -> Result<Vec<(String, crate::ArchiveEntry)>> {
+    let inner = norm(inner_dir);
+    let entries = super::list_with(archive, opts)?;
+    let mut out = Vec::new();
+    for src in sources {
+        let Some(top) = src.file_name().map(|n| n.to_string_lossy().into_owned()) else { continue };
+        let at = join(&inner, &top).to_lowercase();
+        let below = format!("{at}/");
+        let mut found: Option<crate::ArchiveEntry> = None;
+        for e in &entries {
+            let n = norm(&e.path).to_lowercase();
+            if n == at {
+                found = Some(crate::ArchiveEntry { path: join(&inner, &top), ..e.clone() });
+                break;
+            }
+            if found.is_none() && n.starts_with(&below) {
+                found = Some(crate::ArchiveEntry { path: join(&inner, &top), size: 0, packed: 0, is_dir: true, modified_ms: 0, encrypted: false });
+            }
+        }
+        if let Some(e) = found {
+            out.push((top, e));
+        }
+    }
+    Ok(out)
+}
+
+/// [`add`], with `taken_as` saying what becomes of an added item whose top-level name is
+/// already in `inner_dir` (given that name): [`crate::Taken::Replace`] takes the old entry out
+/// (a folder with everything below it), [`crate::Taken::Skip`] leaves the item out,
+/// [`crate::Taken::As`] adds it under that name, [`crate::Taken::KeepBoth`] numbers it as
+/// `name (2).ext` — the answer to everything unasked.
+///
+/// WHY: a file pasted into a .zip over one of the same name always came in as "name (2)",
+/// with no way to replace the one inside, as Explorer's ZIP folder and a plain folder ask
+/// (upstream rustyfiles, Discord thread 1584951157380485440).
+pub fn add_with(
+    archive: &Path,
+    sources: &[PathBuf],
+    inner_dir: &str,
+    opts: &Options,
+    taken_as: &dyn Fn(&str) -> crate::Taken,
     progress: &mut dyn FnMut(Progress),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<EditStats> {
@@ -100,16 +149,36 @@ pub fn add(
     // Resolve top-level collisions, then move everything under `inner`.
     let mut tops: Vec<(String, String)> = Vec::new(); // (old top, new top)
     let mut renamed = 0u64;
+    // the entries a "replace" answer takes the place of (lower case, under `inner`), and the
+    // sources a "skip" answer leaves out
+    let mut replaced: Vec<String> = Vec::new();
+    let mut skipped: HashSet<String> = HashSet::new();
     for it in &items {
         let top = it.name.split('/').next().unwrap_or("").to_string();
-        if tops.iter().any(|(o, _)| *o == top) {
+        if tops.iter().any(|(o, _)| *o == top) || skipped.contains(&top) {
             continue;
         }
         let is_dir = it.is_dir && !it.name.contains('/');
         let mut new = top.clone();
+        if taken.contains(&join(&inner, &top).to_lowercase()) {
+            match taken_as(&top) {
+                crate::Taken::Skip => {
+                    skipped.insert(top);
+                    continue;
+                }
+                crate::Taken::Replace => {
+                    replaced.push(join(&inner, &top).to_lowercase());
+                    tops.push((top, new));
+                    continue;
+                }
+                crate::Taken::As(name) if !name.is_empty() && valid_name(&name).is_ok() => new = name,
+                _ => {}
+            }
+        }
+        let base = new.clone();
         let mut n = 2;
         while taken.contains(&join(&inner, &new).to_lowercase()) {
-            let (stem, ext) = if is_dir { (top.as_str(), "") } else { split_name(&top) };
+            let (stem, ext) = if is_dir { (base.as_str(), "") } else { split_name(&base) };
             new = format!("{stem} ({n}){ext}");
             n += 1;
         }
@@ -118,6 +187,12 @@ pub fn add(
         }
         taken.insert(join(&inner, &new).to_lowercase());
         tops.push((top, new));
+    }
+    // sources a "skip" answer left out: their items (a folder's whole subtree) go, and an
+    // operation that answered "skip" to everything does not touch the archive at all
+    items.retain(|it| !skipped.contains(it.name.split('/').next().unwrap_or("")));
+    if items.is_empty() {
+        return Ok(EditStats::default());
     }
     for it in &mut items {
         let (top, rest) = match it.name.split_once('/') {
@@ -134,7 +209,13 @@ pub fn add(
 
     let added_files = items.iter().filter(|i| !i.is_dir).count() as u64;
     let added_dirs = items.iter().filter(|i| i.is_dir).count() as u64;
-    let info = rewrite(archive, opts, &|_| false, &|_| None, items, progress, cancelled)?;
+    // "replace" answers: the old entries make way in the same rewrite that adds the new ones
+    let below: Vec<String> = replaced.iter().map(|r| format!("{r}/")).collect();
+    let removed = |name: &str| {
+        let n = norm(name).to_lowercase();
+        replaced.iter().zip(&below).any(|(r, b)| n == *r || n.starts_with(b.as_str()))
+    };
+    let info = rewrite(archive, opts, &removed, &|_| None, items, progress, cancelled)?;
     Ok(EditStats { added_files, added_dirs, renamed, removed: info.removed, archive_bytes: info.archive_bytes })
 }
 
