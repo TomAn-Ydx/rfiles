@@ -630,6 +630,8 @@ impl Workspace {
         }));
         subs.push(cx.subscribe_in(&address, window, |this, input, ev: &InputEvent, window, cx| match ev {
             InputEvent::PressEnter { .. } => {
+                // a picked completion is a real path from the list, never a pattern
+                let from_completion = this.addr_sel.is_some();
                 let text = match this.addr_sel.and_then(|i| this.addr_suggest.get(i)) {
                     Some(p) => p.to_string_lossy().into_owned(),
                     None => input.read(cx).value().to_string(),
@@ -653,6 +655,19 @@ impl Workspace {
                         }
                     })
                     .detach();
+                    this.focus_active(window, cx);
+                    cx.notify();
+                    return;
+                }
+                // "*jpg": no folder the user means can carry those characters, so this is a search of the
+                // open folder, exactly as typed into the search box — not a path that quietly lands on the
+                // nearest folder above it (upstream rustyfiles issue 5247)
+                if !from_completion && is_name_pattern(&text) {
+                    let q = text.trim().to_string();
+                    let root = this.active_tab().read(cx).location().path().map(Path::to_path_buf);
+                    if let Some(root) = root {
+                        this.active_tab().clone().update(cx, |v, cx| v.navigate(Location::Search { root, query: q }, cx));
+                    }
                     this.focus_active(window, cx);
                     cx.notify();
                     return;
@@ -5400,6 +5415,15 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// Text typed into the address field that can only be a search: a name pattern with `*` or `?`
+/// ("*jpg", "report?.docx") with no folder and no space in it ("notepad *.txt" stays a command to
+/// run, "/home/*.jpg" stays a path, a URL carries its ":"). Enter on such text searches the open
+/// folder, as if it had been typed into the search box (upstream rustyfiles issue 5247).
+fn is_name_pattern(text: &str) -> bool {
+    let t = text.trim();
+    !t.is_empty() && t.contains(['*', '?']) && !t.contains(['\\', '/', ':']) && !t.contains(char::is_whitespace)
+}
+
 fn parse_location(text: &str) -> Option<Location> {
     let t = text.trim().trim_matches('"');
     if t.is_empty() {
@@ -6297,9 +6321,21 @@ impl Render for Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{breadcrumbs, look_pair, nearest_existing_folder, parse_location, tidy_slashes};
+    use super::{breadcrumbs, is_name_pattern, look_pair, nearest_existing_folder, parse_location, tidy_slashes};
     use rf_core::Location;
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn a_name_pattern_in_the_address_field_is_a_search() {
+        // upstream rustyfiles issue 5247
+        assert!(is_name_pattern("*jpg"));
+        assert!(is_name_pattern(" report?.docx "));
+        assert!(!is_name_pattern("notepad *.txt"), "a command with a pattern argument stays a command");
+        assert!(!is_name_pattern("Documents"), "a plain name is a place");
+        assert!(!is_name_pattern("/home/*.jpg"), "with a folder in it, it stays the path way");
+        assert!(!is_name_pattern("https://example.com/?q=1"), "a url is no pattern");
+        assert!(!is_name_pattern(""));
+    }
 
     #[test]
     fn pasted_file_links_become_paths() {

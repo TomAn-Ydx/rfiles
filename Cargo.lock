@@ -6907,7 +6907,7 @@ dependencies = [
 
 [[package]]
 name = "rf-app"
-version = "0.17.3-rafa"
+version = "0.17.4-rafa"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -6940,7 +6940,7 @@ dependencies = [
 
 [[package]]
 name = "rf-archive"
-version = "0.17.3-rafa"
+version = "0.17.4-rafa"
 dependencies = [
  "anyhow",
  "bzip2",
@@ -6964,7 +6964,7 @@ dependencies = [
 
 [[package]]
 name = "rf-convert"
-version = "0.17.3-rafa"
+version = "0.17.4-rafa"
 dependencies = [
  "anyhow",
  "calamine",
@@ -6990,7 +6990,7 @@ dependencies = [
 
 [[package]]
 name = "rf-core"
-version = "0.17.3-rafa"
+version = "0.17.4-rafa"
 dependencies = [
  "anyhow",
  "chardetng",
@@ -7009,7 +7009,7 @@ dependencies = [
 
 [[package]]
 name = "rf-jxl"
-version = "0.17.3-rafa"
+version = "0.17.4-rafa"
 dependencies = [
  "image",
  "jxl-image-rs-integration",
@@ -7019,7 +7019,7 @@ dependencies = [
 
 [[package]]
 name = "rf-linux"
-version = "0.17.3-rafa"
+version = "0.17.4-rafa"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -7060,7 +7060,7 @@ dependencies = [
 
 [[package]]
 name = "rf-player"
-version = "0.17.3-rafa"
+version = "0.17.4-rafa"
 dependencies = [
  "anyhow",
  "cpal",
