@@ -210,6 +210,12 @@ pub fn set_english(on: bool) {
     ENGLISH.store(on, Ordering::Relaxed);
 }
 
+/// The decimal mark sizes are written with in the interface language — a point in English
+/// ("34.5 MB"), a comma otherwise ("34,5 MB") — for other numbers that should match them.
+pub fn decimal_mark() -> char {
+    if ENGLISH.load(Ordering::Relaxed) { '.' } else { ',' }
+}
+
 /// Translates the few words in these formats ("bytes", "{n} min ago") into the UI language;
 /// set by the app. Without one they stay English.
 pub fn set_translator(f: fn(&'static str) -> &'static str) {

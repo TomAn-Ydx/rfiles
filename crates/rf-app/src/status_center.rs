@@ -54,6 +54,9 @@ pub struct OpState {
     /// Our copy engine waits while set (the shell engine ignores it).
     paused: Arc<AtomicBool>,
     started: Instant,
+    /// The moment this card reached its final phase (None while it runs): its run lasted
+    /// `ended_at - started`, which a finished card shows ("Completed in 200 ms").
+    ended_at: Option<Instant>,
     /// The top-level source this card follows, when a transfer shows one card per source;
     /// `None`: the whole operation is this one card.
     src: Option<std::path::PathBuf>,
@@ -316,6 +319,7 @@ pub fn start_with_logo(
             cancel: cancel.clone(),
             paused: paused.clone(),
             started: Instant::now(),
+            ended_at: None,
             src: None,
             moving: false,
             ended: false,
@@ -412,6 +416,7 @@ pub fn start_with_logo(
                                     Ok(false) => OpPhase::Cancelled,
                                     Err(e) => OpPhase::Failed(e),
                                 };
+                                op.ended_at = Some(Instant::now());
                                 op.done = op.total;
                             }
                         }
@@ -493,6 +498,7 @@ fn start_group(
                 cancel: cancel.clone(),
                 paused,
                 started: Instant::now(),
+                ended_at: None,
                 src: Some(src),
                 moving,
                 ended: false,
@@ -577,6 +583,8 @@ fn start_group(
                                 if tick.ended {
                                     op.ended = true;
                                     op.ended_ok = tick.ok;
+                                    // the card's own finish, kept over the whole operation's one
+                                    op.ended_at = Some(Instant::now());
                                     op.done = op.total;
                                 }
                             }
@@ -602,6 +610,8 @@ fn start_group(
                                         }
                                     }
                                 };
+                                // a card its source never settled on: the whole's end is its end
+                                op.ended_at.get_or_insert_with(Instant::now);
                                 if matches!(op.phase, OpPhase::Done) {
                                     op.done = op.total;
                                     op.current = None;
@@ -1524,7 +1534,10 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette) -> AnyElement {
             };
             (text, p.text_secondary, L::LoaderCircle)
         }
-        OpPhase::Done => (t!("Completed").to_string(), p.accent, L::CircleCheck),
+        OpPhase::Done => (match op.ended_at {
+            Some(end) => completed_in(end.duration_since(op.started).as_millis() as u64),
+            None => t!("Completed").to_string(),
+        }, p.accent, L::CircleCheck),
         OpPhase::Cancelled => (t!("Cancelled").to_string(), p.text_secondary, L::CircleSlash),
         OpPhase::Failed(e) => (format!("{} {}", t!("Error:"), crate::i18n::td(e)), p.danger, L::CircleAlert),
     };
@@ -1876,6 +1889,37 @@ fn fmt_duration(secs: f32) -> String {
     fmt_duration_with(secs, (crate::t!("s"), crate::t!("min"), crate::t!("h")))
 }
 
+/// "Completed in 200 ms": a finished job says how long it ran (upstream rustyfiles), the time
+/// inside the text for the same reason as the estimate below — each language puts its words where
+/// they belong.
+fn completed_in(ms: u64) -> String {
+    let took = took_text_with(ms, (crate::t!("s"), crate::t!("min"), crate::t!("h")), rf_core::format::decimal_mark());
+    t!("Completed in {t}", t = took)
+}
+
+/// The exact time a finished job ran: milliseconds under a second, one decimal under ten seconds,
+/// then whole seconds, minutes and hours. Unlike `fmt_duration` this is a measurement, not an
+/// estimate, so there is no "~". Pure: the unit labels and the decimal separator are parameters.
+fn took_text_with(ms: u64, (sec, min, hour): (&str, &str, &str), dec: char) -> String {
+    if ms < 1000 {
+        return format!("{ms} ms");
+    }
+    if ms < 10_000 {
+        let tenths = (ms + 50) / 100;
+        return format!("{}{dec}{} {sec}", tenths / 10, tenths % 10);
+    }
+    let s = (ms + 500) / 1000;
+    match s {
+        0..=59 => format!("{s} {sec}"),
+        60..=3599 if s % 60 == 0 => format!("{} {min}", s / 60),
+        60..=3599 => format!("{} {min} {} {sec}", s / 60, s % 60),
+        _ => {
+            let m = (s + 30) / 60;
+            if m % 60 == 0 { format!("{} {hour}", m / 60) } else { format!("{} {hour} {} {min}", m / 60, m % 60) }
+        }
+    }
+}
+
 /// Unit labels are parameters so the formatting is testable without the global language.
 fn fmt_duration_with(secs: f32, (sec, min, hour): (&str, &str, &str)) -> String {
     let s = secs.max(1.0).round() as u64;
@@ -1893,12 +1937,31 @@ fn fmt_duration_with(secs: f32, (sec, min, hour): (&str, &str, &str)) -> String 
 
 #[cfg(test)]
 mod tests {
-    use super::{OpPhase, OpState, fmt_duration_with};
+    use super::{OpPhase, OpState, fmt_duration_with, took_text_with};
     use crate::speed_chart;
     use rf_linux::fileops::WorkUnit;
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_finished_job_says_how_long_it_took() {
+        // upstream rustyfiles
+        let t = |ms| took_text_with(ms, ("s", "min", "h"), '.');
+        assert_eq!(t(0), "0 ms");
+        assert_eq!(t(200), "200 ms");
+        assert_eq!(t(999), "999 ms");
+        assert_eq!(t(1000), "1.0 s");
+        assert_eq!(t(4249), "4.2 s");
+        assert_eq!(t(9_960), "10.0 s");
+        assert_eq!(t(10_000), "10 s");
+        assert_eq!(t(42_400), "42 s");
+        assert_eq!(t(60_000), "1 min");
+        assert_eq!(t(185_000), "3 min 5 s");
+        assert_eq!(t(3_600_000), "1 h");
+        assert_eq!(t(3_720_000), "1 h 2 min");
+        assert_eq!(took_text_with(4249, ("sn", "dk", "sa"), ','), "4,2 sn");
+    }
 
     fn dummy_op() -> OpState {
         OpState {
@@ -1911,6 +1974,7 @@ mod tests {
             cancel: Arc::new(AtomicBool::new(false)),
             paused: Arc::new(AtomicBool::new(false)),
             started: Instant::now(),
+            ended_at: None,
             src: None,
             moving: false,
             ended: false,
