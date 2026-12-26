@@ -23,11 +23,15 @@ const MOUNT_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// `\\server\share\dir` and `//server/share` (how Windows and Samba write them) become
 /// `smb://server/share/dir`; URLs of a known scheme are returned as they are (the scheme in
-/// lower case). Anything else: None.
+/// lower case). `kdeconnect://<id>[/path]` is accepted after checking the device id. Anything
+/// else: None.
 pub fn to_url(text: &str) -> Option<String> {
     let t = text.trim();
     if let Some((scheme, rest)) = t.split_once("://") {
         let s = scheme.to_ascii_lowercase();
+        if s == "kdeconnect" {
+            return parse_kdeconnect_url(rest).map(|_| format!("kdeconnect://{rest}"));
+        }
         return (SCHEMES.contains(&s.as_str()) && !rest.trim_matches('/').is_empty()).then(|| format!("{s}://{rest}"));
     }
     let rest = t.strip_prefix(r"\\").or_else(|| t.strip_prefix("//"))?;
@@ -35,6 +39,29 @@ pub fn to_url(text: &str) -> Option<String> {
         return None;
     }
     Some(format!("smb://{}", rest.replace('\\', "/")))
+}
+
+/// `kdeconnect://<id>[/path]` after the scheme: the 32-hex device id and the raw URL path.
+fn parse_kdeconnect_url(rest: &str) -> Option<(&str, &str)> {
+    let (id, path) = rest.split_once('/').unwrap_or((rest, ""));
+    crate::kdeconnect::valid_id(id).then_some((id, path))
+}
+
+/// Joins the decoded URL path under a KDE Connect SFTP mount's folder. `.` and `..` (also
+/// percent-encoded) and slashes hidden in a segment are refused, so the URL can't leave
+/// the device's folder.
+fn kde_local_path(root: &Path, path: &str) -> anyhow::Result<PathBuf> {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    let mut out = root.to_path_buf();
+    for seg in path.split('/').filter(|s| !s.is_empty()) {
+        let bytes = rf_core::uri::decode(seg);
+        if bytes.is_empty() || bytes == b"." || bytes == b".." || bytes.contains(&b'/') || bytes.contains(&0) {
+            bail!("Invalid KDE Connect location: {path}");
+        }
+        out.push(PathBuf::from(OsString::from_vec(bytes)));
+    }
+    Ok(out)
 }
 
 /// Whether `p` is a network location this module opens.
@@ -45,6 +72,10 @@ pub fn is_remote(p: &Path) -> bool {
 /// Opens the network location `text` (see [`to_url`]) and returns its local folder.
 pub fn mount(text: &str) -> anyhow::Result<PathBuf> {
     let url = to_url(text).ok_or_else(|| anyhow!("{text} is not a network location"))?;
+    if let Some((id, path)) = url.strip_prefix("kdeconnect://").and_then(parse_kdeconnect_url) {
+        let root = crate::kdeconnect::mount(id)?;
+        return kde_local_path(&root, path);
+    }
     if DEVICE_SCHEMES.iter().any(|s| url.starts_with(&format!("{s}://"))) {
         return match gvfs(&url) {
             Ok(p) => Ok(p),
@@ -82,6 +113,20 @@ pub fn mount(text: &str) -> anyhow::Result<PathBuf> {
 /// password), e.g. to pin it: the local path changes between sessions, the URL doesn't.
 /// Other paths: None (without asking anyone).
 pub fn remote_url(local: &Path) -> Option<String> {
+    // KDE Connect SFTP folders are `/run/user/<uid>/<device-id>[/…]`: lexical, no D-Bus.
+    if let Some((url, root)) = mount_url(local)
+        && url.starts_with("kdeconnect://")
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let mut out = url;
+        if let Ok(rest) = local.strip_prefix(&root)
+            && !rest.as_os_str().is_empty()
+        {
+            out.push('/');
+            out.push_str(&rf_core::uri::encode(rest.as_os_str().as_bytes(), b"/-._~"));
+        }
+        return Some(out);
+    }
     let run_dir = format!("/run/user/{}/", unsafe { libc::getuid() });
     let s = local.to_str()?;
     let rest = s.strip_prefix(&run_dir)?;
@@ -112,6 +157,9 @@ pub fn mount_url(local: &Path) -> Option<(String, PathBuf)> {
         _ => None,
     });
     let top = parts.next()?;
+    if crate::kdeconnect::valid_id(top) {
+        return Some((format!("kdeconnect://{top}"), run_dir.join(top)));
+    }
     if top.starts_with("kio-fuse-") {
         let scheme = parts.next()?;
         let authority = parts.next()?;
@@ -314,6 +362,13 @@ mod tests {
         assert_eq!(to_url("https://example.org"), None);
         assert_eq!(to_url("/home/me"), None);
         assert_eq!(to_url(r"\\?\C:\x"), None);
+        let id = "b0d81c3c6b914a0593a81c6e59161a8e";
+        assert_eq!(to_url(&format!("KDEConnect://{id}")).as_deref(), Some(format!("kdeconnect://{id}").as_str()));
+        assert_eq!(to_url(&format!("kdeconnect://{id}/DCIM/My%20Photos")).as_deref(), Some(format!("kdeconnect://{id}/DCIM/My%20Photos").as_str()));
+        assert_eq!(to_url("kdeconnect://b0d81c3c6b914a0593a81c6e59161a8"), None);
+        assert_eq!(to_url("kdeconnect://b0d81c3c6b914a0593a81c6e59161a8e/"), Some(format!("kdeconnect://{id}/")));
+        assert_eq!(to_url("kdeconnect://not-an-id/DCIM"), None);
+        assert!(is_remote(Path::new(&format!("kdeconnect://{id}"))));
         assert!(is_remote(Path::new("smb://nas/x")));
         assert!(!is_remote(Path::new("/mnt/x")));
     }
@@ -340,6 +395,26 @@ mod tests {
         assert_eq!(display_url(&g).as_deref(), Some("gphoto2://[usb:001,007]/DCIM"));
         assert_eq!(display_url(Path::new("/home/me")), None);
         assert_eq!(display_url(Path::new(&format!("{run}/kio-fuse-X/smb"))), None);
+
+        let id = "b0d81c3c6b914a0593a81c6e59161a8e";
+        let root = PathBuf::from(format!("{run}/{id}"));
+        let inside = root.join("DCIM").join("My Photos");
+        let (url, mount_root) = mount_url(&root).unwrap();
+        assert_eq!(url, format!("kdeconnect://{id}"));
+        assert_eq!(mount_root, root);
+        assert_eq!(mount_url(&inside).unwrap().1, root);
+        assert_eq!(display_url(&root).as_deref(), Some(url.as_str()));
+        assert_eq!(display_url(&inside).as_deref(), Some(format!("kdeconnect://{id}/DCIM/My Photos").as_str()));
+        assert_eq!(remote_url(&root).as_deref(), Some(url.as_str()));
+        assert_eq!(remote_url(&inside).as_deref(), Some(format!("kdeconnect://{id}/DCIM/My%20Photos").as_str()));
+
+        let root = PathBuf::from("/tmp/kde-root");
+        assert_eq!(kde_local_path(&root, "").unwrap(), root);
+        assert_eq!(kde_local_path(&root, "DCIM/My%20Photos").unwrap(), root.join("DCIM").join("My Photos"));
+        assert!(kde_local_path(&root, "../etc").is_err());
+        assert!(kde_local_path(&root, "%2E%2E/etc").is_err());
+        assert!(kde_local_path(&root, "a%2Fb").is_err());
+        assert!(kde_local_path(&root, "a%00b").is_err());
     }
 
     #[test]

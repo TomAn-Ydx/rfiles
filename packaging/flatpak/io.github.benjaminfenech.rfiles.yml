@@ -37,6 +37,8 @@ finish-args:
   - --talk-name=org.freedesktop.Flatpak
   # mounting and ejecting drives
   - --system-talk-name=org.freedesktop.UDisks2
+  # KDE Connect devices in the sidebar (org.kde.kdeconnect session daemon)
+  - --talk-name=org.kde.kdeconnect
   # notifications, the tray icon
   - --talk-name=org.freedesktop.Notifications
   - --talk-name=org.kde.StatusNotifierWatcher

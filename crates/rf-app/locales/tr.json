@@ -1623,5 +1623,19 @@
  "69343c68": "/",
  "b3d0c37a": "Anlık",
  "48078dc8": "Ortalama",
- "147eb74c": "çalışıyor"
+ "147eb74c": "çalışıyor",
+  "b9fde76b": "KDE Connect",
+  "e99bd022": "Cihazlar aranıyor…",
+  "46f34219": "KDE Connect çalışmıyor",
+  "5730f456": "KDE Connect cihazları yüklenemedi",
+  "962967e8": "Eşlenmiş cihaz yok",
+  "1aa9f2ab": "Dosya aktarımı kapalı",
+  "7787478b": "Çalsın",
+  "e516fbb6": "Cihazın bağlantısı kesilemedi",
+  "9c3ff0e6": "Cihaz zıltlanamadı",
+  "4cfdbdb2": "Dosya paylaşılmıyor",
+  "81dadcc1": "Cihaz çevrim dışı.",
+  "6cc71a14": "Bu cihaz için paylaşım eklentisi kapalı.",
+  "871f0620": "Dosyalar paylaşılmadı",
+  "5316d45b": "Ağ altında eşleştirilmiş KDE Connect cihazları"
 }

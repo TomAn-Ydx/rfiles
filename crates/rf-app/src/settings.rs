@@ -643,6 +643,8 @@ pub struct Settings {
     pub sidebar_groups: Vec<SidebarGroup>,
     /// The sidebar's folder groups and their New group button (Settings › Appearance › Sidebar sections; off by default).
     pub sidebar_groups_on: bool,
+    /// KDE Connect devices under the sidebar's Network section (off by default: no section and no daemon polling).
+    pub kde_connect: bool,
     /// How many folders the sidebar's "Recent folders" section lists, the last visited ones, under the pins; 0, the
     /// default: no such section.
     pub sidebar_recent: usize,
@@ -956,6 +958,7 @@ impl Default for Settings {
             sidebar_tree: false,
             sidebar_groups: Vec::new(),
             sidebar_groups_on: false,
+            kde_connect: false,
             sidebar_recent: 0,
             list_columns_first: false,
             expand_folders: true,
@@ -1761,6 +1764,15 @@ mod lenient_tests {
         assert!(back.sidebar_groups_on);
         assert_eq!(back.sidebar_groups, groups);
         assert_eq!(back.pinned, Some(vec![std::path::PathBuf::from("/home/u/Work")]), "the pins are a list of their own");
+    }
+
+    /// KDE Connect devices are only looked for (and the section only shown) once the user turns the sidebar section on.
+    #[test]
+    fn kde_connect_defaults_off_and_round_trips() {
+        assert!(!Settings::default().kde_connect);
+        assert!(!Settings::parse_lenient("theme = \"dark\"\n").unwrap().kde_connect);
+        let custom = Settings { kde_connect: true, ..Default::default() };
+        assert!(Settings::parse_lenient(&toml::to_string_pretty(&custom).unwrap()).unwrap().kde_connect);
     }
 
     #[test]

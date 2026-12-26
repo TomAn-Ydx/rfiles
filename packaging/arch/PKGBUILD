@@ -32,6 +32,7 @@ optdepends=(
   'libraw: camera RAW photos at full quality'
   'ffmpeg: video formats rfiles cannot play on its own'
   'kio-fuse: network locations (smb://, sftp://, ftp://) on KDE'
+  'kdeconnect: KDE Connect devices in the sidebar'
   'gvfs-smb: network locations on GNOME and others (with gvfs)'
   'udisks2: mounting and ejecting drives'
   'xdg-desktop-portal: file dialogs and "Open with"'

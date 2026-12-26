@@ -7262,5 +7262,75 @@
   "id": "eb66e456",
   "en": "Path",
   "new": true
+ },
+ {
+  "id": "b9fde76b",
+  "en": "KDE Connect",
+  "new": true
+ },
+ {
+  "id": "e99bd022",
+  "en": "Looking for devices…",
+  "new": true
+ },
+ {
+  "id": "46f34219",
+  "en": "KDE Connect isn't running",
+  "new": true
+ },
+ {
+  "id": "5730f456",
+  "en": "Couldn't load KDE Connect devices",
+  "new": true
+ },
+ {
+  "id": "962967e8",
+  "en": "No paired devices",
+  "new": true
+ },
+ {
+  "id": "1aa9f2ab",
+  "en": "File transfer off",
+  "new": true
+ },
+ {
+  "id": "7787478b",
+  "en": "Ring",
+  "new": true
+ },
+ {
+  "id": "e516fbb6",
+  "en": "Couldn't unmount the device",
+  "new": true
+ },
+ {
+  "id": "9c3ff0e6",
+  "en": "Couldn't ring the device",
+  "new": true
+ },
+ {
+  "id": "4cfdbdb2",
+  "en": "Can't share files",
+  "new": true
+ },
+ {
+  "id": "81dadcc1",
+  "en": "The device is offline.",
+  "new": true
+ },
+ {
+  "id": "6cc71a14",
+  "en": "The Share plugin is off for this device.",
+  "new": true
+ },
+ {
+  "id": "871f0620",
+  "en": "Couldn't share the files",
+  "new": true
+ },
+ {
+  "id": "5316d45b",
+  "en": "Paired KDE Connect devices under Network",
+  "new": true
  }
 ]

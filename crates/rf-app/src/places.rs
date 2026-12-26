@@ -246,6 +246,22 @@ fn load_cloud_and_wsl() -> Vec<Pinned> {
     out
 }
 
+/// How long the sidebar waits between KDE Connect device polls (only while the section is on).
+const KDE_POLL_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The KDE Connect section's state in the sidebar (`Settings::kde_connect`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum KdeStatus {
+    /// The section is off: nothing is polled.
+    #[default]
+    Off,
+    Loading,
+    Ready,
+    /// The daemon isn't running (or isn't installed).
+    Unavailable,
+    Error(String),
+}
+
 pub struct Places {
     pub drives: Vec<Drive>,
     pub cloud: Vec<Pinned>,
@@ -267,10 +283,16 @@ pub struct Places {
     /// offline. Checked after each refresh and every 30 s, apart from the rest (it can take
     /// a moment and must not hold the sidebar up).
     pub offline: std::collections::HashMap<PathBuf, String>,
+    /// Paired KDE Connect devices, looked for only while `Settings::kde_connect` is on.
+    pub kde_devices: Vec<rf_linux::kdeconnect::Device>,
+    pub kde_status: KdeStatus,
+    kde_enabled: bool,
+    kde_generation: u64,
     pub loaded: bool,
     _task: Option<Task<()>>,
     _probe: Option<Task<()>>,
     _discover: Option<Task<()>>,
+    _kde_task: Option<Task<()>>,
 }
 
 impl Places {
@@ -287,10 +309,15 @@ impl Places {
                 servers: Vec::new(),
                 devices: Vec::new(),
                 offline: Default::default(),
+                kde_devices: Vec::new(),
+                kde_status: KdeStatus::Off,
+                kde_enabled: false,
+                kde_generation: 0,
                 loaded: false,
                 _task: None,
                 _probe: None,
                 _discover: None,
+                _kde_task: None,
             };
         this.refresh(cx);
         // Notice drives appearing/disappearing (USB, network mappings) without any shell hooks.
@@ -404,6 +431,78 @@ impl Places {
                 }
             });
         }));
+    }
+
+    /// Starts or stops KDE Connect device polling (`Settings::kde_connect`). Called by a
+    /// main workspace (file pickers keep the section off).
+    pub fn set_kde_enabled(&mut self, on: bool, cx: &mut Context<Self>) {
+        if on == self.kde_enabled {
+            return;
+        }
+        self.kde_enabled = on;
+        self.kde_generation = self.kde_generation.wrapping_add(1);
+        self._kde_task = None;
+        if !on {
+            let changed = !self.kde_devices.is_empty() || self.kde_status != KdeStatus::Off;
+            self.kde_devices.clear();
+            self.kde_status = KdeStatus::Off;
+            if changed {
+                cx.notify();
+            }
+            return;
+        }
+        self.kde_devices.clear();
+        self.kde_status = KdeStatus::Loading;
+        cx.notify();
+        self.start_kde_poll(cx);
+    }
+
+    /// Starts the device polling loop (one list call, then a 5 s wait, repeated). The task is
+    /// dropped when the setting is turned off or [`refresh_kde`] restarts it.
+    fn start_kde_poll(&mut self, cx: &mut Context<Self>) {
+        let generation = self.kde_generation;
+        self._kde_task = Some(cx.spawn(async move |this, cx| loop {
+            let work = cx.background_spawn(async { rf_linux::kdeconnect::list_devices() });
+            let result = work.await;
+            let alive = this
+                .update(cx, |p, cx| {
+                    if !p.kde_enabled || p.kde_generation != generation {
+                        return false;
+                    }
+                    let (devices, status) = match result {
+                        Ok(devices) => (devices, KdeStatus::Ready),
+                        Err(e) if rf_linux::kdeconnect::is_unavailable(&e) => (Vec::new(), KdeStatus::Unavailable),
+                        Err(e) => (Vec::new(), KdeStatus::Error(format!("{e:#}"))),
+                    };
+                    let changed = p.kde_devices != devices || p.kde_status != status;
+                    p.kde_devices = devices;
+                    p.kde_status = status;
+                    if changed {
+                        cx.notify();
+                    }
+                    true
+                })
+                .unwrap_or(false);
+            if !alive {
+                break;
+            }
+            cx.background_executor().timer(KDE_POLL_EVERY).await;
+        }));
+    }
+
+    /// Polls the KDE Connect devices again right away (the section's Refresh action and after
+    /// mounting/unmounting).
+    pub fn refresh_kde(&mut self, cx: &mut Context<Self>) {
+        if !self.kde_enabled {
+            return;
+        }
+        self.kde_generation = self.kde_generation.wrapping_add(1);
+        self._kde_task = None;
+        if self.kde_status != KdeStatus::Ready && self.kde_status != KdeStatus::Loading {
+            self.kde_status = KdeStatus::Loading;
+            cx.notify();
+        }
+        self.start_kde_poll(cx);
     }
 
     /// Checks whether the network shares' servers answer (see `offline`).

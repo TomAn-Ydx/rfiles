@@ -332,7 +332,9 @@ certificates for the info card.
   staging protocol; Plasma 6.8's task manager still overrides it with the application
   icon on native Wayland (it matches the client's executable name against desktop
   files' `Exec=`), so a launcher wrapper under a non-matching name is needed there.
-  Full write-up with measurements: [TASKBAR_ICON.md](TASKBAR_ICON.md).
+  The dev wrapper also keeps taskbar pinning working through a matching launch
+  entry plus an icon-less metadata entry. Full write-up with measurements:
+  [TASKBAR_ICON.md](TASKBAR_ICON.md).
 
 ### Not ported
 

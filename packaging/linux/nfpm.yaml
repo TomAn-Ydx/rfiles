@@ -82,6 +82,7 @@ overrides:
       - libheif-examples
       - libraw-bin
       - kio-fuse
+      - kdeconnect
       - gvfs-backends
       - git
   rpm:
@@ -109,6 +110,7 @@ overrides:
       - libheif-tools
       - dcraw
       - kio-fuse
+      - kdeconnect
       - gvfs-smb
       - git
 

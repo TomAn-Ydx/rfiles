@@ -22,6 +22,9 @@ use crate::theme::{self, Palette};
 // the sidebar's folder groups under the pins (setting `sidebar_groups_on`): their headings, rows and New group button
 #[path = "sidebar_groups_view.rs"]
 mod sidebar_groups_view;
+// KDE Connect devices under Network (`Settings::kde_connect`): rows, menus and actions
+#[path = "kde_connect_view.rs"]
+mod kde_connect_view;
 
 /// Payload while a pinned sidebar entry is dragged (reordering).
 #[derive(Clone)]
@@ -368,7 +371,15 @@ fn side_to_close(pinned: &[bool], ix: usize, right: bool) -> Vec<usize> {
 
 fn session_text(loc: &Location) -> String {
     match loc {
-        Location::Path(p) => rf_core::history::redact_credentials(&p.to_string_lossy()),
+        Location::Path(p) => {
+            // KDE Connect SFTP folders come back as their virtual URL (mounting again on restore)
+            let text = if rf_linux::remote::mount_url(p).is_some_and(|(u, _)| u.starts_with("kdeconnect://")) {
+                rf_linux::remote::remote_url(p).unwrap_or_else(|| p.to_string_lossy().into_owned())
+            } else {
+                p.to_string_lossy().into_owned()
+            };
+            rf_core::history::redact_credentials(&text)
+        }
         Location::Search { root, .. } => root.to_string_lossy().into_owned(),
         Location::RecycleBin => "shell:RecycleBinFolder".into(),
         _ => String::new(),
@@ -572,6 +583,8 @@ impl Workspace {
             .detach();
         }
         let places = cx.new(Places::new);
+        let kde_connect = cx.global::<crate::settings::Settings>().kde_connect;
+        places.update(cx, |p, cx| p.set_kde_enabled(kde_connect, cx));
         let images = cx.new(ImageCache::new);
         let ops = cx.global::<crate::status_center::OpsGlobal>().0.clone();
         cx.observe(&ops, |_, _, cx| cx.notify()).detach();
@@ -740,6 +753,8 @@ impl Workspace {
             this.sidebar_rail = s.sidebar_rail;
 
             this.sidebar_open = s.sidebar_open;
+            let kde_connect = s.kde_connect;
+            this.places.update(cx, |p, cx| p.set_kde_enabled(kde_connect, cx));
             cx.notify();
         })
         .detach();
@@ -2520,7 +2535,12 @@ impl Workspace {
             }
             "enter" | "space" if !m.shift => {
                 let Some(target) = self.sidebar_kb_rows.borrow().get(self.sidebar_kb.min(n.saturating_sub(1))).cloned() else { return };
-                self.navigate(target, window, cx);
+                if target.path().and_then(kde_connect_view::kde_device_id).is_some() {
+                    // offline or SFTP-less devices don't open (their menu still has Ring/Refresh)
+                    self.kde_open_location(target, false, window, cx);
+                } else {
+                    self.navigate(target, window, cx);
+                }
                 window.focus(&self.sidebar_focus, cx);
                 cx.notify();
             }
@@ -4070,6 +4090,13 @@ impl Workspace {
         let target3 = target.clone();
         let spring_to = target.clone();
         let drop_dir = target.path().map(Path::to_path_buf);
+        let kde_id = target.path().and_then(kde_connect_view::kde_device_id).map(str::to_owned);
+        let is_kde = kde_id.is_some();
+        let kde_root_id = target.path().and_then(kde_connect_view::kde_device_root_id).map(str::to_owned);
+        let kde_dim = kde_id.as_deref().is_some_and(|id| {
+            !self.places.read(cx).kde_devices.iter().any(|d| d.id == id && d.reachable && d.sftp)
+        });
+        let me_drop = cx.entity().downgrade();
         let drop_bg = p.selection;
         let drop_border = p.accent;
         // on the rail only the icon; hovering the rail opens the full sidebar over the content
@@ -4128,6 +4155,7 @@ impl Workspace {
             .when(rail, |d| d.justify_center())
             .rounded(theme::RADIUS_SM)
             .text_sm()
+            .when(kde_dim, |d| d.text_color(p.text_tertiary))
             .relative()
             .when(active, |d| d.bg(p.selection).child(theme::selection_pill(p)))
             .when(!active, |d| d.hover(|s| s.bg(p.hover)))
@@ -4178,6 +4206,10 @@ impl Workspace {
             })
 
             .on_click(cx.listener(move |this, _, window, cx| {
+                if is_kde {
+                    this.kde_open_location(target.clone(), false, window, cx);
+                    return;
+                }
                 // Settings is a tab of its own: the file tabs — split ones included — stay put
                 if target == Location::Settings {
                     this.open_settings_tab(window, cx);
@@ -4191,23 +4223,33 @@ impl Workspace {
                 }
             }))
             .when_some(target3.path().map(Path::to_path_buf), |d, path| {
+                let kde_right = kde_root_id.clone();
                 d.on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
-                        this.sidebar_menu(path.clone(), window, cx);
+                        if let Some(id) = kde_right.as_deref() {
+                            this.kde_device_menu(id, window, cx);
+                        } else {
+                            this.sidebar_menu(path.clone(), window, cx);
+                        }
                     }),
                 )
             })
             .on_mouse_down(
                 MouseButton::Middle,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                    this.open_tab_beside(target2.clone(), None, false, true, window, cx);
+                    if is_kde {
+                        this.kde_open_location(target2.clone(), true, window, cx);
+                    } else {
+                        this.open_tab_beside(target2.clone(), None, false, true, window, cx);
+                    }
                 }),
             )
             .when_some(drop_dir, |d, dir| {
                 let (a, b) = (dir.clone(), dir.clone());
                 let (cue_dir, spring_dir) = (dir.clone(), dir.clone());
+                let (kde_spring, kde_drop, me_drop) = (is_kde, kde_id.clone(), me_drop.clone());
                 d.drag_over::<ExternalPaths>(move |s, _, window, cx| {
                     crate::file_drag::hover(Some(a.clone()));
                     crate::file_drag::refresh(window, cx);
@@ -4219,16 +4261,31 @@ impl Workspace {
                         let ws = cx.entity().downgrade();
                         d.on_drag_move::<ExternalPaths>(move |ev, window, cx| {
                             let open = {
-                                let (ws, to) = (ws.clone(), spring_to.clone());
+                                let (ws, to, kde) = (ws.clone(), spring_to.clone(), kde_spring);
                                 move |window: &mut Window, cx: &mut App| {
-                                    let _ = ws.update(cx, |ws, cx| ws.navigate(to.clone(), window, cx));
+                                    let _ = ws.update(cx, |ws, cx| {
+                                        if kde {
+                                            ws.kde_open_location(to.clone(), false, window, cx);
+                                        } else {
+                                            ws.navigate(to.clone(), window, cx);
+                                        }
+                                    });
                                 }
                             };
                             let inside = ev.bounds.contains(&ev.event.position);
                             crate::spring_load::hover(&spring_dir, ev, inside, window, cx, &open);
                         })
                     })
-                    .on_drop(move |paths: &ExternalPaths, window, cx| drop_files(paths, b.clone(), window, cx))
+                    .on_drop(move |paths: &ExternalPaths, window, cx| {
+                        if let Some(id) = kde_drop.as_deref() {
+                            let sources = crate::file_drag::take(paths);
+                            if !sources.is_empty() {
+                                let _ = me_drop.update(cx, |this, cx| this.kde_share_files(id, sources, window, cx));
+                            }
+                        } else {
+                            drop_files(paths, b.clone(), window, cx);
+                        }
+                    })
             })
     }
 
@@ -4570,6 +4627,8 @@ impl Workspace {
                 }));
             }
         }
+        // KDE Connect devices, under Network (independent of whether Network is shown)
+        col = self.append_kde_connect(col, &cur, rail, p, cx);
         let tag_defs = if shown("tags") { cx.global::<crate::tags::Tags>().0.defs.clone() } else { Vec::new() };
         if !tag_defs.is_empty() {
             col = col.child(self.sidebar_fold(header(t!("Tags")), t!("Tags"), "tags", folded("tags"), rail, p, cx));

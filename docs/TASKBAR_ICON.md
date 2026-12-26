@@ -68,7 +68,7 @@ On this machine the build is launched on native Wayland through
 same inode under a name that matches no desktop file:
 
 ```sh
-#!/bin/sh
+#!/bin/bash
 # rfiles launcher for native Wayland sessions.
 #
 # Plasma's task manager ties a window to a .desktop file by the resolved
@@ -78,14 +78,36 @@ same inode under a name that matches no desktop file:
 # a hardlink named ".rf-native" keeps the same inode under a name that does
 # not match, so the taskbar wears the folder icon.
 #
+# Pinning needs a valid launcher URL too. The task manager derives it from
+# the process metadata: normally an executable path, which KService cannot
+# launch after the window closes. We point argv[0] at the icon-less metadata
+# desktop file below. Its basename matches the real rfiles-dev.desktop in
+# ~/.local/share/applications, so Plasma resolves the window's LauncherUrl to
+# applications:rfiles-dev.desktop (a real, launchable entry), while the
+# window itself gets no application icon and therefore keeps the folder
+# picture. The real entry supplies the rfiles icon and Exec line for the
+# pinned launcher once the window is closed.
+#
 # cargo replaces target/debug/rfiles with a new inode on every build, so
 # re-link whenever the two inodes differ.
 SRC=/home/tim/code/rfiles/target/debug/rfiles
 LINK="$HOME/.bin/.rf-native"
+META="$HOME/.bin/.rf-meta/rfiles-dev.desktop"
 if [ ! -e "$LINK" ] || [ "$(stat -c %i "$SRC" 2>/dev/null)" != "$(stat -c %i "$LINK" 2>/dev/null)" ]; then
 	ln -f "$SRC" "$LINK" || exit 1
 fi
-exec "$LINK" "$@"
+if [ ! -x "$META" ]; then
+	echo "rf: missing executable metadata desktop file: $META (see docs/TASKBAR_ICON.md)" >&2
+	exit 1
+fi
+# rfiles starts DirectLook from the running binary's own directory (ipc::exe
+# looks for "directlook" next to current_exe), so ~/.bin needs one too. Here a
+# plain symlink suffices — no desktop file fights over the name "directlook",
+# DirectLook's current_exe resolves back into target/debug (its settings
+# button finds rfiles there), and it always points at the newest build, so no
+# inode check is needed.
+ln -sfn /home/tim/code/rfiles/target/debug/directlook "$HOME/.bin/directlook"
+exec -a "$META" "$LINK" "$@"
 ```
 
 Usage: `rf /home/tim/Downloads` — same binary, same window, native Wayland, and
@@ -97,11 +119,84 @@ the taskbar wears the folder's icon. Notes:
   up without manual steps.
 - The wrapper is per-machine tooling, not part of the build; nothing in the
   repository depends on it.
-- `ps`/`pgrep` show the process as `.rf-native` (the kernel's comm comes from
-  the exec'd file); use `pgrep -f rf-native` to find it.
-- The menu entry and the installed binary (`/usr/lib/rfiles/rfiles`) are
-  unaffected, and XWayland sessions show the folder icon with the real name
-  either way.
+- The kernel's comm (and `ps`/`top`) is `.rf-native` (from the exec'd file),
+  while the command line's `argv[0]` is the metadata desktop file path; use
+  `pgrep -f rfiles-dev.desktop` or `pgrep -x .rf-native` to find it.
+- The installed release menu entry and binary (`/usr/lib/rfiles/rfiles`) are
+  unaffected; the dev build gets its own `rfiles (dev)` menu entry from the
+  launcher desktop file below. XWayland sessions show the folder icon with the
+  real name either way.
+
+## Pinning the dev launcher to the taskbar
+
+Before the pinning fix, right-clicking a running `rf` window and choosing *Pin
+to Task Manager* stored `file:///home/tim/.bin/.rf-native`. That URL came from
+the task manager's synthetic service for the client executable (the pid
+fallback in `windowUrlFromMetadata`). It showed the folder icon while the
+window was open, but after closing it had no `.desktop` service to resolve:
+the icon fell back to `unknown`, and clicking it could not launch anything.
+
+The fix uses two desktop files with the same basename, `rfiles-dev.desktop`:
+
+1. **The real launcher entry** lives in
+   `~/.local/share/applications/rfiles-dev.desktop`. It has
+   `Exec=/home/tim/.bin/rf %U`, `Icon=rfiles`, and no `StartupWMClass`
+   matching the app id. `LauncherTasksModel` resolves it when a pinned
+   launcher needs its icon and launch target.
+2. **The metadata entry** lives outside the application directories at
+   `~/.bin/.rf-meta/rfiles-dev.desktop`, is executable (`chmod 755`), and has
+   **no `Icon=` key**. It is not scanned by KService into the application
+   database.
+
+```ini
+# ~/.local/share/applications/rfiles-dev.desktop
+[Desktop Entry]
+Type=Application
+Name=rfiles (dev)
+GenericName=File Manager
+Comment=Dev build of rfiles with per-folder taskbar icon
+Exec=/home/tim/.bin/rf %U
+Icon=rfiles
+Terminal=false
+Categories=System;FileTools;FileManager;
+MimeType=inode/directory;
+Keywords=files;folders;explorer;browser;manager;
+StartupNotify=true
+Actions=new-window;
+
+[Desktop Action new-window]
+Name=New Window
+Exec=/home/tim/.bin/rf --new-window
+```
+
+```ini
+# ~/.bin/.rf-meta/rfiles-dev.desktop
+[Desktop Entry]
+Type=Application
+Name=rfiles (dev)
+GenericName=File Manager
+Exec=/home/tim/.bin/rf %U
+Terminal=false
+NoDisplay=true
+```
+
+The wrapper sets the client's `argv[0]` to the metadata entry path with
+`exec -a`. The task manager's pid fallback therefore builds
+`file:///home/tim/.bin/.rf-meta/rfiles-dev.desktop`. When `appDataFromUrl`
+reads that local desktop file, its basename finds the real entry by storage id
+and resolves the window's `LauncherUrl` to
+`applications:rfiles-dev.desktop` — so *Pin to Task Manager* saves a valid,
+launchable application URL. Because the metadata path is not the real entry's
+path, the icon is read from the icon-less metadata copy instead, leaving
+`AppData::icon` null; `WaylandTasksModel::icon()` then falls back to the
+window's `xdg_toplevel_icon`, preserving the per-folder picture.
+
+While the app is running, the window and pinned launcher match and group;
+once the window closes, the pinned launcher remains with the rfiles icon from
+the real entry and clicking it runs `/home/tim/.bin/rf`, starting the wrapper
+again. After creating or changing either file, rebuild the service cache with
+`kbuildsycoca6 --noincremental`. If an old broken `.rf-native` pin is still on
+the taskbar, unpin it and pin the running window again.
 
 ## Upstream
 

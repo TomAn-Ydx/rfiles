@@ -1128,6 +1128,7 @@ impl FolderView {
     /// An encrypted (LUKS) drive asks for its passphrase; `passphrase` is that answer.
     fn mount_and_open(&mut self, target: PathBuf, url: String, passphrase: Option<String>, cx: &mut Context<Self>) {
         let remote = rf_linux::remote::is_remote(&target);
+        let kde = rf_linux::remote::to_url(&url).is_some_and(|u| u.starts_with("kdeconnect://"));
         let work = cx.background_spawn({
             let (target, url) = (target.clone(), url.clone());
             async move {
@@ -1141,28 +1142,33 @@ impl FolderView {
         cx.spawn(async move |this, cx| {
             let r = work.await;
             // the window in front when the answer comes (a new window had none at the start)
-            let _ = this.update(cx, |v, cx| match (r, cx.active_window()) {
-                (Ok(point), _) => {
-                    v.navigate(Location::Path(point), cx);
-                    if !remote {
-                        v.places.update(cx, |p, cx| p.refresh(cx));
+            let _ = this.update(cx, |v, cx| {
+                match (r, cx.active_window()) {
+                    (Ok(point), _) => {
+                        v.navigate(Location::Path(point), cx);
+                        if !remote {
+                            v.places.update(cx, |p, cx| p.refresh(cx));
+                        }
+                    }
+                    (Err(e), Some(win)) if e.is::<rf_linux::udisks::NeedsPassphrase>() || e.is::<rf_linux::udisks::WrongPassphrase>() => {
+                        v.ask_passphrase(target, e.is::<rf_linux::udisks::WrongPassphrase>(), win, cx);
+                    }
+                    (Err(e), Some(win)) if e.is::<rf_linux::remote::NeedsLogin>() => {
+                        // a login was already tried: say so above the new prompt
+                        let retry = url != target.to_string_lossy();
+                        v.ask_login(target, url, retry, win, cx);
+                    }
+                    (Err(e), win) => {
+                        // the target, not the URL: it may hold a password
+                        log::warn!("open {}: {e:#}", target.display());
+                        if let Some(win) = win {
+                            let title = if remote { t!("Couldn't open the network location") } else { t!("Couldn't open the drive") };
+                            crate::ops::alert_box(title.to_string(), format!("{e}"), win, cx);
+                        }
                     }
                 }
-                (Err(e), Some(win)) if e.is::<rf_linux::udisks::NeedsPassphrase>() || e.is::<rf_linux::udisks::WrongPassphrase>() => {
-                    v.ask_passphrase(target, e.is::<rf_linux::udisks::WrongPassphrase>(), win, cx);
-                }
-                (Err(e), Some(win)) if e.is::<rf_linux::remote::NeedsLogin>() => {
-                    // a login was already tried: say so above the new prompt
-                    let retry = url != target.to_string_lossy();
-                    v.ask_login(target, url, retry, win, cx);
-                }
-                (Err(e), win) => {
-                    // the target, not the URL: it may hold a password
-                    log::warn!("open {}: {e:#}", target.display());
-                    if let Some(win) = win {
-                        let title = if remote { t!("Couldn't open the network location") } else { t!("Couldn't open the drive") };
-                        crate::ops::alert_box(title.to_string(), format!("{e}"), win, cx);
-                    }
+                if kde {
+                    v.places.update(cx, |p, cx| p.refresh_kde(cx));
                 }
             });
         })

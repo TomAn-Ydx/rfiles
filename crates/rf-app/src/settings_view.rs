@@ -1637,6 +1637,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     let hidden = s.sidebar_hidden.clone();
     let tree = s.sidebar_tree;
     let groups_on = s.sidebar_groups_on;
+    let kde_connect = s.kde_connect;
     let recent = s.sidebar_recent;
     let pp = *p;
     v.push(expander(
@@ -1676,6 +1677,12 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                     let on = shown("network");
                     move |_, cx| settings::update(cx, |s| show_section(s, "network", !on))
                 })),
+                sub(
+                    &pp,
+                    t!("KDE Connect"),
+                    Some(t!("Paired KDE Connect devices under Network")),
+                    switch("sb-kde-connect", &pp, kde_connect, move |_, cx| settings::update(cx, |s| s.kde_connect = !kde_connect)),
+                ),
                 sub(&pp, t!("Tags"), None, switch("sb-tags", &pp, shown("tags"), {
                     let on = shown("tags");
                     move |_, cx| settings::update(cx, |s| show_section(s, "tags", !on))

@@ -47,6 +47,7 @@ pub mod elf;
 pub mod design;
 pub mod devices;
 pub mod journal;
+pub mod kdeconnect;
 pub mod known;
 pub mod keys;
 pub mod look;
