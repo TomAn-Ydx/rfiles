@@ -11,6 +11,7 @@
 //!
 //! Blocking: call from a worker thread.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -362,7 +363,10 @@ fn weight(p: &Path) -> u64 {
 }
 
 /// "name (2).ext", "name (3).ext", … : the first name free in `dir`.
-fn free_name(dst: &Path, is_dir: bool) -> PathBuf {
+///
+/// The same, also skipping the names `taken` already has: a plan can send several sources of one
+/// name to one folder before any of them is on disk (upstream rustyfiles issue 2536).
+fn free_name(dst: &Path, is_dir: bool, taken: &HashSet<PathBuf>) -> PathBuf {
     let dir = dst.parent().unwrap_or(Path::new(""));
     let name = dst.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let (stem, ext) = match name.rfind('.') {
@@ -370,7 +374,10 @@ fn free_name(dst: &Path, is_dir: bool) -> PathBuf {
         _ => (name.clone(), String::new()),
     };
     // the first copy next to the original is "x (1)", then "x (2)" and so on
-    (1..).map(|n| dir.join(format!("{stem} ({n}){ext}"))).find(|p| std::fs::symlink_metadata(p).is_err()).expect("a free name")
+    (1..)
+        .map(|n| dir.join(format!("{stem} ({n}){ext}")))
+        .find(|p| std::fs::symlink_metadata(p).is_err() && !taken.contains(p.as_path()))
+        .expect("a free name")
 }
 
 /// Copies a file's bytes into a new file at `dst`, with progress. The kernel path
@@ -491,9 +498,26 @@ pub fn transfer_tracked(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tr
     if kind == Transfer::Move && same_dir {
         return Ok(true); // moving onto itself: no-op
     }
+    // A source inside another source (a folder and something in it, from a search result or on
+    // the shelf) moves with it: left in the list, its turn comes after the folder has taken it
+    // away and the move fails with "path not found" (upstream rustyfiles issue 2498). Which
+    // items are covered is an ancestor lookup in a set of the selection, not a scan of every
+    // other item, which grew quadratically with the batch (issue 5636).
+    let kept;
+    let sources = if kind == Transfer::Move {
+        let selected: HashSet<&Path> = sources.iter().map(PathBuf::as_path).collect();
+        kept = sources.iter().filter(|s| !s.ancestors().skip(1).any(|p| selected.contains(p))).cloned().collect::<Vec<_>>();
+        kept.as_slice()
+    } else {
+        sources
+    };
     // where each source goes, and which names clash
     let mut plan: Vec<(PathBuf, PathBuf)> = Vec::new();
     let mut clashes: Vec<(usize, Conflict)> = Vec::new();
+    // the names this plan writes: two sources of one name must not end at one path, or the
+    // second copy writes over the first and a move deletes both sources (issue 2536). The
+    // first keeps the name; the others are kept beside it, as "Keep both" does.
+    let mut taken: HashSet<PathBuf> = HashSet::with_capacity(sources.len());
     for s in sources {
         let Some(name) = s.file_name() else { bail!("{}: not a file or folder", s.display()) };
         let meta = std::fs::symlink_metadata(s)?;
@@ -503,7 +527,10 @@ pub fn transfer_tracked(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tr
         let mut dst = dest_dir.join(name);
         if s.parent() == Some(dest_dir) {
             // a copy next to the original
-            dst = free_name(&dst, meta.is_dir());
+            dst = free_name(&dst, meta.is_dir(), &taken);
+        } else if taken.contains(&dst) {
+            // a source of this same name already chose it: beside it, without a question
+            dst = free_name(&dst, meta.is_dir(), &taken);
         } else if let Ok(d) = std::fs::symlink_metadata(&dst) {
             clashes.push((
                 plan.len(),
@@ -519,6 +546,7 @@ pub fn transfer_tracked(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tr
                 },
             ));
         }
+        taken.insert(dst.clone());
         plan.push((s.clone(), dst));
     }
     // one question for all clashes
@@ -536,7 +564,10 @@ pub fn transfer_tracked(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tr
                 Resolve::Skip => skip[*i] = true,
                 // a file can't replace a folder (or the other way round): keep both instead
                 Resolve::Replace if !c.mismatched() => replace[*i] = true,
-                _ => plan[*i].1 = free_name(&plan[*i].1, c.src_dir),
+                _ => {
+                    plan[*i].1 = free_name(&plan[*i].1, c.src_dir, &taken);
+                    taken.insert(plan[*i].1.clone());
+                }
             }
         }
     }
@@ -693,6 +724,94 @@ mod tests {
         assert!(transfer(Transfer::Copy, &[d.join("x.txt")], &d).unwrap());
         assert!(d.join("x (2).txt").exists(), "second copy of the same file is (2)");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Two files of one name from different folders must not arrive as one: the second copy
+    /// would write over the first, and a move would delete both sources (upstream issue 2536).
+    #[test]
+    fn two_sources_of_one_name_both_arrive() {
+        let d = base("same-name");
+        std::fs::create_dir_all(d.join("right")).unwrap();
+        let out = d.join("out");
+        std::fs::create_dir(&out).unwrap();
+        std::fs::write(d.join("a.txt"), b"first").unwrap();
+        std::fs::write(d.join("right/a.txt"), b"second").unwrap();
+        let t = tracker();
+        let files = [d.join("a.txt"), d.join("right/a.txt")];
+        assert!(transfer_tracked(Transfer::Copy, &files, &out, t.clone()).unwrap());
+        assert_eq!(std::fs::read(out.join("a.txt")).unwrap(), b"first");
+        assert_eq!(std::fs::read(out.join("a (1).txt")).unwrap(), b"second");
+        assert_eq!(t.results.lock().unwrap().len(), 2);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A generated name can itself be the name of a selected file (upstream issue 2536).
+    #[test]
+    fn keep_both_respects_a_suffix_reserved_earlier_in_the_plan() {
+        let d = base("planned-suffix");
+        for dir in ["left", "right", "out"] {
+            std::fs::create_dir(d.join(dir)).unwrap();
+        }
+        let files = [d.join("left/a.txt"), d.join("left/a (1).txt"), d.join("right/a.txt")];
+        for (i, path) in files.iter().enumerate() {
+            std::fs::write(path, [i as u8]).unwrap();
+        }
+        let t = tracker();
+        assert!(transfer_tracked(Transfer::Copy, &files, &d.join("out"), t.clone()).unwrap());
+        for (i, name) in ["a.txt", "a (1).txt", "a (2).txt"].iter().enumerate() {
+            assert_eq!(std::fs::read(d.join("out").join(name)).unwrap(), [i as u8]);
+        }
+        assert_eq!(t.results.lock().unwrap().len(), 3);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A folder and something inside it (both from a search result) move once, with the folder
+    /// (upstream issue 2498); a similarly named neighbour still moves on its own.
+    #[test]
+    fn moving_a_folder_and_something_inside_it_moves_it_once() {
+        let d = base("nested-move");
+        std::fs::create_dir_all(d.join("a/inner")).unwrap();
+        std::fs::write(d.join("ab"), b"neighbour").unwrap();
+        std::fs::write(d.join("a/inner/item"), b"inside").unwrap();
+        let out = d.join("out");
+        std::fs::create_dir(&out).unwrap();
+        let t = tracker();
+        let items = [d.join("a/inner/item"), d.join("ab"), d.join("a")];
+        assert!(transfer_tracked(Transfer::Move, &items, &out, t.clone()).unwrap());
+        assert_eq!(std::fs::read(out.join("ab")).unwrap(), b"neighbour");
+        assert_eq!(std::fs::read(out.join("a/inner/item")).unwrap(), b"inside");
+        assert!(!out.join("item").exists(), "the child came with its folder, not beside it");
+        assert_eq!(t.results.lock().unwrap().len(), 2);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Every clash keeps its own answer when another row is skipped: answers land by the plan
+    /// index they were noted with, never by hunting the file again (upstream issue 5636).
+    #[test]
+    fn conflict_choices_stay_with_their_files_when_a_row_is_skipped() {
+        let d = base("mixed-conflicts");
+        let out = d.join("out");
+        std::fs::create_dir(&out).unwrap();
+        let paths: Vec<_> = ["a", "b", "c", "d", "e"].iter().map(|p| d.join(p)).collect();
+        for p in &paths {
+            std::fs::write(p, p.file_name().unwrap().as_encoded_bytes()).unwrap();
+        }
+        for name in ["a", "c", "d", "e"] {
+            std::fs::write(out.join(name), b"old").unwrap();
+        }
+        let mut t = Tracker::new(Box::new(|_, _, _| {}), Arc::new(AtomicBool::new(false)));
+        t.ask = Some(Box::new(|cs| {
+            assert_eq!(cs.len(), 4);
+            Some(vec![Resolve::Skip, Resolve::KeepBoth, Resolve::Replace, Resolve::KeepBoth])
+        }));
+        assert!(transfer_tracked(Transfer::Copy, &paths, &out, Arc::new(t)).unwrap());
+        assert_eq!(std::fs::read(out.join("a")).unwrap(), b"old", "skipped: the one there stays");
+        assert_eq!(std::fs::read(out.join("b")).unwrap(), b"b", "never clashed");
+        assert_eq!(std::fs::read(out.join("c")).unwrap(), b"old");
+        assert_eq!(std::fs::read(out.join("c (1)")).unwrap(), b"c", "kept both beside it");
+        assert_eq!(std::fs::read(out.join("d")).unwrap(), b"d", "replaced");
+        assert_eq!(std::fs::read(out.join("e (1)")).unwrap(), b"e", "the answer after a replace");
+        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]

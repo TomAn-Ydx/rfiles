@@ -737,10 +737,16 @@ fn execute(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tracker: &Track
         }
     }
     // the cards learn their sources' sizes before the first byte goes (a source left to the
-    // shell has no jobs of its own: its total stays unknown)
+    // shell has no jobs of its own: its total stays unknown). One pass over the jobs into a
+    // map: scanning them per source compared each of 10,000 files' paths against each other
+    // before the copy started (upstream rustyfiles issue 5636).
     if let Some(cb) = &tracker.on_source {
+        let mut totals: HashMap<&Path, u64> = HashMap::with_capacity(sources.len());
+        for j in &p.jobs {
+            *totals.entry(&j.src_top).or_default() += j.size.max(1);
+        }
         for s in sources {
-            let total = p.jobs.iter().filter(|j| &j.src_top == s).map(|j| j.size.max(1)).sum::<u64>();
+            let total = totals.get(s.as_path()).copied().unwrap_or_default();
             cb(SourceTick { src: s.clone(), done: 0, total, current: None, ended: false, ok: false });
         }
     }
@@ -885,6 +891,18 @@ pub fn copy(sources: &[PathBuf], dest_dir: &Path, tracker: &Tracker, threads: us
 /// `fileops::transfer_tracked`; undo pairs land in `tracker.results`. A verification failure
 /// is an `Err` (the copies stay).
 pub fn transfer(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tracker: Arc<Tracker>) -> anyhow::Result<bool> {
+    // A source inside another source moves with it: planned on its own, its turn comes after
+    // the folder has carried it away and the rename fails with "path not found" (upstream
+    // rustyfiles issue 2498). Which items are covered is an ancestor lookup in a set of the
+    // selection, not a scan of every other item (issue 5636).
+    let kept;
+    let sources = if kind == Transfer::Move {
+        let selected: HashSet<&Path> = sources.iter().map(PathBuf::as_path).collect();
+        kept = sources.iter().filter(|s| !s.ancestors().skip(1).any(|p| selected.contains(p))).cloned().collect::<Vec<_>>();
+        kept.as_slice()
+    } else {
+        sources
+    };
     // pasting where the items already are ("x - Copy"), and anything not on a plain file
     // system path: the shell's way
     let same_dir = sources.iter().all(|s| s.parent() == Some(dest_dir));
@@ -958,8 +976,10 @@ fn finish(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tracker: &Arc<Tr
         let files: Vec<PathBuf> = out.copied.iter().filter(|(s, _)| !bad_set.contains(s)).map(|(s, _)| s.clone()).collect();
         // folders emptied by the move: merged ones, and whole ones copied across volumes
         let mut dirs: Vec<PathBuf> = out.src_dirs.clone();
+        // "inside a selected source" as an ancestor lookup in the selection (issue 5636)
+        let selected: HashSet<&Path> = sources.iter().map(PathBuf::as_path).collect();
         for (s, _) in &out.undo {
-            if s.is_dir() && sources.iter().any(|t| s.starts_with(t)) {
+            if s.is_dir() && s.ancestors().any(|p| selected.contains(p)) {
                 walk_dirs(s, &mut dirs);
             }
         }
@@ -1957,6 +1977,53 @@ mod tests {
         std::fs::create_dir_all(lone.join("iç")).unwrap();
         assert!(transfer(Transfer::Move, &[lone.clone()], &dst, Arc::new(tracker())).unwrap());
         assert!(!lone.exists() && dst.join("tek/iç").is_dir());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A folder and something inside it (both from a search result) move once, with the folder
+    /// (upstream rustyfiles issue 2498); a similarly named neighbour still moves on its own.
+    #[test]
+    fn moving_a_folder_and_something_inside_it_moves_it_once() {
+        let base = base("nested-move");
+        std::fs::create_dir_all(base.join("a/inner")).unwrap();
+        std::fs::write(base.join("ab"), b"neighbour").unwrap();
+        std::fs::write(base.join("a/inner/item"), b"inside").unwrap();
+        let dst = base.join("out");
+        std::fs::create_dir(&dst).unwrap();
+        let items = [base.join("a/inner/item"), base.join("ab"), base.join("a")];
+        assert!(transfer(Transfer::Move, &items, &dst, Arc::new(tracker())).unwrap());
+        assert_eq!(std::fs::read(dst.join("ab")).unwrap(), b"neighbour");
+        assert_eq!(std::fs::read(dst.join("a/inner/item")).unwrap(), b"inside");
+        assert!(!dst.join("item").exists(), "the child came with its folder, not beside it");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Each source's card learns its own total before the first byte goes; totalling them
+    /// scanned every job once per source, which delayed large copies unboundedly (upstream
+    /// rustyfiles issue 5636).
+    #[test]
+    fn each_source_gets_its_own_total_before_the_first_byte() {
+        let base = base("source-totals");
+        let dst = base.join("out");
+        std::fs::create_dir(&dst).unwrap();
+        let mut srcs = Vec::new();
+        for (name, size) in [("one.txt", 3usize), ("two.txt", 5)] {
+            std::fs::write(base.join(name), vec![b'x'; size]).unwrap();
+            srcs.push(base.join(name));
+        }
+        let mut t = tracker();
+        let seen: Arc<Mutex<Vec<(String, u64, bool)>>> = Default::default();
+        let s2 = seen.clone();
+        t.on_source = Some(Box::new(move |tick: SourceTick| {
+            let name = tick.src.file_name().unwrap().to_string_lossy().into_owned();
+            s2.lock().unwrap().push((name, tick.total, tick.ended));
+        }));
+        let out = copy(&srcs, &dst, &t, 2);
+        assert!(!out.cancelled);
+        // the two opening ticks, in source order, each with its own byte count
+        let v = seen.lock().unwrap();
+        assert_eq!(v[0], ("one.txt".into(), 3, false));
+        assert_eq!(v[1], ("two.txt".into(), 5, false));
         let _ = std::fs::remove_dir_all(&base);
     }
 
