@@ -1018,6 +1018,19 @@ impl Workspace {
             .or_else(|| self.tabs.iter().position(|t| t.left.read(cx).location() == loc || t.right.as_ref().is_some_and(|r| r.read(cx).location() == loc)))
     }
 
+    /// A place of the sidebar in a tab of its own (the middle button or Ctrl+click, as the folder
+    /// tree and the bookmarks bar do). Home and the Recycle Bin already shown: that tab comes
+    /// forward instead of a second one of the same (upstream rustyfiles issue 300).
+    fn open_place_tab(&mut self, loc: Location, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(loc, Location::Home | Location::RecycleBin)
+            && let Some(ix) = self.tab_showing(&loc, cx)
+        {
+            self.activate(ix, window, cx);
+            return;
+        }
+        self.open_tab_beside(loc, None, false, true, window, cx);
+    }
+
     /// A tab the user opens in this window, shown at once (`front`) or left behind, with `select`
     /// selected in it. "Open new tabs next to the current tab" puts it right after the tab in
     /// front; with `reuse` and "Switch to the tab that already shows a folder" a folder a tab
@@ -4220,7 +4233,20 @@ impl Workspace {
                 )
             })
 
-            .on_click(cx.listener(move |this, _, window, cx| {
+            .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                // Ctrl+click: the place in a tab of its own, like Explorer, the folder tree and
+                // the bookmarks bar (upstream rustyfiles issue 5400). The second click of a
+                // double click adds no second tab.
+                if ev.modifiers().control && ev.click_count() < 2 {
+                    if is_kde {
+                        this.kde_open_location(target.clone(), true, window, cx);
+                        return;
+                    }
+                    if target != Location::Settings {
+                        this.open_place_tab(target.clone(), window, cx);
+                        return;
+                    }
+                }
                 if is_kde {
                     this.kde_open_location(target.clone(), false, window, cx);
                     return;
@@ -4257,7 +4283,7 @@ impl Workspace {
                     if is_kde {
                         this.kde_open_location(target2.clone(), true, window, cx);
                     } else {
-                        this.open_tab_beside(target2.clone(), None, false, true, window, cx);
+                        this.open_place_tab(target2.clone(), window, cx);
                     }
                 }),
             )
